@@ -1,8 +1,8 @@
 diff --git a/src/lib/forms/proposal.ts b/src/lib/forms/proposal.ts
-index 0bf62b9c..1ac3c676 100644
+index 3b2b485b4..f598e1d47 100644
 --- a/src/lib/forms/proposal.ts
 +++ b/src/lib/forms/proposal.ts
-@@ -22,6 +22,7 @@ import { isExitTerms, namesSomebody, notInStreetAddress } from "./answer-not-a-n
+@@ -24,6 +24,7 @@ import { isExitTerms, namesSomebody, notInStreetAddress } from "./answer-not-a-n
  import { nameBeforeAccountVerb } from "./not-a-name";
  import { isMultiWordSalonName } from "./salon-mention";
  import { turnsFromThisPersonsRequest } from "./this-persons-turns";
@@ -10,7 +10,7 @@ index 0bf62b9c..1ac3c676 100644
  import type { AccessScope, ChatFormProposal, ChatMessage } from "@/types";
  
  /**
-@@ -155,13 +156,30 @@ const COUNTS_PEOPLE = new Set(["both", "either", "neither", "each", "all", "ever
+@@ -157,13 +158,30 @@ const COUNTS_PEOPLE = new Set(["both", "either", "neither", "each", "all", "ever
  function readTypedName(words: readonly string[], whole: boolean): string | null {
    const parts: string[] = [];
    let endedOnPunctuation = false;
@@ -41,7 +41,7 @@ index 0bf62b9c..1ac3c676 100644
      // An opening wrapper can only precede the name, so only the first word loses one.
      const opened = parts.length === 0 ? raw.replace(WRAPPER_BEFORE, "") : raw;
      const unwrapped = opened.replace(WRAPPER_AFTER, "");
-@@ -206,7 +224,7 @@ function readTypedName(words: readonly string[], whole: boolean): string | null
+@@ -208,7 +226,7 @@ function readTypedName(words: readonly string[], whole: boolean): string | null
     * or is followed by a word that cannot be part of a name.
     */
    if (parts.length === 3 && !endedOnPunctuation) {
@@ -50,7 +50,7 @@ index 0bf62b9c..1ac3c676 100644
      const boundary =
        next === undefined ||
        NOT_A_NAME.has(next) ||
-@@ -216,7 +234,7 @@ function readTypedName(words: readonly string[], whole: boolean): string | null
+@@ -218,7 +236,7 @@ function readTypedName(words: readonly string[], whole: boolean): string | null
      if (!boundary) parts.pop();
    }
    if (parts.length === 0) return null;

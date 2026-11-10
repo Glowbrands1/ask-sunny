@@ -702,6 +702,8 @@ const NEW_FLAGS = [
   "CARD_PERSON_THIS_REQUEST_ENABLED",
   // coding G: FORM_TOPIC_SEARCH (Pau, 21 Nov 2026; default off).
   "FORM_TOPIC_SEARCH_ENABLED",
+  // coding 2: SURNAME_PARTICLES (QA's audit item 17b, 10 Nov 2026; default off): forced off with the others.
+  "SURNAME_PARTICLES_ENABLED",
 ] as const;
 
 const PROTECTED = [
@@ -875,6 +877,15 @@ const PROTECTED = [
  * `client.messages.create` wrapped in `withAiTimeLimit("chat_revision", helperTimeoutMs(), …)`, so the revision ends
  * by the helper limit with a reply and a log line, never an empty answer; docs/patches/ai-time-limits-chat-revision.patch.
  * A call that finishes in time returns exactly what it did before. chat-revision.ts is already excluded below.
+ *
+ * The user (Pau) approved on 10 Nov 2026, via QA ("ok surname particles"), in
+ * src/lib/forms/proposal.ts, both apps, exactly the lines of
+ * docs/patches/surname-particles.patch: the import of `particleSurname`
+ * ("./surname-particles"), and in readTypedName a particle surname after a
+ * first name ("de la vega") taken as one part, its extra words skipped and
+ * counted in the middle-name and whole-reply checks. Behind
+ * SURNAME_PARTICLES_ENABLED, default off; off, particleSurname is null and
+ * the reader is as before. proposal.ts is already excluded.
  */
 const APPROVED_PROTECTED_EDITS = [
   ":(exclude)src/lib/forms/salon-mention.ts",
