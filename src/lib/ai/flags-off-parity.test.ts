@@ -702,6 +702,8 @@ const NEW_FLAGS = [
   "CARD_PERSON_THIS_REQUEST_ENABLED",
   // coding G: FORM_TOPIC_SEARCH (Pau, 21 Nov 2026; default off).
   "FORM_TOPIC_SEARCH_ENABLED",
+  // coding 6: PAYROLL_AMOUNT_AFTER_PAYROLL (QA, 12 Nov 2026; default off; both apps).
+  "PAYROLL_AMOUNT_AFTER_PAYROLL_ENABLED",
 ] as const;
 
 const PROTECTED = [
