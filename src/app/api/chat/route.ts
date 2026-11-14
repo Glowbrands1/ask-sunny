@@ -57,6 +57,8 @@ import {
   coachingForEveryoneEnabled,
   staffPickerEnabled,
   chatResponseStreamEnabled,
+  accountTyposFixedEnabled,
+  spellingCleanupEnabled,
   formPatchReducerEnabled,
   formPatchReaderFixesEnabled,
   formReplyFromDiffEnabled,
@@ -105,6 +107,7 @@ import { businessToday } from "@/lib/business-date";
 import { isClientConversationId } from "@/lib/chat/client-ids";
 import type { AskRequest, AskResponse } from "@/lib/ai/types";
 import type { AnswerMode, ChatMessage } from "@/types";
+import { withAccountNames } from "@/lib/forms/account-names";
 
 /**
  * POST /api/chat
@@ -144,12 +147,16 @@ export async function POST(request: Request) {
 
 async function postWithMeter(request: Request) {
   // CHAT_RESPONSE_STREAM_ENABLED: a slow answer is streamed so nothing cuts it off at 30 s. See `api/streamed-response.ts`.
+  // SPELLING_CLEANUP_ENABLED / ACCOUNT_TYPOS_FIXED_ENABLED (QA's bar, 14 Nov 2026): the turn's roster names are
+  // collected, so a spelling fix never edits one (`forms/account-names.ts`). Off, as before.
+  const post = (progress?: ProgressChannel) =>
+    spellingCleanupEnabled() || accountTyposFixedEnabled() ? withAccountNames(() => postChat(request, progress)) : postChat(request, progress);
   if (chatResponseStreamEnabled()) {
     /* PR 6 item 5: progress lines only when the browser asks AND the loop answers this turn (enabled in its branch below). */
     const progress = wantsProgress(request) ? progressChannel() : undefined;
-    return streamWhenSlow(() => withSpendMeter("chat", () => postChat(request, progress)), progress);
+    return streamWhenSlow(() => withSpendMeter("chat", () => post(progress)), progress);
   }
-  return withSpendMeter("chat", () => postChat(request));
+  return withSpendMeter("chat", () => post());
 }
 
 async function postChat(request: Request, progress?: ProgressChannel) {
