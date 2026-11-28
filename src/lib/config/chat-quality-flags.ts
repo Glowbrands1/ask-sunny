@@ -5177,6 +5177,19 @@ export function answerModeOnLoopEnabled(): boolean {
 }
 
 /**
+ * CLEANING_POLICY_IS_CARE_AND_CLEANING_ENABLED (coding 5, 14 Nov 2026; default off; QA, from Gate-Bubbles-5's side note;
+ * same flag in both apps). "for violating the cleaning policy, she did not do the sanitation" ticked no box and the card
+ * said the manual had no section for "cleaning": the named phrase set Pau's cleaning-is-Other rule aside, then matched no
+ * heading. On (QA's ruling): "the cleaning policy", "cleaning duties", "cleaning procedures" name the manual's heading
+ * with "cleaning" in it (Care and Cleaning of Equipment and Facilities, p.21), as "care and cleaning policy" does; "the
+ * sanitation policy" (not the heading's word) keeps the Other line and asks "Did you mean … (page 21)?"
+ * (`forms/named-policy-section.ts`). Off, as before.
+ */
+export function cleaningPolicyIsCareAndCleaningEnabled(): boolean {
+  return envFlag("CLEANING_POLICY_IS_CARE_AND_CLEANING_ENABLED");
+}
+
+/**
  * NO_NAME_REPLY_WORDING_ENABLED (QA, Sunny round 22 live test, 11 Nov 2026; default off). "create a CA for ima employee"
  * made no card, but the reply said "for the the employee" twice and "You can create it now" with no Create button. On,
  * the name's stand-in is never re-replaced and a card with no employee says it can be created once the name is given
