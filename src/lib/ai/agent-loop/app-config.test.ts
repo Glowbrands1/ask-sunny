@@ -250,6 +250,11 @@ import { rulesBookText } from "./rules-book";
  * Re-taken on purpose on 27 Nov 2026 (the owner: hand a form's follow-up to someone else, "assign <employee>'s follow-up
  * to <DM>"): the tool list gained set_follow_up_owner and the Business data rules one line for it. Each reads the app's
  * own place word from the config; nothing else changed.
+ *
+ * Re-taken on purpose on 28 Nov 2026 (re-land of #1297; Pau's choice via QA: Failure 2 item 7 stands over G6): the exit line now says an
+ * exit form keeps its own date (today) unless the manager says what to date it, and the last day worked goes on its own
+ * line ("Last day 11/28/2026, as you said."), which may be after today. It reads the same under every config; nothing
+ * else changed.
  */
 
 const fixture = (name: string): string => readFileSync(new URL(`./__fixtures__/${name}`, import.meta.url), "utf8");
