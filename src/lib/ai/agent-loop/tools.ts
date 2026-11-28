@@ -1252,7 +1252,14 @@ export async function namedEmployee(scope: AccessScope, text: string): Promise<s
 type RosterRead = { readonly kind: "read"; readonly roster: readonly RosterEmployee[] } | { readonly kind: "unchecked" } | { readonly kind: "failed" };
 
 async function rosterFor(scope: AccessScope): Promise<RosterRead> {
-  if (scope.level === "district" || scope.level === "region") return { kind: "unchecked" };
+  /*
+   * E2 (owner's review, 28 Nov 2026): a district or region login was "unchecked", so a district or regional manager's
+   * names were never checked against the roster. It reads the roster of the salons it covers (`authorizedSalonIds`, the
+   * salons it files forms at since #1333), as the sibling app's loop does; only an area that names no salon stays unchecked.
+   */
+  if ((scope.level === "district" || scope.level === "region") && (await import("@/lib/forms/location-scope")).authorizedSalonIds(scope).length === 0) {
+    return { kind: "unchecked" };
+  }
   try {
     return { kind: "read", roster: await appConfig().roster.readScoped(scope) };
   } catch {
@@ -1263,7 +1270,7 @@ async function rosterFor(scope: AccessScope): Promise<RosterRead> {
 /**
  * QA's live-app item 7 (14 Nov 2026): a name that is a person no longer active in Woven (terminated) is said to be,
  * not "not on the staff list". Only someone the manager could see while active: a salon login's own salons (by the
- * directory's affiliations), every salon for a global login; never a district or region login (unchecked). The full
+ * directory's affiliations), every salon for a global login, the salons a district or region covers (E2). The full
  * name only; no other field.
  */
 let directoryForTests: (() => Promise<readonly DirectoryRosterRow[]>) | null = null;
@@ -1279,11 +1286,12 @@ export async function inactiveMatch(scope: AccessScope, typed: string): Promise<
 
 /** The one former employee in the login's scope the typed full name is (`inactiveMatch`), with their Woven salons (port from Ask Bubbles #1021, U26). */
 async function inactiveMatchRow(scope: AccessScope, typed: string) {
-  if (scope.level !== "salon" && scope.level !== "global") return null;
   const wanted = words(typed);
   if (wanted.length < 2) return null;
   try {
-    const allowed = scope.level === "salon" ? new Set((await import("@/lib/forms/location-scope")).authorizedSalonIds(scope)) : null;
+    /* E2: a district or region login looks at the salons it covers, as a salon login looks at its own. */
+    const allowed = scope.level === "global" ? null : new Set((await import("@/lib/forms/location-scope")).authorizedSalonIds(scope));
+    if (allowed && allowed.size === 0) return null;
     const rows = (await (directoryForTests ?? appConfig().roster.readDirectory)()).filter((row) => row.employmentStatus === "terminated" && row.firstName && row.lastName && (!allowed || row.salonIds.some((id) => allowed.has(id))));
     const hits = rows.filter((row) => {
       const own = words([row.firstName, row.preferredFirstName ?? "", row.lastName].join(" "));
@@ -1296,7 +1304,7 @@ async function inactiveMatchRow(scope: AccessScope, typed: string) {
 }
 
 const ROSTER_FAILED = "The staff roster could not be loaded just now, so nobody could be looked up. Say so to the manager; do not guess a name.";
-const ROSTER_UNCHECKED = "This login covers a district or region, so the roster cannot be searched here. Use the name exactly as the manager typed it.";
+const ROSTER_UNCHECKED = "This login covers an area with no salon on the app's list, so the roster cannot be searched here. Use the name exactly as the manager typed it.";
 
 /** Item 27: `typed` is whole words of `name`, in order ("ann" in "Ann Lee", "lee" in "Ann Lee"; never "ann" in "Joann"). */
 export function wholeNameWords(name: string, typed: string): boolean {
