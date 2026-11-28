@@ -437,6 +437,8 @@ const NEW_FLAGS = [
   "APP_INSTRUCTIONS_NOT_ACCOUNT_ENABLED",
   // coding 5: SPELLING_CLEANUP (default off; Pau via QA, 13 Nov 2026): forced off with the others.
   "SPELLING_CLEANUP_ENABLED",
+  // coding 5: TITLE_INITIALISM_CASE (default off; QA, #207 "she is an HR assistant" read as "Hr Assistant"): forced off with the others.
+  "TITLE_INITIALISM_CASE_ENABLED",
   // coding 6: FAILURE_TO_OPEN_IS_LATE_OPENING (default off): forced off with the others.
   "FAILURE_TO_OPEN_IS_LATE_OPENING_ENABLED",
   // coding 6: TERMINATION_STATED_TICKS (default off): forced off with the others.
