@@ -1443,6 +1443,14 @@ describe("new flags default off and wrappers are inert", () => {
           // display formatting only, on purpose and not behind a flag; the stored values stay UTC.
           ":(exclude)src/features/admin/analytics/feedback-queue.tsx",
           ":(exclude)src/features/admin/analytics/usage-shape.tsx",
+          // ANALYTICS BY AREA AND BY PERSON (Pau, 28 Nov 2026, both apps: "add usage for the L10 all meetings and the
+          // form monitoring as well pls, and list all users per name ... not just by title", "also add ai training",
+          // "add google reviews too and calendar"): the admin Analytics page gains "Usage by person" and the area split,
+          // and the Google Reviews page records a day of use after it is sent (as L10, Form Monitoring, AI Training and
+          // Calendar do, already excluded). Nothing rendered changes on Reviews; no chat or form behaviour changes.
+          ":(exclude)src/features/admin/analytics/analytics-screen.tsx",
+          ":(exclude)src/features/admin/analytics/tables.tsx",
+          ":(exclude)src/app/(app)/reviews/page.tsx",
           ":(exclude)src/features/reports/salon-performance/data-source-panel.tsx",
           // Google Reviews L3 / L6 / YTD (a manager's request, 19 Nov 2026; Paulyne asked for it per
           // month, both apps): three more Week filter options and a Month by month table on the
