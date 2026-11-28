@@ -2871,6 +2871,16 @@ export function humanRepliesEnabled(): boolean {
   return envFlag("HUMAN_REPLIES_ENABLED");
 }
 
+/**
+ * WOVEN_OCR_PAGE_BATCHES_ENABLED (ported from the sibling app: QA, 10 Nov 2026, a 45-page scan there was refused at the
+ * 40-page OCR cap; coding 5; same flag in both apps; default off). On: a scanned PDF over 40 pages, up to 100 (the
+ * API's PDF page limit), is read in requests of at most 20 pages each, run together, each asked for its own page range
+ * of the same file (`ingestion/extract/pdf-ocr.ts`). The run's page budget is unchanged. Off, as before.
+ */
+export function wovenOcrPageBatchesEnabled(): boolean {
+  return envFlag("WOVEN_OCR_PAGE_BATCHES_ENABLED");
+}
+
 // --- end coding 5 flags ---
 
 /**
