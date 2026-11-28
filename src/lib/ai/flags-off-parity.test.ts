@@ -1442,6 +1442,10 @@ describe("new flags default off and wrappers are inert", () => {
           // Times shown in the business zone (CT) (Pau via QA, 15 Nov 2026: "The whole app and chat should be in CT"):
           // display formatting only, on purpose and not behind a flag; the stored values stay UTC.
           ":(exclude)src/features/admin/analytics/feedback-queue.tsx",
+          // Feedback Status menu closes on pick (owner-approved re-land, 28 Nov 2026, both apps): the shared filter
+          // menu gains the close-on-pick the feedback queue's Status menu needs. Admin and report filters only; no
+          // chat or form behaviour changes.
+          ":(exclude)src/features/reports/filter-menu.tsx",
           ":(exclude)src/features/admin/analytics/usage-shape.tsx",
           ":(exclude)src/features/reports/salon-performance/data-source-panel.tsx",
           // Google Reviews L3 / L6 / YTD (a manager's request, 19 Nov 2026; Paulyne asked for it per
