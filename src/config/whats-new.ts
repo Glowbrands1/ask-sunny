@@ -88,7 +88,7 @@ export const WHATS_NEW: readonly WhatsNewRelease[] = [
         tag: "New",
         title: "New hires from Woven in your Notifications",
         before: "You found out about a new hire only when someone told you.",
-        now: "When Woven records a new hire, a notice says who they are, their Woven email, their position and salon, and any other salons they work at. Administrators, HR, and the Salon Director and Assistant Salon Director of that salon get it. Tanning Consultants are not announced.",
+        now: "When Woven records a new hire, a notice says who they are, their Woven email, their position and salon, and any other salons they work at. Administrators, HR, and the Salon Director and Assistant Salon Director of that salon get it. Tanning Consultants are not announced. New Salon Directors, Assistant Salon Directors and District Managers are also emailed their Ask Sunny sign-in link at the email address on their Woven record, one or two an hour, so they can sign in on their own.",
         howToUse: "Open the Notifications bar under Overview. Administrators can press the notice to open the Employee Directory.",
         audience: "Admin and HR only",
         visibleTo: "admins_and_hr",
