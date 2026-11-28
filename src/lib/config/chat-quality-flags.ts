@@ -5177,6 +5177,19 @@ export function answerModeOnLoopEnabled(): boolean {
 }
 
 /**
+ * CLEANING_POLICY_IS_CARE_AND_CLEANING_ENABLED (coding 5, 14 Nov 2026; default off; QA, from Gate-Bubbles-5's side note;
+ * same flag in both apps). "for violating the cleaning policy, she did not do the sanitation" ticked no box and the card
+ * said the manual had no section for "cleaning": the named phrase set Pau's cleaning-is-Other rule aside, then matched no
+ * heading. On (QA's ruling): "the cleaning policy", "cleaning duties", "cleaning procedures" name the manual's heading
+ * with "cleaning" in it (Care and Cleaning of Equipment and Facilities, p.21), as "care and cleaning policy" does; "the
+ * sanitation policy" (not the heading's word) keeps the Other line and asks "Did you mean … (page 21)?"
+ * (`forms/named-policy-section.ts`). Off, as before.
+ */
+export function cleaningPolicyIsCareAndCleaningEnabled(): boolean {
+  return envFlag("CLEANING_POLICY_IS_CARE_AND_CLEANING_ENABLED");
+}
+
+/**
  * PAYROLL_AMOUNT_AFTER_PAYROLL_ENABLED (coding 6, 12 Nov 2026; default off; same flag in both apps; QA, from the
  * sibling app's gate NO-GO on INTENT_PAYROLL_MANAGER_ONLY). With INTENT_PAYROLL_MANAGER_ONLY on (live here), "…showed
  * up late on october 1, 2026. payroll $25." and "…payroll of 25.00 dollars" kept no payroll amount. On: "payroll $N",
