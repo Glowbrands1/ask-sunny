@@ -73,6 +73,7 @@ import { RETRIEVAL } from "@/lib/config/models";
 import { manualScopeFetchLimit, scopeToCurrentManual } from "@/lib/knowledge/current-manual-scope";
 import { matchHybridKnowledge } from "@/lib/knowledge/hybrid-match";
 import { matchRecallKnowledge } from "@/lib/knowledge/recall-match";
+import { brandReadingOf, loadDocumentReading, readRowsForBrand } from "@/lib/knowledge/brand-rows";
 import { rowToCitation, type MatchedChunkRow } from "@/lib/knowledge/mappers";
 import { conductLineCitation, topicHeadings } from "@/lib/forms/specific-policy-topics";
 import { formatManualCitation } from "@/lib/ai/policy-citation-fields";
@@ -7439,6 +7440,22 @@ export async function searchKnowledge(context: ToolContext, effects: ToolEffects
   } catch {
     return { reason_code: "read_failed", error: "The company knowledge base could not be searched just now. Say so; never answer from memory." };
   }
+  /*
+   * K2 (owner's review, 28 Nov 2026): "only this company's brand" was a rules-book line. The tool now holds it: the shared
+   * manual's rows reach the model as this company reads them (`brand-rows.ts`), whatever the retriever returned. A row of
+   * this turn's manual is read with the whole manual (a brand block can start in the chunk before); any other row of a
+   * multi-brand manual from its own document, or on its own.
+   */
+  rows = await readRowsForBrand(rows, async (documentId, chunkIds) => {
+    const manual = await turnManual(context).catch(() => null);
+    if (manual?.document?.id !== documentId) return loadDocumentReading(documentId, chunkIds);
+    const ordered = [...manual.chunks].filter((chunk) => chunk.chunkId).sort((a, b) => a.chunkIndex - b.chunkIndex);
+    return brandReadingOf(ordered.map((chunk) => ({
+      id: chunk.chunkId!,
+      content: chunk.content,
+      headings: [...new Set([...(chunk.section ? [chunk.section] : []), ...(chunk.sections ?? []).map((entry) => entry.heading)])],
+    })));
+  });
   if (scopeManual) rows = scopeToCurrentManual(rows, { limit, dedupeBySection: manualSectionDedupeEnabled() });
   rows = rows.slice(0, limit);
   /*
