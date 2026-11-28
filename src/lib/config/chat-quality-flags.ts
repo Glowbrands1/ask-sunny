@@ -2871,6 +2871,18 @@ export function humanRepliesEnabled(): boolean {
   return envFlag("HUMAN_REPLIES_ENABLED");
 }
 
+/**
+ * INGEST_FAILURE_KEEPS_LAST_GOOD_ENABLED (ported from the sibling app: QA, 10 Nov 2026, a searchable Woven document
+ * there dropped out of search when a newer file failed to read; coding 5; same flag in both apps; default off). A failed
+ * re-ingest marked the whole document "failed", hiding its last good version's chunks. On: when a new version of a
+ * document that was indexed before fails and an earlier version's chunks are stored, the row is put back on that
+ * version (status "indexed"), and the next version number is past every version in its history
+ * (`ingestion/pipeline.ts` `keepLastGoodVersion`). Off, as before.
+ */
+export function ingestFailureKeepsLastGoodEnabled(): boolean {
+  return envFlag("INGEST_FAILURE_KEEPS_LAST_GOOD_ENABLED");
+}
+
 // --- end coding 5 flags ---
 
 /**
