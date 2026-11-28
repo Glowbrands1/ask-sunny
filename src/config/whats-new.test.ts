@@ -144,6 +144,16 @@ describe("What's New", () => {
     expect(handOff.beta).toBe(true);
   });
 
+  it("\"add in whats new the log in please for new hires they get log in sent to inbox email connected to woven\" (Pau, 28 Nov 2026): its own entry, said once", () => {
+    const signIn = ENTRIES.filter((entry) => /sign-in link/i.test(entry.now));
+    expect(signIn.map((entry) => entry.title)).toEqual(["New managers get their sign-in link by email"]);
+    const [entry] = signIn;
+    expect(entry.now).toMatch(/email address on their Woven record/);
+    expect(entry.now).toMatch(/One goes out an hour/);
+    expect(entry.now).toMatch(/Tanning Consultants do not get one/);
+    expect(entry.visibleTo).toBe("admins_and_hr");
+  });
+
   it("is Ask Sunny's own list: no sibling-app words", () => {
     const source = readFileSync(join(process.cwd(), "src", "config", "whats-new.ts"), "utf8");
     expect(source).not.toMatch(/Bubbles|Buff City|\bstores?\b|Forms Register/);
