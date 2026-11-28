@@ -605,6 +605,7 @@ const NEW_FLAGS = [
   // coding 4: ONE_CARD_ONE_PAGE (QA, Sunny round 9, 9 Nov 2026; default off): forced off with the others in the child run.
   "ONE_CARD_ONE_PAGE_ENABLED",
   "ANOTHER_REQUEST_LEAD_ENABLED",
+  "BARE_COACHING_REQUEST_LEAD_ENABLED",
   // coding 4: the make-it-about chain, ported from the sibling app (9 Nov 2026; default off): forced off with the others.
   "STEP_B_MAKE_IT_ABOUT_ACCOUNT_ENABLED",
   "STEP_B_DATE_SAID_ENABLED",
@@ -703,7 +704,6 @@ const NEW_FLAGS = [
   // coding G: FORM_TOPIC_SEARCH (Pau, 21 Nov 2026; default off).
   "FORM_TOPIC_SEARCH_ENABLED",
   "CLEANING_POLICY_IS_CARE_AND_CLEANING_ENABLED",
-  "BARE_COACHING_REQUEST_LEAD_ENABLED",
 ] as const;
 
 const PROTECTED = [
