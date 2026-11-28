@@ -702,6 +702,7 @@ const NEW_FLAGS = [
   "CARD_PERSON_THIS_REQUEST_ENABLED",
   // coding G: FORM_TOPIC_SEARCH (Pau, 21 Nov 2026; default off).
   "FORM_TOPIC_SEARCH_ENABLED",
+  "CLEANING_POLICY_IS_CARE_AND_CLEANING_ENABLED",
   // coding 6: PASTED_TEMPLATE_FIELDS_TO_OPEN_DRAFT (default off; QA's round-25 live test of sf-s21): forced off with the others.
   "PASTED_TEMPLATE_FIELDS_TO_OPEN_DRAFT_ENABLED",
 ] as const;
