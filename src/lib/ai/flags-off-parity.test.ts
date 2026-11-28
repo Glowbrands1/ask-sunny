@@ -1460,6 +1460,10 @@ describe("new flags default off and wrappers are inert", () => {
           // greys the two dates out with a note until that box is ticked. Exit form only (`exit-submission-rules.ts`);
           // every other field renders as before.
           ":(exclude)src/features/forms/document/responsive-form.tsx",
+          // The Woven access preview's duplicate-account flag (Pau, 28 Nov 2026: "Ok duplicate check"): one label and one
+          // reason line for FLAG_SAME_NAME_ACCOUNT on the admin-only Woven Employee Sync page. No chat or form behaviour
+          // changes, no flag involved.
+          ":(exclude)src/features/admin/woven/access-preview.tsx",
         ]),
       ).toBe("");
       // CHANGED ON PURPOSE (Pau, 23 Nov 2026, archiving removed): forms are Draft or Finalized only, so
