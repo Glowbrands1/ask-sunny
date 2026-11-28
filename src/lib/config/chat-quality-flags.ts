@@ -3108,6 +3108,16 @@ export function titleOfTheEmployeeEnabled(): boolean {
 }
 
 /**
+ * APPROVER_TITLE_NOT_EMPLOYEE_ENABLED (QA's r37 live check, 12 Nov 2026; default off). "CA for <A>, probably termination
+ * once the DM approves" put "Job title: District Manager" on the card: "DM" there names who approves. On: a title the
+ * manager wrote only in a clause about who approves, signs off or is waited on is not the employee's; the card has none
+ * and its "Job title:" line goes (`forms/approver-title.ts`, `ai/title-of-the-employee.ts`). Off, as before.
+ */
+export function approverTitleNotEmployeeEnabled(): boolean {
+  return envFlag("APPROVER_TITLE_NOT_EMPLOYEE_ENABLED");
+}
+
+/**
  * ROSTER_NEAR_MISS_ENABLED (port from the sibling app; QA's testers, 5 Nov
  * 2026, R3/R5/R7; default off, on with FORM_NAME_FROM_ROSTER_ENABLED). A real,
  * active roster person's surname typed with one letter wrong: with FORM_NAME
@@ -5187,14 +5197,4 @@ export function answerModeOnLoopEnabled(): boolean {
  */
 export function cleaningPolicyIsCareAndCleaningEnabled(): boolean {
   return envFlag("CLEANING_POLICY_IS_CARE_AND_CLEANING_ENABLED");
-}
-
-/**
- * APPROVER_TITLE_NOT_EMPLOYEE_ENABLED (QA's r37 live check, 12 Nov 2026; default off). "CA for <A>, probably termination
- * once the DM approves" put "Job title: District Manager" on the card: "DM" there names who approves. On: a title the
- * manager wrote only in a clause about who approves, signs off or is waited on is not the employee's; the card has none
- * and its "Job title:" line goes (`forms/approver-title.ts`, `ai/title-of-the-employee.ts`). Off, as before.
- */
-export function approverTitleNotEmployeeEnabled(): boolean {
-  return envFlag("APPROVER_TITLE_NOT_EMPLOYEE_ENABLED");
 }
