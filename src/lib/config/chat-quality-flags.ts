@@ -5175,3 +5175,13 @@ export function createFormButtonPicksFormEnabled(): boolean {
 export function answerModeOnLoopEnabled(): boolean {
   return envFlag("ANSWER_MODE_ON_LOOP_ENABLED");
 }
+
+/**
+ * NO_NAME_REPLY_WORDING_ENABLED (QA, Sunny round 22 live test, 11 Nov 2026; default off). "create a CA for ima employee"
+ * made no card, but the reply said "for the the employee" twice and "You can create it now" with no Create button. On,
+ * the name's stand-in is never re-replaced and a card with no employee says it can be created once the name is given
+ * (`forms/no-name-reply-wording.ts`). Off, as before.
+ */
+export function noNameReplyWordingEnabled(): boolean {
+  return envFlag("NO_NAME_REPLY_WORDING_ENABLED");
+}
