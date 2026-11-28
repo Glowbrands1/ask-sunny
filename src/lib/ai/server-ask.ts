@@ -101,6 +101,7 @@ import {
   topicPinPolicyNote,
 } from "@/lib/knowledge/policy-retrieval";
 import { matchHybridKnowledge } from "@/lib/knowledge/hybrid-match";
+import { readRowsForBrand } from "@/lib/knowledge/brand-rows";
 import { matchRecallKnowledge } from "@/lib/knowledge/recall-match";
 import { SupabaseKnowledgeProvider } from "@/lib/knowledge/providers/supabase";
 import {
@@ -1564,7 +1565,8 @@ async function answerQuestionUntraced(
     rows = [];
   } else {
     try {
-      const search = async (searchedQuery: string) =>
+      /* K1 (owner's review, 28 Nov 2026): the shared manual's rows reach the answer as this company reads them (`brand-rows.ts`). */
+      const search = async (searchedQuery: string) => readRowsForBrand(
         retrievalRecallEnabled()
         ? await matchRecallKnowledge({
             query: searchedQuery,
@@ -1594,10 +1596,10 @@ async function answerQuestionUntraced(
              * that would leave no evidence at all for policy to outrank it with.
              */
             limit: fetchLimit,
-          });
+          }));
       markStage("retrieval");
       // FULL_MANUAL_KEEPS_RETRIEVAL_ENABLED: the search started with the normalizer, when it did.
-      rows = keepsRetrieval && earlyBeside ? await earlyBeside : await search(searched);
+      rows = keepsRetrieval && earlyBeside ? await readRowsForBrand(await earlyBeside) : await search(searched);
       /*
        * A REFORMAT TURN KEEPS THE SOURCES OF THE ANSWER IT REFORMATS
        * (REFORMAT_KEEPS_SOURCES_ENABLED). "Make this a downloadable document"

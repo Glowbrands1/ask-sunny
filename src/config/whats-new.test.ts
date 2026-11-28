@@ -95,7 +95,10 @@ describe("What's New", () => {
     const find = (title: string) => ENTRIES.find((candidate) => candidate.title === title);
     expect(find("Search every form for one employee")?.audience).toBe("HR only");
     expect(find("Employee address in the Employee Directory")?.audience).toBe("Admin only");
+    expect(find("A record of every deleted form")?.audience).toBe("Admin only");
     expect(find("Employee address in the Employee Directory")?.note).toMatch(/no address in Woven/);
+    // The same caveat on the exit form's own entry, where the address fills in (the owner, 28 Nov 2026: "add this note here too").
+    expect(find("The exit form fills in the Permanent Address")?.note).toBe("If an employee has no address in Woven, none shows on the Resignation/Exit form either.");
     expect(find("The Corrective Action history box fills itself")?.note).toMatch(/as long as the employee has history/);
     expect(find("Missing fields explained at Finalize")?.before).toBeUndefined();
     expect(find("Delete several drafts at once"), "taken off What's New").toBeUndefined();
@@ -113,6 +116,18 @@ describe("What's New", () => {
         expect(entry.image.alt, entry.title).not.toMatch(CODE_WORDS);
       }
     }
+  });
+
+  it("a lead line replaces Before, plain words; Beta marks a feature still being tested (Pau, 28 Nov 2026)", () => {
+    for (const entry of ENTRIES) {
+      if (entry.lead === undefined) continue;
+      expect(entry.before, `${entry.title}: a lead line takes Before's place`).toBeUndefined();
+      expect(entry.lead.trim().length, entry.title).toBeGreaterThan(10);
+      expect(entry.lead, entry.title).not.toMatch(CODE_WORDS);
+    }
+    const handOff = ENTRIES.find((entry) => entry.title === "Hand a follow-up to someone else")!;
+    expect(handOff.lead).toMatch(/^Can't do the follow-up yourself\?/);
+    expect(handOff.beta).toBe(true);
   });
 
   it("is Ask Sunny's own list: no sibling-app words", () => {

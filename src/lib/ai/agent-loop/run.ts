@@ -28,7 +28,7 @@ import { activeSpendMeter } from "../spend-meter";
 import { isAiTimeLimitError, logAiFailure, msLeftForCleanup, withStreamTimeLimit, type StreamWatch } from "../time-limit";
 import type { AskResponse } from "../types";
 import { withoutSensitiveDefaults } from "../sensitive-defaults";
-import { finalReplyWithoutMarkers, withoutSourceMarkers, withoutSourceNotes } from "../source-note";
+import { finalReplyWithoutMarkers, withoutLoopMarkers, withoutSourceMarkers, withoutSourceNotes } from "../source-note";
 import { extractUsedMarkers } from "../prompts";
 import { shownCitations } from "@/lib/knowledge/empty-card-drop";
 import { dataToolHandlers, dataToolSpecs } from "./data-tools";
@@ -632,7 +632,7 @@ function buildAgentLoopTools(config: AppConfig, planSteps = false) {
         exit_method_evidence: evidence("With exit_method: the manager message of this request and its words that say how the person resigned (e.g. \"returned the call and told me she quit\")."),
         exit_reason: { type: "string", description: "Employee Exit Form: why the person is leaving (Reason for Resignation), when the manager said it, in the manager's own words, short (\"Second job\", \"Moving out of state\"; a termination's \"Terminated for job abandonment\"). With exit_reason_evidence. Leave it out when no reason was given." },
         exit_reason_evidence: evidence("With exit_reason: the manager message of this request and its words that give the reason (e.g. \"she is resigning due to second job\")."),
-        effective_date: { type: "string", description: "Employee Exit Form termination only: the effective or termination date as the manager typed it (e.g. 11/28)." },
+        effective_date: { type: "string", description: "Employee Exit Form termination only: the date the manager states as the termination's own date (\"effective 11/28\", \"termination date 11/28\", \"we fired her on 11/12\"), as typed. Never a no-show date or the last day worked; \"effective immediately\" states none: leave it out and the form is dated today." },
         payroll_deduct: { type: "string", enum: ["yes", "no"], description: "Only when the manager said whether payroll deduct applies." },
         payroll_amount: { type: "string", description: "The deduction amount the manager stated, digits." },
         prior_actions: { type: "string", description: "Earlier steps only as the manager stated them (\"verbal on 10/2\", \"coached last month\"); never from records on file." },
@@ -680,6 +680,11 @@ function buildAgentLoopTools(config: AppConfig, planSteps = false) {
         account_evidence: { type: "array", items: evidence("A manager message that tells what happened, and their words."), description: "With intent write_account: the manager's messages with the account." },
         level_evidence: evidence("With values warning_type verbal or written: the words from THIS message that state the level."),
         payroll_evidence: evidence("With values payroll_deduct: the words from THIS message that answer whether payroll deduct applies."),
+        clear_evidence: {
+          type: "object",
+          additionalProperties: { type: "string" },
+          description: "A field this message asks to clear (sent in values as \"\"): per field key, the words from THIS message that ask it (\"Remove dates for notice given and notice fulfilled\").",
+        },
       },
       ["instance_id"],
     ),
@@ -1857,7 +1862,7 @@ async function loop(input: AgentTurnInput): Promise<AskResponse> {
    */
   const framework = effects.frameworkSources ?? [];
   const cited = onTopicCards({ question: input.question, cards: marked, framework: framework.find((card) => /priorit/i.test(card.excerpt)) ? [framework.find((card) => /priorit/i.test(card.excerpt))!] : framework.slice(0, 1), frameworkIds: new Set(framework.map((card) => card.documentId)) });
-  content = content.replace(/\s?\[S\d{1,2}\]/g, "");
+  content = withoutLoopMarkers(content);
   /* A question code decided (effects.replyMustAsk) ends the reply even when the model left it out (QA, the live re-run of #1067). */
   /* Never twice: the reply already asks for a change in its own words (QA: "change" and a question mark in one sentence). */
   const asksForChange = /\bchange\b[^.!?\n]*\?/i.test(content);

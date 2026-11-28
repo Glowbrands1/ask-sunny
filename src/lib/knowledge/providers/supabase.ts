@@ -4,6 +4,7 @@ import { EMBEDDING_DIMENSIONS, RETRIEVAL } from "@/lib/config/models";
 import { getEmbeddingProvider } from "@/lib/embeddings";
 import { getSupabaseAdmin } from "@/lib/supabase/server";
 import type { KnowledgeDocument, SearchResult, SourceCitation } from "@/types";
+import { readRowsForBrand } from "../brand-rows";
 import { shownCitations } from "../empty-card-drop";
 import {
   rowToCitation,
@@ -206,7 +207,9 @@ export class SupabaseKnowledgeProvider implements KnowledgeProvider {
       throw new Error(`Knowledge retrieval failed: ${error.message}`);
     }
 
-    this.lastRows = await this.withManualLabels(query.scopeId, (data ?? []) as MatchedChunkRow[]);
+    /* K1 (owner's review, 28 Nov 2026): the shared manual's rows as this company reads them, before they are labelled. */
+    const rows = await readRowsForBrand((data ?? []) as MatchedChunkRow[]);
+    this.lastRows = await this.withManualLabels(query.scopeId, rows);
     return this.lastRows;
   }
 
