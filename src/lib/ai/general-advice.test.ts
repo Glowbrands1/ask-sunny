@@ -154,6 +154,10 @@ describe("generalAdviceVerdict", () => {
     expect(generalAdviceVerdict(turn({ words: "how do I open faster", reply, sourceTitles: ["Opening Checklist SOP"] }))).toEqual({ kind: "mixed" });
   });
 
+  it("an answer with source cards cites, even with its markers taken out", () => {
+    expect(generalAdviceVerdict(turn({ words: "how do I open faster", reply: `Start with the lights.\n\n${LABEL}\n- Be early.`, cited: true }))).toEqual({ kind: "mixed" });
+  });
+
   it("a form turn never carries the label", () => {
     const reply = `Here's the Coaching Form for Remy.\n\n${LABEL}\n- Praise in public.`;
     const verdict = generalAdviceVerdict(turn({ reply, formTurn: true, words: "coaching form for remy about huddles" }));

@@ -164,6 +164,8 @@ export interface GeneralAdviceTurn {
   readonly searchedOnly: boolean;
   /** The manager asked for something written (a message, an email): not advice. */
   readonly drafting?: boolean;
+  /** The answer shows source cards (a path that has taken its markers out already). */
+  readonly cited?: boolean;
 }
 
 /** The manager asks for a text written for them: what comes back is their draft, never general advice. */
@@ -182,7 +184,7 @@ export function generalAdviceVerdict(turn: GeneralAdviceTurn): GeneralAdviceVerd
   if (reply === "") return { kind: "ok" };
   const labelled = carriesGeneralAdviceLabel(reply);
   const topic = restrictedTopic(turn.words, turn.brand);
-  const cited = cites(reply, turn.sourceTitles);
+  const cited = turn.cited === true || cites(reply, turn.sourceTitles);
   if (labelled) {
     if (turn.formTurn) return { kind: "form" };
     // Beside a citation, cutting the labelled part leaves the cited answer as it was, on any topic.
