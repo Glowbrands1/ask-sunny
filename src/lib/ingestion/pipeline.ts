@@ -2,9 +2,9 @@ import "server-only";
 
 import { createHash, randomUUID } from "node:crypto";
 
-import { wovenDuplicateContentHoldEnabled } from "@/lib/config/chat-quality-flags";
 import { EMBEDDING_DIMENSIONS } from "@/lib/config/models";
 import { MissingConfigurationError } from "@/lib/config/server-env";
+import { wovenDuplicateContentHoldEnabled } from "@/lib/config/chat-quality-flags";
 import { getEmbeddingProvider } from "@/lib/embeddings";
 import { KNOWLEDGE_BUCKET, getSupabaseAdmin } from "@/lib/supabase/server";
 import { escapeLike } from "@/lib/supabase/like";
@@ -367,21 +367,6 @@ export async function ingestDocument(input: IngestInput): Promise<IngestResult> 
 
 /* ------------------------------------------------------------- helpers --- */
 
-/** WOVEN_DUPLICATE_CONTENT_HOLD_ENABLED: the title of another live document with this content and a different title. */
-async function liveDocumentWithSameContent(scopeId: string, documentId: string, contentHash: string, title: string): Promise<string | null> {
-  const { data, error } = await getSupabaseAdmin()
-    .from("knowledge_documents")
-    .select("id, title")
-    .eq("knowledge_scope_id", scopeId)
-    .eq("content_hash", contentHash)
-    .eq("status", "indexed")
-    .neq("id", documentId)
-    .limit(5);
-  if (error || !Array.isArray(data)) return null;
-  const other = (data as { id: string; title: string }[]).find((row) => String(row.title ?? "").trim().toLowerCase() !== title.trim().toLowerCase());
-  return other ? String(other.title) : null;
-}
-
 async function findByTitle(
   scopeId: string,
   title: string,
@@ -402,6 +387,21 @@ async function findByTitle(
   const wanted = title.toLowerCase();
   const rows = (data ?? []) as KnowledgeDocumentRow[];
   return rows.find((row) => String(row.title ?? "").toLowerCase() === wanted) ?? null;
+}
+
+/** WOVEN_DUPLICATE_CONTENT_HOLD_ENABLED: the title of another live document with this content and a different title. */
+async function liveDocumentWithSameContent(scopeId: string, documentId: string, contentHash: string, title: string): Promise<string | null> {
+  const { data, error } = await getSupabaseAdmin()
+    .from("knowledge_documents")
+    .select("id, title")
+    .eq("knowledge_scope_id", scopeId)
+    .eq("content_hash", contentHash)
+    .eq("status", "indexed")
+    .neq("id", documentId)
+    .limit(5);
+  if (error || !Array.isArray(data)) return null;
+  const other = (data as { id: string; title: string }[]).find((row) => String(row.title ?? "").trim().toLowerCase() !== title.trim().toLowerCase());
+  return other ? String(other.title) : null;
 }
 
 async function findById(
