@@ -5623,15 +5623,21 @@ export async function proposeForm(
    */
   /*
    * QA's design (15 Nov 2026): the MODEL decides an exit is a termination (exit_type "termination", the rules book's
-   * Exit lines); code only LOCKS it on a termination word in the request's own turns. The stated effective date, else
-   * the stated last day, is always kept; today only when no date was stated.
+   * Exit lines); code only LOCKS it on a termination word in the request's own turns.
    */
   const askedExitTermination = template.key === appConfig().formKeys.exit && input.exit_type === "termination";
+  /*
+   * Pau's ruling (24 Nov 2026, via QA): "effective immediately for termination - should be dated today". A termination
+   * is dated the date the manager's words state as its own ("effective 11/20", "termination date 11/28", "fired her on
+   * 11/12": `statedTerminationDates`); the model's effective_date counts only when it is one of those. Never a no-show
+   * date, never the last day worked; with none stated ("effective immediately"), today, said in one line.
+   */
   const exitTermination = askedExitTermination && (await import("@/lib/forms/termination-word")).saysTerminationWord(ownRequestWords)
     ? await (async () => {
-        const effective = lockedExitDate(input.effective_date, requestWords, today);
-        const lastDay = effective ? null : (await import("@/lib/forms/exit-facts")).readExitFacts(requestWords, today).lastDayWorked;
-        return { date: effective ?? lastDay ?? today, dated_today: !effective && !lastDay };
+        const stated = (await import("@/lib/forms/exit-facts")).statedTerminationDates(requestWords, today);
+        const asked = lockedExitDate(input.effective_date, requestWords, today);
+        const effective = asked && stated.includes(asked) ? asked : stated.length === 1 ? stated[0]! : null;
+        return { date: effective ?? today, dated_today: !effective };
       })()
     : null;
   /*
