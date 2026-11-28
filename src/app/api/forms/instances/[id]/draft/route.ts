@@ -2891,6 +2891,8 @@ async function postFormsDraft(request: Request, context: { params: Promise<{ id:
         coaching: isCoachingFamily,
         notes,
         employeeName: loaded.instance.employeeName,
+        // R678 (port from the sibling app): only Details drafted this turn get the heading, never the form's saved (carried or kept) text.
+        saved: Object.fromEntries((loaded.values ?? []).map((row) => [row.fieldKey, row.value ?? ""])),
       }) as typeof draftedPayload.values;
     }
     /* HOTFIX (QA, 17 Nov 2026): the card cited "Other — <topic>": the form's own Other box is ticked beside any other. */
