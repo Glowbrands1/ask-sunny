@@ -73,6 +73,7 @@ import { RETRIEVAL } from "@/lib/config/models";
 import { manualScopeFetchLimit, scopeToCurrentManual } from "@/lib/knowledge/current-manual-scope";
 import { matchHybridKnowledge } from "@/lib/knowledge/hybrid-match";
 import { matchRecallKnowledge } from "@/lib/knowledge/recall-match";
+import { brandReadingOf, loadDocumentReading, readRowsForBrand } from "@/lib/knowledge/brand-rows";
 import { rowToCitation, type MatchedChunkRow } from "@/lib/knowledge/mappers";
 import { conductLineCitation, topicHeadings } from "@/lib/forms/specific-policy-topics";
 import { formatManualCitation } from "@/lib/ai/policy-citation-fields";
@@ -1252,7 +1253,14 @@ export async function namedEmployee(scope: AccessScope, text: string): Promise<s
 type RosterRead = { readonly kind: "read"; readonly roster: readonly RosterEmployee[] } | { readonly kind: "unchecked" } | { readonly kind: "failed" };
 
 async function rosterFor(scope: AccessScope): Promise<RosterRead> {
-  if (scope.level === "district" || scope.level === "region") return { kind: "unchecked" };
+  /*
+   * E2 (owner's review, 28 Nov 2026): a district or region login was "unchecked", so a district or regional manager's
+   * names were never checked against the roster. It reads the roster of the salons it covers (`authorizedSalonIds`, the
+   * salons it files forms at since #1333), as the sibling app's loop does; only an area that names no salon stays unchecked.
+   */
+  if ((scope.level === "district" || scope.level === "region") && (await import("@/lib/forms/location-scope")).authorizedSalonIds(scope).length === 0) {
+    return { kind: "unchecked" };
+  }
   try {
     return { kind: "read", roster: await appConfig().roster.readScoped(scope) };
   } catch {
@@ -1263,7 +1271,7 @@ async function rosterFor(scope: AccessScope): Promise<RosterRead> {
 /**
  * QA's live-app item 7 (14 Nov 2026): a name that is a person no longer active in Woven (terminated) is said to be,
  * not "not on the staff list". Only someone the manager could see while active: a salon login's own salons (by the
- * directory's affiliations), every salon for a global login; never a district or region login (unchecked). The full
+ * directory's affiliations), every salon for a global login, the salons a district or region covers (E2). The full
  * name only; no other field.
  */
 let directoryForTests: (() => Promise<readonly DirectoryRosterRow[]>) | null = null;
@@ -1279,11 +1287,12 @@ export async function inactiveMatch(scope: AccessScope, typed: string): Promise<
 
 /** The one former employee in the login's scope the typed full name is (`inactiveMatch`), with their Woven salons (port from Ask Bubbles #1021, U26). */
 async function inactiveMatchRow(scope: AccessScope, typed: string) {
-  if (scope.level !== "salon" && scope.level !== "global") return null;
   const wanted = words(typed);
   if (wanted.length < 2) return null;
   try {
-    const allowed = scope.level === "salon" ? new Set((await import("@/lib/forms/location-scope")).authorizedSalonIds(scope)) : null;
+    /* E2: a district or region login looks at the salons it covers, as a salon login looks at its own. */
+    const allowed = scope.level === "global" ? null : new Set((await import("@/lib/forms/location-scope")).authorizedSalonIds(scope));
+    if (allowed && allowed.size === 0) return null;
     const rows = (await (directoryForTests ?? appConfig().roster.readDirectory)()).filter((row) => row.employmentStatus === "terminated" && row.firstName && row.lastName && (!allowed || row.salonIds.some((id) => allowed.has(id))));
     const hits = rows.filter((row) => {
       const own = words([row.firstName, row.preferredFirstName ?? "", row.lastName].join(" "));
@@ -1296,7 +1305,7 @@ async function inactiveMatchRow(scope: AccessScope, typed: string) {
 }
 
 const ROSTER_FAILED = "The staff roster could not be loaded just now, so nobody could be looked up. Say so to the manager; do not guess a name.";
-const ROSTER_UNCHECKED = "This login covers a district or region, so the roster cannot be searched here. Use the name exactly as the manager typed it.";
+const ROSTER_UNCHECKED = "This login covers an area with no salon on the app's list, so the roster cannot be searched here. Use the name exactly as the manager typed it.";
 
 /** Item 27: `typed` is whole words of `name`, in order ("ann" in "Ann Lee", "lee" in "Ann Lee"; never "ann" in "Joann"). */
 export function wholeNameWords(name: string, typed: string): boolean {
@@ -2950,7 +2959,7 @@ function fullNameTakenAsTyped(context: ToolContext, roster: readonly RosterEmplo
 async function askWhoFor(context: ToolContext, template: { key: string; name: string }, effects: ToolEffects): Promise<ToolResult> {
   const ask = (await policyQuestion(context, template.name)) ?? `Who is this ${template.name} for?`;
   effects.personAsked = { templateKey: template.key };
-  return { reason_code: "missing_input", error: "Nobody is named for this form yet. End your reply with ask_exactly, exactly, once.", ask_exactly: ask };
+  return { reason_code: "missing_input", error: "Nobody is named for this form yet. End your reply with ask_exactly, exactly, once. When the manager names the person, look them up with find_staff and pass its employee_id.", ask_exactly: ask };
 }
 
 /** fix-name, live s10: the message being answered now confirms, in answer to a recorded name question, the roster person this typed name is. */
@@ -5623,15 +5632,21 @@ export async function proposeForm(
    */
   /*
    * QA's design (15 Nov 2026): the MODEL decides an exit is a termination (exit_type "termination", the rules book's
-   * Exit lines); code only LOCKS it on a termination word in the request's own turns. The stated effective date, else
-   * the stated last day, is always kept; today only when no date was stated.
+   * Exit lines); code only LOCKS it on a termination word in the request's own turns.
    */
   const askedExitTermination = template.key === appConfig().formKeys.exit && input.exit_type === "termination";
+  /*
+   * Pau's ruling (24 Nov 2026, via QA): "effective immediately for termination - should be dated today". A termination
+   * is dated the date the manager's words state as its own ("effective 11/20", "termination date 11/28", "fired her on
+   * 11/12": `statedTerminationDates`); the model's effective_date counts only when it is one of those. Never a no-show
+   * date, never the last day worked; with none stated ("effective immediately"), today, said in one line.
+   */
   const exitTermination = askedExitTermination && (await import("@/lib/forms/termination-word")).saysTerminationWord(ownRequestWords)
     ? await (async () => {
-        const effective = lockedExitDate(input.effective_date, requestWords, today);
-        const lastDay = effective ? null : (await import("@/lib/forms/exit-facts")).readExitFacts(requestWords, today).lastDayWorked;
-        return { date: effective ?? lastDay ?? today, dated_today: !effective && !lastDay };
+        const stated = (await import("@/lib/forms/exit-facts")).statedTerminationDates(requestWords, today);
+        const asked = lockedExitDate(input.effective_date, requestWords, today);
+        const effective = asked && stated.includes(asked) ? asked : stated.length === 1 ? stated[0]! : null;
+        return { date: effective ?? today, dated_today: !effective };
       })()
     : null;
   /*
@@ -7439,6 +7454,22 @@ export async function searchKnowledge(context: ToolContext, effects: ToolEffects
   } catch {
     return { reason_code: "read_failed", error: "The company knowledge base could not be searched just now. Say so; never answer from memory." };
   }
+  /*
+   * K2 (owner's review, 28 Nov 2026): "only this company's brand" was a rules-book line. The tool now holds it: the shared
+   * manual's rows reach the model as this company reads them (`brand-rows.ts`), whatever the retriever returned. A row of
+   * this turn's manual is read with the whole manual (a brand block can start in the chunk before); any other row of a
+   * multi-brand manual from its own document, or on its own.
+   */
+  rows = await readRowsForBrand(rows, async (documentId, chunkIds) => {
+    const manual = await turnManual(context).catch(() => null);
+    if (manual?.document?.id !== documentId) return loadDocumentReading(documentId, chunkIds);
+    const ordered = [...manual.chunks].filter((chunk) => chunk.chunkId).sort((a, b) => a.chunkIndex - b.chunkIndex);
+    return brandReadingOf(ordered.map((chunk) => ({
+      id: chunk.chunkId!,
+      content: chunk.content,
+      headings: [...new Set([...(chunk.section ? [chunk.section] : []), ...(chunk.sections ?? []).map((entry) => entry.heading)])],
+    })));
+  });
   if (scopeManual) rows = scopeToCurrentManual(rows, { limit, dedupeBySection: manualSectionDedupeEnabled() });
   rows = rows.slice(0, limit);
   /*
