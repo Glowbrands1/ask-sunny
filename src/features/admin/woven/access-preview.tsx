@@ -64,6 +64,7 @@ const ACTION_LABEL: Record<AccessAction, string> = {
   CREATE_USER: "Create account",
   LINK_EXISTING: "Link existing account",
   FLAG_AUTH_USER_EXISTS: "Auth user exists",
+  FLAG_SAME_NAME_ACCOUNT: "Account with this name exists",
   UPDATE_PRIMARY_LOCATION: "Update primary salon",
   UPDATE_ROLE: "Update role",
   DISABLE_TERMINATED: "Disable (terminated)",
@@ -110,6 +111,8 @@ const REASON: Record<string, string> = {
   email_matches_account_marked_not_woven_managed: "This email belongs to an account marked not managed by Woven.",
   exact_email_match_awaiting_confirmation:
     "One existing account has this exact email. A person must confirm the link before Woven manages it.",
+  account_with_same_name_exists:
+    "An Ask Sunny account with this person's name already exists under another email and is not linked. No account is created automatically: link the existing account, or create one if it is a different person.",
   auth_user_exists_without_profile:
     "A Supabase Auth user with this email already exists but has no Ask Sunny profile (created outside this lifecycle). No account is created automatically; a person decides.",
   single_exact_email_match:
