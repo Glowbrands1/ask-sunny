@@ -702,6 +702,7 @@ const NEW_FLAGS = [
   "CARD_PERSON_THIS_REQUEST_ENABLED",
   // coding G: FORM_TOPIC_SEARCH (Pau, 21 Nov 2026; default off).
   "FORM_TOPIC_SEARCH_ENABLED",
+  "CLEANING_POLICY_IS_CARE_AND_CLEANING_ENABLED",
   // coding 2: SURNAME_PARTICLES (QA's audit item 17b, 10 Nov 2026; default off): forced off with the others.
   "SURNAME_PARTICLES_ENABLED",
 ] as const;

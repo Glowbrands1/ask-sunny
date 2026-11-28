@@ -632,7 +632,7 @@ function buildAgentLoopTools(config: AppConfig, planSteps = false) {
         exit_method_evidence: evidence("With exit_method: the manager message of this request and its words that say how the person resigned (e.g. \"returned the call and told me she quit\")."),
         exit_reason: { type: "string", description: "Employee Exit Form: why the person is leaving (Reason for Resignation), when the manager said it, in the manager's own words, short (\"Second job\", \"Moving out of state\"; a termination's \"Terminated for job abandonment\"). With exit_reason_evidence. Leave it out when no reason was given." },
         exit_reason_evidence: evidence("With exit_reason: the manager message of this request and its words that give the reason (e.g. \"she is resigning due to second job\")."),
-        effective_date: { type: "string", description: "Employee Exit Form termination only: the effective or termination date as the manager typed it (e.g. 11/28)." },
+        effective_date: { type: "string", description: "Employee Exit Form termination only: the date the manager states as the termination's own date (\"effective 11/28\", \"termination date 11/28\", \"we fired her on 11/12\"), as typed. Never a no-show date or the last day worked; \"effective immediately\" states none: leave it out and the form is dated today." },
         payroll_deduct: { type: "string", enum: ["yes", "no"], description: "Only when the manager said whether payroll deduct applies." },
         payroll_amount: { type: "string", description: "The deduction amount the manager stated, digits." },
         prior_actions: { type: "string", description: "Earlier steps only as the manager stated them (\"verbal on 10/2\", \"coached last month\"); never from records on file." },
