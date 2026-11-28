@@ -3727,6 +3727,18 @@ export function amountBeforePayrollDeductEnabled(): boolean {
 }
 
 /**
+ * PAYROLL_AMOUNT_AFTER_PAYROLL_ENABLED (coding 6, 12 Nov 2026; default off; same flag in both apps; QA, from the
+ * sibling app's gate NO-GO on INTENT_PAYROLL_MANAGER_ONLY). With INTENT_PAYROLL_MANAGER_ONLY on (live here), "…showed
+ * up late on october 1, 2026. payroll $25." and "…payroll of 25.00 dollars" kept no payroll amount. On: "payroll $N",
+ * "payroll of N dollars", "payroll is $N", "payroll: $N" are the stated amount (`forms/payroll-deduct-answer.ts`
+ * payrollAmountWording, which reads the env itself).
+ * Off, as before.
+ */
+export function payrollAmountAfterPayrollEnabled(): boolean {
+  return envFlag("PAYROLL_AMOUNT_AFTER_PAYROLL_ENABLED");
+}
+
+/**
  * COPY_OWN_SALON_ENABLED (QA's Sunny flip-9 live tester, 8 Nov 2026; default off). "copy this form for <B>" — and
  * "the same draft that we did with <A> by changing the name and position?" → "<B>" (SAME_FORM_COPY_NEW_PERSON) —
  * gave B's card A's salon: the card took the salon the conversation named for A, though the ask says "Their own
@@ -5187,16 +5199,4 @@ export function answerModeOnLoopEnabled(): boolean {
  */
 export function cleaningPolicyIsCareAndCleaningEnabled(): boolean {
   return envFlag("CLEANING_POLICY_IS_CARE_AND_CLEANING_ENABLED");
-}
-
-/**
- * PAYROLL_AMOUNT_AFTER_PAYROLL_ENABLED (coding 6, 12 Nov 2026; default off; same flag in both apps; QA, from the
- * sibling app's gate NO-GO on INTENT_PAYROLL_MANAGER_ONLY). With INTENT_PAYROLL_MANAGER_ONLY on (live here), "…showed
- * up late on october 1, 2026. payroll $25." and "…payroll of 25.00 dollars" kept no payroll amount. On: "payroll $N",
- * "payroll of N dollars", "payroll is $N", "payroll: $N" are the stated amount (`forms/payroll-deduct-answer.ts`
- * payrollAmountWording, which reads the env itself).
- * Off, as before.
- */
-export function payrollAmountAfterPayrollEnabled(): boolean {
-  return envFlag("PAYROLL_AMOUNT_AFTER_PAYROLL_ENABLED");
 }
