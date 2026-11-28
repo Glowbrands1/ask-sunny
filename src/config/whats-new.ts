@@ -79,8 +79,7 @@ export interface WhatsNewRelease {
 
 export const WHATS_NEW: readonly WhatsNewRelease[] = [
   {
-    // HOLD (28 Nov 2026): merge only once the Woven hire and termination notices are merged (#1393) and switched on in
-    // production (NEW_HIRE_NOTICES_ENABLED); date this release on the day they go live.
+    // Live in production on 28 Nov 2026 (#1393 merged; NEW_HIRE_NOTICES_ENABLED and NEW_HIRE_INVITES_ENABLED on).
     date: "2026-11-28",
     summary: "Hires and terminations from Woven in your Notifications, for administrators and HR.",
     entries: [
