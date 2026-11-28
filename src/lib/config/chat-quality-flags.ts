@@ -4608,6 +4608,22 @@ export function templateOutlineFieldsEnabled(): boolean {
 }
 
 /**
+ * PASTED_REVIEW_NOT_ACCOUNT_ENABLED (coding 6, 10 Nov 2026; default off; Pau via
+ * QA, sf-s22, 5 Nov 2026). "Use this to make it: Please make the following
+ * edits and resubmit: 1. **Kit Coaching Document:** … signed by <C> …" — a
+ * reviewer's notes on another employee's form, pasted to show the format —
+ * turned the Corrective Action card into a Coaching Form, put <C>'s notes in
+ * the Observation and their signing date on the card. On: a pasted review
+ * ("Please make the following edits …", or a numbered list of "**Heading:**"
+ * items) is read only for the manager's own words before it, in this turn and
+ * the earlier ones, and the draft's account leaves it out. The stored
+ * messages keep it. See `ai/pasted-review.ts`. Off, as before.
+ */
+export function pastedReviewNotAccountEnabled(): boolean {
+  return envFlag("PASTED_REVIEW_NOT_ACCOUNT_ENABLED");
+}
+
+/**
  * MAKE_THAT_UPDATE_ACCOUNT_ENABLED (coding 6, 10 Nov 2026; default off; a manager's production wording relayed 5 Nov
  * 2026, no fix flag until QA's audit of 10 Nov): on the open coaching draft, after her account, "i don't see the
  * details updated in the draft card. Do i need to copy and paste it? or should it be automatically updating?" and
@@ -5187,20 +5203,4 @@ export function answerModeOnLoopEnabled(): boolean {
  */
 export function cleaningPolicyIsCareAndCleaningEnabled(): boolean {
   return envFlag("CLEANING_POLICY_IS_CARE_AND_CLEANING_ENABLED");
-}
-
-/**
- * PASTED_REVIEW_NOT_ACCOUNT_ENABLED (coding 6, 10 Nov 2026; default off; Pau via
- * QA, sf-s22, 5 Nov 2026). "Use this to make it: Please make the following
- * edits and resubmit: 1. **Kit Coaching Document:** … signed by <C> …" — a
- * reviewer's notes on another employee's form, pasted to show the format —
- * turned the Corrective Action card into a Coaching Form, put <C>'s notes in
- * the Observation and their signing date on the card. On: a pasted review
- * ("Please make the following edits …", or a numbered list of "**Heading:**"
- * items) is read only for the manager's own words before it, in this turn and
- * the earlier ones, and the draft's account leaves it out. The stored
- * messages keep it. See `ai/pasted-review.ts`. Off, as before.
- */
-export function pastedReviewNotAccountEnabled(): boolean {
-  return envFlag("PASTED_REVIEW_NOT_ACCOUNT_ENABLED");
 }
