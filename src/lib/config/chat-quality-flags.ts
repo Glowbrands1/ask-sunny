@@ -2849,29 +2849,6 @@ export function wovenFailedRetryEnabled(): boolean {
 }
 
 /**
- * DRAFT_NO_INVENTED_PLAN_ENABLED (QA's October triage of #256, 10 Nov 2026, rebuilt on main; coding 5; default off).
- * The Corrective Action Form's Observation (and the Coaching Form) carries no AI-written "Going Forward" section (QA,
- * 25 Oct 2026, D-draft): a plan or commitment the manager never typed is not part of the HR record. What the employee
- * does next is the Action Plan, which is the manager's own. Only a Going Forward inside an observation narrative is
- * dropped; a negated "going forward" is no plan (`forms/narrative-draft.ts`, the draft route). Off, as before.
- */
-export function draftNoInventedPlanEnabled(): boolean {
-  return envFlag("DRAFT_NO_INVENTED_PLAN_ENABLED");
-}
-
-/**
- * HUMAN_REPLIES_ENABLED (QA's October triage, 10 Nov 2026: the sibling's #200 still live; this app's #268 closed
- * unmerged; rebuilt on main; coding 5; default off). Every turn of a Corrective Action chat repeated the whole opener
- * and the long save notice. On: the first card turn for a form and employee is as built; a later one opens with one
- * line on what changed, read from the card's own fields, leaves out lines the manager already read, and says
- * "Nothing's saved until you tap **Create draft**." where the long notice was. Questions and the card are unchanged
- * (`ai/human-replies.ts`, the last step of the chat route). Off, as before.
- */
-export function humanRepliesEnabled(): boolean {
-  return envFlag("HUMAN_REPLIES_ENABLED");
-}
-
-/**
  * WOVEN_DOCUMENT_KEEP_OUT_ENABLED (QA, 10 Nov 2026; Pau: "hide the duplicates"; coding 5; same flag in both apps;
  * default off). An administrator could keep out only a whole Woven audience, not one document: "14K Gold Rush" held the
  * Nothing But Bronze sheet, and three titles were one wiring schematic. On: the Content view offers "Keep out of Ask
@@ -2893,6 +2870,29 @@ export function wovenDocumentKeepOutEnabled(): boolean {
  */
 export function wovenDuplicateContentHoldEnabled(): boolean {
   return envFlag("WOVEN_DUPLICATE_CONTENT_HOLD_ENABLED");
+}
+
+/**
+ * DRAFT_NO_INVENTED_PLAN_ENABLED (QA's October triage of #256, 10 Nov 2026, rebuilt on main; coding 5; default off).
+ * The Corrective Action Form's Observation (and the Coaching Form) carries no AI-written "Going Forward" section (QA,
+ * 25 Oct 2026, D-draft): a plan or commitment the manager never typed is not part of the HR record. What the employee
+ * does next is the Action Plan, which is the manager's own. Only a Going Forward inside an observation narrative is
+ * dropped; a negated "going forward" is no plan (`forms/narrative-draft.ts`, the draft route). Off, as before.
+ */
+export function draftNoInventedPlanEnabled(): boolean {
+  return envFlag("DRAFT_NO_INVENTED_PLAN_ENABLED");
+}
+
+/**
+ * HUMAN_REPLIES_ENABLED (QA's October triage, 10 Nov 2026: the sibling's #200 still live; this app's #268 closed
+ * unmerged; rebuilt on main; coding 5; default off). Every turn of a Corrective Action chat repeated the whole opener
+ * and the long save notice. On: the first card turn for a form and employee is as built; a later one opens with one
+ * line on what changed, read from the card's own fields, leaves out lines the manager already read, and says
+ * "Nothing's saved until you tap **Create draft**." where the long notice was. Questions and the card are unchanged
+ * (`ai/human-replies.ts`, the last step of the chat route). Off, as before.
+ */
+export function humanRepliesEnabled(): boolean {
+  return envFlag("HUMAN_REPLIES_ENABLED");
 }
 
 // --- end coding 5 flags ---
