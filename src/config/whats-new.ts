@@ -87,9 +87,17 @@ export interface WhatsNewRelease {
 export const WHATS_NEW: readonly WhatsNewRelease[] = [
   {
     // Live in production on 28 Nov 2026 (#1393 merged; NEW_HIRE_NOTICES_ENABLED and NEW_HIRE_INVITES_ENABLED on).
+    // One release per date: the L10 entry and the three Admin-and-HR Woven entries share 28 Nov.
     date: "2026-11-28",
-    summary: "Hires and terminations from Woven in your Notifications, and new managers' sign-in links by email, for administrators and HR.",
+    summary: "Sunny can tell you what is on your L10, and Woven hires, terminations and new managers' sign-in links for administrators and HR.",
     entries: [
+      {
+        tag: "Improved",
+        title: "Ask Sunny about your L10",
+        before: "Sunny knew when your L10 meets and who attends, but not what is on it.",
+        now: "Sunny reads your L10's to-dos, issues, headlines, rocks, scorecard, notes and past meetings, live from the Leadership Hub. You only get the meetings you attend; admins get every meeting.",
+        howToUse: "Ask Sunny \"what are my to-dos from the DM L10?\", \"what issues are still open?\" or \"what did we solve last meeting?\".",
+      },
       {
         tag: "New",
         title: "New hires from Woven in your Notifications",
