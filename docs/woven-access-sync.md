@@ -287,6 +287,13 @@ With the switch on:
   invites at most `NEW_HIRE_INVITES_PER_HOUR` new hires whose account is
   waiting — oldest hire date first, only while the guards allow changes, only
   in the approved batch — and stops at the first `email_rate_limited`;
+- **the hourly limit is a wait, not a failure** (Pau, 28 Nov 2026: "make sure
+  … the automation will resend the link once the cooldown period is over"):
+  Supabase allows two auth emails an hour. A refusal for that limit is recorded
+  (failed, `email_rate_limited`, audited) but is not one of the person's three
+  automatic attempts (migration `20261128003000`), so the person stays first in
+  line and the next hourly run sends the link. Other failures still count, and
+  after three a person is asked;
 - everybody already on the team (hired before the date) is left to an admin
   ("Send sign-in link" / "Generate reset link").
 - **the link is checked first** (Pau, 28 Nov 2026: "can u check first if the
