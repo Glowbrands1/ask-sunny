@@ -573,6 +573,8 @@ const NEW_FLAGS = [
   // #571 (default off): forced off with the others in the child run.
   "SOURCE_NOTE_GUARD_ENABLED",
   "ROSTER_COMPOUND_SURNAME_ENABLED",
+  // coding 2: SURNAME_PARTICLES (QA's audit item 17b, 10 Nov 2026; default off): forced off with the others.
+  "SURNAME_PARTICLES_ENABLED",
   "ROSTER_NOT_FOUND_ANY_PHRASING_ENABLED",
   "EXIT_STATED_ONLY_ENABLED",
   // Ported from the sibling app's flip-3 gate (6 Nov 2026).
@@ -703,8 +705,6 @@ const NEW_FLAGS = [
   // coding G: FORM_TOPIC_SEARCH (Pau, 21 Nov 2026; default off).
   "FORM_TOPIC_SEARCH_ENABLED",
   "CLEANING_POLICY_IS_CARE_AND_CLEANING_ENABLED",
-  // coding 2: SURNAME_PARTICLES (QA's audit item 17b, 10 Nov 2026; default off): forced off with the others.
-  "SURNAME_PARTICLES_ENABLED",
 ] as const;
 
 const PROTECTED = [
