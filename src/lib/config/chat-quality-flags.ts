@@ -1927,6 +1927,18 @@ export function openFormNoSelectionEnabled(): boolean {
 }
 
 /**
+ * NO_SELECTION_ON_OPEN_CARD_ENABLED (coding 6, 10 Nov 2026; default off;
+ * Pau's sf-b6, twin). With a Corrective Action card on screen, a turn adding
+ * a detail ended "Based on what you've described, I can prepare:" above a
+ * choice offering the same form again. On: when the card on screen's form is
+ * among the choices, the choice and its lead are left off. See
+ * `forms/no-selection-on-open-card.ts`. Off, as before.
+ */
+export function noSelectionOnOpenCardEnabled(): boolean {
+  return envFlag("NO_SELECTION_ON_OPEN_CARD_ENABLED");
+}
+
+/**
  * A revised or drafted field never keeps an all-caps angle-bracket token such
  * as "<UNKNOWN>" (Sunny live check, 31 Oct 2026; same flag in both apps). See
  * `forms/drafted-text.ts`. Off, as before.
@@ -5187,16 +5199,4 @@ export function answerModeOnLoopEnabled(): boolean {
  */
 export function cleaningPolicyIsCareAndCleaningEnabled(): boolean {
   return envFlag("CLEANING_POLICY_IS_CARE_AND_CLEANING_ENABLED");
-}
-
-/**
- * NO_SELECTION_ON_OPEN_CARD_ENABLED (coding 6, 10 Nov 2026; default off;
- * Pau's sf-b6, twin). With a Corrective Action card on screen, a turn adding
- * a detail ended "Based on what you've described, I can prepare:" above a
- * choice offering the same form again. On: when the card on screen's form is
- * among the choices, the choice and its lead are left off. See
- * `forms/no-selection-on-open-card.ts`. Off, as before.
- */
-export function noSelectionOnOpenCardEnabled(): boolean {
-  return envFlag("NO_SELECTION_ON_OPEN_CARD_ENABLED");
 }
