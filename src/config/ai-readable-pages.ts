@@ -1,3 +1,4 @@
+import { MANAGER_RESOURCES_ENABLED, MANAGER_RESOURCES_HIDDEN_REASON } from "@/config/manager-resources";
 import type { Permission } from "@/types";
 
 /**
@@ -134,8 +135,11 @@ export const AI_READABLE_PAGES: readonly AiReadablePage[] = [
   /* Board f039 part 2 (26 Nov 2026): the video library and the manager resources links. */
   { kind: "page", route: "/videos", title: "Videos", access: { permission: "view_videos" },
     reader: { tool: "read_videos", args: {}, figures: ["each video's title, category, length, who posted it and when", "what it is about", "the videos on a topic"], periods: ["newest first"], replayCase: "nov26-f039-videos-reach-the-model" } },
-  { kind: "page", route: "/resources", title: "Manager resources", access: { permission: "view_manager_resources" },
-    reader: { tool: "read_manager_resources", args: {}, figures: ["each link's name, what it is, category and link", "that none are listed yet, when the page has none"], periods: ["now"], replayCase: "nov26-f039-manager-resources-reach-the-model" } },
+  /* Hidden from everyone on 28 Nov 2026 (the owner: "all inside are placeholders"); the reader returns with the page. */
+  MANAGER_RESOURCES_ENABLED
+    ? { kind: "page", route: "/resources", title: "Manager resources", access: { permission: "view_manager_resources" },
+        reader: { tool: "read_manager_resources", args: {}, figures: ["each link's name, what it is, category and link", "that none are listed yet, when the page has none"], periods: ["now"], replayCase: "nov26-f039-manager-resources-reach-the-model" } }
+    : { kind: "page", route: "/resources", title: "Manager resources", access: { permission: "view_manager_resources" }, notReadable: MANAGER_RESOURCES_HIDDEN_REASON },
   /* Board f039 part 2 (26 Nov 2026): the published lessons, as a reader who is not an editor sees them. */
   { kind: "page", route: "/ai-training", title: "AI training", access: { permission: "view_ai_training" },
     reader: { tool: "read_ai_training", args: {}, figures: ["each published lesson's track, module, week, title and summary", "when each was posted", "the lessons on a topic"], periods: ["in course order"], replayCase: "nov26-f039-ai-training-reaches-the-model" } },

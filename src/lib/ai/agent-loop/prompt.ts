@@ -1,4 +1,5 @@
 import { weekdayOf } from "@/lib/business-date";
+import { MANAGER_RESOURCES_ENABLED } from "@/config/manager-resources";
 
 import { appConfig, type AppConfig } from "./app-config";
 import { createFormButtonLine, type CreateFormButtonScreen } from "./create-form-button";
@@ -47,8 +48,7 @@ ${statsLine}- read_form_deletions: administrators only: who deleted a form, when
 - propose_reminder: a reminder card for the Calendar that the manager confirms; it saves nothing itself.
 - read_whats_new: the What's New page: recent updates and new features in ${config.appName}, newest first.
 - read_videos: the Videos page's training videos (title, category, length, what each is about), on a topic if asked.
-- read_manager_resources: the Manager Resources page's links.
-- read_ai_training: AI Training's published lessons (track, module, week, title, summary), on a topic if asked.
+${MANAGER_RESOURCES_ENABLED ? "- read_manager_resources: the Manager Resources page's links.\n" : ""}- read_ai_training: AI Training's published lessons (track, module, week, title, summary), on a topic if asked.
 - read_knowledge_documents: administrators only: the Knowledge Base's document list (title, status, source, last updated, why one failed).
 
 How ${config.appName} fills a form (the company's rules, from real manager and HR reports):

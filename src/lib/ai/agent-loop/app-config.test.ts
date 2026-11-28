@@ -250,6 +250,10 @@ import { rulesBookText } from "./rules-book";
  * Re-taken on purpose on 27 Nov 2026 (the owner: hand a form's follow-up to someone else, "assign <employee>'s follow-up
  * to <DM>"): the tool list gained set_follow_up_owner and the Business data rules one line for it. Each reads the app's
  * own place word from the config; nothing else changed.
+ *
+ * Re-taken on purpose on 28 Nov 2026 (the owner, about Manager Resources: "hide this to everyone since i think all
+ * inside are placeholders"): read_manager_resources left the tool list, Manager resources left the readable-pages line,
+ * and the videos rule lost its Manager Resources half. Nothing else changed.
  */
 
 const fixture = (name: string): string => readFileSync(new URL(`./__fixtures__/${name}`, import.meta.url), "utf8");
