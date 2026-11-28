@@ -1946,6 +1946,18 @@ export function revisionSameValueEnabled(): boolean {
 }
 
 /**
+ * REVISED_FORM_POINTS_TO_NEWER_ENABLED (coding 5, 14 Nov 2026; default off; QA, from a live runtime error; same flag in
+ * both apps). "Edit as new draft" (or the change panel, or the reason dialog) pressed on a card loaded while its form
+ * was finalized, after a revision of it was finalized elsewhere, threw "That form has already been revised." as a 500:
+ * the manager saw "Something went wrong" and a card that still looked editable. On: the refusal is a 409 with
+ * `form_already_revised` and a line pointing to the newer version (`forms/revision-chain.ts`); the card reloads and shows
+ * "Revised" with its link. Nothing is revised automatically. Off, as before.
+ */
+export function revisedFormPointsToNewerEnabled(): boolean {
+  return envFlag("REVISED_FORM_POINTS_TO_NEWER_ENABLED");
+}
+
+/**
  * "Do the same coaching form for <another>": the new person's draft gets the
  * content of the manager's own earlier form of that template, name swapped
  * (ported from Ask Bubbles, QA 30 Oct 2026; same flag in both apps). See
@@ -5187,16 +5199,4 @@ export function answerModeOnLoopEnabled(): boolean {
  */
 export function cleaningPolicyIsCareAndCleaningEnabled(): boolean {
   return envFlag("CLEANING_POLICY_IS_CARE_AND_CLEANING_ENABLED");
-}
-
-/**
- * REVISED_FORM_POINTS_TO_NEWER_ENABLED (coding 5, 14 Nov 2026; default off; QA, from a live runtime error; same flag in
- * both apps). "Edit as new draft" (or the change panel, or the reason dialog) pressed on a card loaded while its form
- * was finalized, after a revision of it was finalized elsewhere, threw "That form has already been revised." as a 500:
- * the manager saw "Something went wrong" and a card that still looked editable. On: the refusal is a 409 with
- * `form_already_revised` and a line pointing to the newer version (`forms/revision-chain.ts`); the card reloads and shows
- * "Revised" with its link. Nothing is revised automatically. Off, as before.
- */
-export function revisedFormPointsToNewerEnabled(): boolean {
-  return envFlag("REVISED_FORM_POINTS_TO_NEWER_ENABLED");
 }
