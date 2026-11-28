@@ -1570,14 +1570,23 @@ const CHILDREN: readonly { readonly name: string; readonly paths: () => readonly
  * cancelled at 30:11 (ask-sunny#930, no failing test). PARITY_ONLY (CI only) runs ONE child — its index in CHILDREN — so
  * `.github/workflows/ci.yml` runs every child in its own matrix job, side by side; "guards" runs this file's other tests
  * and no child. Unset (npm test, local), everything runs here, as before. The matrix lists every child: checked below.
+ *
+ * SEVERAL CHILDREN PER JOB (28 Nov 2026): 18 jobs a pull request, each paying ~1 min of checkout and npm ci, queued
+ * for hours behind the account's ~20 concurrent jobs on a day of ~50 pull requests. PARITY_ONLY may now name several
+ * entries separated by spaces ("guards 0 1 2"); they run one after another in one job. Each child is still its own
+ * test with its own 540 s limit, so nothing is longer per test, and together the jobs still run every child once.
  */
 const PARITY_ONLY = process.env.PARITY_ONLY;
-const childSkipped = (index: number) => PARITY_ONLY !== undefined && PARITY_ONLY !== String(index);
+const PARITY_ONLY_LIST = PARITY_ONLY?.trim().split(/\s+/);
+const childSkipped = (index: number) => PARITY_ONLY_LIST !== undefined && !PARITY_ONLY_LIST.includes(String(index));
 
 describe("the CI matrix runs every parity child", () => {
   it("ci.yml's flags-off-parity matrix lists guards and each CHILDREN index, once", () => {
     const workflow = readFileSync(".github/workflows/ci.yml", "utf8");
-    const listed = /parity-child:\s*\[([^\]]*)\]/.exec(workflow)?.[1]?.split(",").map((item) => item.trim().replace(/^["']|["']$/g, "")) ?? [];
+    // Each matrix entry is one job and may name several children separated by spaces ("5 6"): flattened, in order,
+    // the entries must be exactly guards and every index once.
+    const entries = /parity-child:\s*\[([^\]]*)\]/.exec(workflow)?.[1]?.split(",").map((item) => item.trim().replace(/^["']|["']$/g, "")) ?? [];
+    const listed = entries.flatMap((entry) => entry.split(/\s+/).filter(Boolean));
     expect(listed).toEqual(["guards", ...CHILDREN.map((_child, index) => String(index))]);
   });
 });
