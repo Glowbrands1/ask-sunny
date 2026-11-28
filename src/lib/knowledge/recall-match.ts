@@ -11,6 +11,7 @@ import { EMBEDDING_DIMENSIONS, RETRIEVAL } from "@/lib/config/models";
 import { getEmbeddingProvider } from "@/lib/embeddings";
 import { getSupabaseAdmin } from "@/lib/supabase/server";
 
+import { readRowsForBrand } from "./brand-rows";
 import type { MatchedChunkRow } from "./mappers";
 import { loadHybridOrVector, type HybridRpcRow } from "./hybrid-rpc";
 import { shouldScanManualHeadings } from "./policy-retrieval";
@@ -61,7 +62,8 @@ async function fuzzyRows(query: string, scopeId: string, limit: number): Promise
       min_similarity: 0.3,
     });
     if (error) return [];
-    return (data ?? []) as FuzzyRpcRow[];
+    /* K1: the heading scan's rows read as this company reads the shared manual, like every retriever's. */
+    return await readRowsForBrand((data ?? []) as FuzzyRpcRow[]);
   } catch {
     return [];
   }
