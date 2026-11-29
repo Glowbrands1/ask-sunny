@@ -14,7 +14,8 @@ import { cardTurns, personKey, readLoopRecords, replyTurns, type CardRecord, typ
 import { CLAUDE_EFFORT, CLAUDE_MAX_TOKENS, CLAUDE_MODEL } from "@/lib/config/models";
 import { MissingConfigurationError, requireEnv } from "@/lib/config/server-env";
 import { mainAnswerTimeoutMs, streamGapTimeoutMs } from "@/lib/config/ai-timeouts";
-import { chatTraceEnabled, editSeesSavedFormEnabled, statedPlanStepsEnabled, thinkingHeadroomEnabled } from "@/lib/config/chat-quality-flags";
+import { chatTraceEnabled, editSeesSavedFormEnabled, parallelReadsEnabled, statedPlanStepsEnabled, thinkingHeadroomEnabled } from "@/lib/config/chat-quality-flags";
+import { held } from "../held-promise";
 import { countModelCalls } from "../model-call-scope";
 import { authorizedSalonIds } from "@/lib/forms/location-scope";
 import { rosterSalonName } from "@/lib/forms/salon-mention";
@@ -820,6 +821,27 @@ export function searchedWords(tool: string, args: unknown): string | null {
   return parts.length > 0 ? parts.join("; ") : null;
 }
 
+/**
+ * PARALLEL_READS_ENABLED: the turn's setup reads that need nothing of each other or of the loop records, started
+ * together: the open form as saved (`formBeforeTurn`, with a form open), the form library (`templateChoices`), the
+ * attached files, and the AI SDK's modules. The same calls, with the same inputs, as where `loop` awaits them; every one
+ * is awaited on the turn (none of them throws a turn away before its await), and a rejection is held until that await
+ * (`held-promise.ts`). The policy manual already starts first (`manualFor`); the chat's loop records start right after.
+ */
+function setupReads(input: AgentTurnInput) {
+  const noop = input.openFormId ? held(import("@/lib/forms/form-noop-reply")) : null;
+  const attached = input.attachments && input.attachments.length > 0 ? held(import("@/lib/chat/attachments.server")) : null;
+  return {
+    noop,
+    openBefore: noop && input.openFormId ? held(noop.then((module) => module.formBeforeTurn(input.openFormId!, input.request))) : null,
+    templates: held(templateChoices(input.actor.role)),
+    attached,
+    attachedRead: attached ? held(attached.then((module) => module.readAttachments(input.attachments))) : null,
+    ai: held(import("ai")),
+    anthropic: modelForTests ? null : held(import("@ai-sdk/anthropic")),
+  };
+}
+
 async function loop(input: AgentTurnInput): Promise<AskResponse> {
   /*
    * A CARD IS OPEN (Pau, 15:00Z 14 Nov 2026: a mid-form question is answered and the open card stays): the last reply
@@ -829,6 +851,13 @@ async function loop(input: AgentTurnInput): Promise<AskResponse> {
   /* PR 6: the turn's one read of the policy manual starts first, beside the chat's record read (`turnManual`). */
   const turn: TurnReads = {};
   turn.manual = manualFor(input.scopeId, turn);
+  /*
+   * PARALLEL_READS_ENABLED (the owner, 29 Nov 2026; the chat latency report: ~1.5 s p50 before the first model call, the
+   * setup reads one after another): the setup reads that need nothing of each other start here, beside the chat's loop
+   * records and the manual (`setupReads`). Each is awaited where it was, with the same inputs; a rejection is held until
+   * that await, so a failed read fails there as before. Off, null: each runs where it is awaited, as before.
+   */
+  const early = parallelReadsEnabled() ? setupReads(input) : null;
   const { cards: records, nameQuestions, personAsked, sameIncidents, exitOffers, teamConfirms, whichForms, turns: turnRecords } = await readLoopRecords(input.conversationId, input.actor.subject, input.history.filter((turn) => turn.role === "user" && typeof turn.id === "string").map((turn) => turn.id), {
     /* Port of Ask Bubbles #1079 (duplicate tab): only this tab's own records (`card-record.ts`, `ThisTab`). */
     messageIds: input.history.filter((turn) => turn.role === "user" && typeof turn.id === "string").map((turn) => turn.id!),
@@ -873,8 +902,8 @@ async function loop(input: AgentTurnInput): Promise<AskResponse> {
   };
   const effects: ToolEffects = { proposal: null, formUpdate: null };
   /* The open form as saved before the turn, for the no-false-"updated" guard below (FORM_EDIT_NOOP_GUARD's snapshot). */
-  const noop = input.openFormId ? await import("@/lib/forms/form-noop-reply") : null;
-  const openBefore = noop && input.openFormId ? await noop.formBeforeTurn(input.openFormId, input.request) : null;
+  const noop = input.openFormId ? await (early?.noop ?? import("@/lib/forms/form-noop-reply")) : null;
+  const openBefore = noop && input.openFormId ? await (early?.openBefore ?? noop.formBeforeTurn(input.openFormId, input.request)) : null;
   const steps: AgentLoopStep[] = [];
   /* The turn's tool steps under a name no inner `steps` shadows (the coaching check reads whether search_knowledge ran). */
   const turnSteps = steps;
@@ -1095,7 +1124,7 @@ async function loop(input: AgentTurnInput): Promise<AskResponse> {
   };
 
   /* PR 6: the turn's one read of the policy manual, shared with read_policy and propose_form (`turnManual`). */
-  const [templates, manual] = await Promise.all([templateChoices(input.actor.role), turnManual(context)]);
+  const [templates, manual] = await Promise.all([early?.templates ?? templateChoices(input.actor.role), turnManual(context)]);
   /* CREATE_FORM_BUTTON_PICKS_FORM (Pau, 25 Nov 2026): the rail's button, by the app's own sentence (`create-form-button.ts`). */
   const buttonPressed = isCreateFormButtonTurn(input.question);
   const dynamic = agentLoopSystem({
@@ -1118,12 +1147,12 @@ async function loop(input: AgentTurnInput): Promise<AskResponse> {
    * the turn (the loop's, a step asked again, the self-check), ahead of their words: images and PDFs as they are, Word
    * and text as text (`lib/chat/attachments.server.ts`). Never in the trace.
    */
-  const attached = input.attachments && input.attachments.length > 0 ? await import("@/lib/chat/attachments.server") : null;
-  const attachedRead = attached ? await attached.readAttachments(input.attachments) : [];
+  const attached = input.attachments && input.attachments.length > 0 ? await (early?.attached ?? import("@/lib/chat/attachments.server")) : null;
+  const attachedRead = attached ? await (early?.attachedRead ?? attached.readAttachments(input.attachments)) : [];
   const conversation = () => withAttachedFiles(conversationOf(input.history, input.question, input.questionMessageId, cards), attached && attachedRead.length > 0 ? [...attached.attachmentModelParts(attachedRead), { type: "text", text: attached.attachmentsLead(attachedRead) }] : []);
 
-  const { jsonSchema, streamText, tool } = await import("ai");
-  const model = modelForTests ?? (await import("@ai-sdk/anthropic")).createAnthropic({ apiKey: requireEnv("ANTHROPIC_API_KEY") })(CLAUDE_MODEL);
+  const { jsonSchema, streamText, tool } = await (early?.ai ?? import("ai"));
+  const model = modelForTests ?? (await (early?.anthropic ?? import("@ai-sdk/anthropic"))).createAnthropic({ apiKey: requireEnv("ANTHROPIC_API_KEY") })(CLAUDE_MODEL);
   let stepNumber = 1;
   /*
    * NO REPEATED IDENTICAL TOOL CALL IN ONE TURN (QA's f047, 20 Nov 2026: a 27 s reply made the same call with the same
