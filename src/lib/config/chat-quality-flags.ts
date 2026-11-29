@@ -3957,6 +3957,16 @@ export function unknownNameAskEnabled(): boolean {
 }
 
 /**
+ * NO_NAME_REPLY_WORDING_ENABLED (QA, Sunny round 22 live test, 11 Nov 2026; default off). "create a CA for ima employee"
+ * made no card, but the reply said "for the the employee" twice and "You can create it now" with no Create button. On,
+ * the name's stand-in is never re-replaced and a card with no employee says it can be created once the name is given
+ * (`forms/no-name-reply-wording.ts`). Off, as before.
+ */
+export function noNameReplyWordingEnabled(): boolean {
+  return envFlag("NO_NAME_REPLY_WORDING_ENABLED");
+}
+
+/**
  * DEAD_END_SAYS_WHERE_ENABLED (QA item 25, the production audit, 20 Nov 2026; default off). An Assistant Salon Director
  * (view_daily_stats, no view_reports) asking for the latest Daily Stats was told "I don't have access to view reports";
  * a Regional Manager asking to add to the DM L10 was told it is not one of the forms Sunny prepares. On: the prompt says
