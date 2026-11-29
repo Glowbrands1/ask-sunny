@@ -9,8 +9,18 @@ name: CI
 # gh-readonly-queue/main/… branch, and merges only when the required checks
 # ("checks" and "eval", below) pass there. They are the same jobs with the same
 # names; neither reads pull-request-only context, so they run unchanged.
+# (28 Nov 2026: neither ask-sunny nor Ask-bubbles has ever had a merge_group run, so
+# pull requests are merged directly and the pull_request run is the gate — keep every
+# test on it.)
+#
+# DRAFT PULL REQUESTS (28 Nov 2026, Pau: "OK" to fewer jobs per pull request). The
+# account runs ~20 jobs at once across both apps; on 28 Nov ~50 pull requests waited
+# 1–3 hours for a runner. A draft runs only lint-typecheck, and "checks" fails on it
+# saying the tests did not run, so a draft can never look green. Marking it "Ready for
+# review" (ready_for_review below) runs everything on the same commit.
 on:
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
   merge_group:
   push:
     branches: [main]
@@ -49,6 +59,7 @@ jobs:
 
   unit-tests:
     name: unit-tests (${{ matrix.shard }}/4)
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     runs-on: ubuntu-latest
     # QA 15 Nov: suite at 28/30 min before batch G's 33 cases
     # QA 17 Nov: unit job cancelled at its 45-min limit on launch train 3 (2,998 replay runs), no failing test; now in quarters.
@@ -84,7 +95,14 @@ jobs:
   # CHILDREN> runs that child alone; "guards" runs the file's other tests and no
   # child. Together they are exactly what the one job ran. The matrix list must
   # name every child: `flags-off-parity.test.ts` checks it against CHILDREN.
+  #
+  # SIX JOBS, NOT EIGHTEEN (28 Nov 2026): each matrix entry names several children separated by spaces, run one
+  # after another in one job (PARITY_ONLY="5 6"). Every child is still its own test with its own 540 s limit. Grouped
+  # by run 46152134535's test times (minutes): guards 0.1, 0 4.7, 1 3.8, 2 2.9, 3 1.7, 4 0.1, 5 5.6, 6 5.9, 7 6.3,
+  # 8 7.3, 9 6.9, 10 5.6, 11 4.6, 12 5.3, 13 7.3, 14 5.5, 15 5.6, 16 5.5 — so each job is ~12–17 min, under the
+  # unit-tests shards (~20 min), and the run takes no longer. When a job nears 25 min, split its entry.
   flags-off-parity:
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     runs-on: ubuntu-latest
     timeout-minutes: 30
     strategy:
@@ -94,7 +112,8 @@ jobs:
         # 22 Nov 2026: the replay pack is in ninths (children 5-13): eighth 7 of 8 timed out at 540 s on ask-sunny#1229
         # 24 Nov 2026: in tenths (children 5-14): ninth 5 of 9 timed out at 540 s on ask-sunny#1313, twice
         # 24 Nov 2026: in twelfths (children 5-16): ninth 6 of 9 timed out at 540 s on ask-sunny#1306
-        parity-child: [guards, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]
+        # 28 Nov 2026: six jobs of several children each (see above)
+        parity-child: ["guards 0 1 2 3 4", "5 6", "7 8", "9 10", "11 12 13", "14 15 16"]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -105,17 +124,24 @@ jobs:
       - name: Tests (vitest project "flags-off-parity", ${{ matrix.parity-child }})
         env:
           PARITY_ONLY: ${{ matrix.parity-child }}
+        # "guards" runs the file's other tests; the numbers run those children. Both, if the entry names both.
         run: |
-          if [ "$PARITY_ONLY" = "guards" ]; then
-            npx vitest run --project flags-off-parity -t '^(?!.*passes the suites whose expectations are already on main)'
-          else
-            npx vitest run --project flags-off-parity -t 'passes the suites whose expectations are already on main'
+          status=0
+          case " $PARITY_ONLY " in
+            *" guards "*)
+              npx vitest run --project flags-off-parity -t '^(?!.*passes the suites whose expectations are already on main)' || status=1
+              ;;
+          esac
+          if [ -n "$(echo "$PARITY_ONLY" | tr -d -c '0-9')" ]; then
+            npx vitest run --project flags-off-parity -t 'passes the suites whose expectations are already on main' || status=1
           fi
+          exit $status
 
   # THE PRODUCTION BUILD (QA, 13 Nov 2026). The tests and the typecheck do not compile the app the way Vercel does
   # (Turbopack, next/font, the route tree), so a build that fails only on Vercel reached main once (the DM L10 tab,
   # ask-sunny#938). `next build` here needs no secrets: every route that reads one renders on demand.
   build:
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -137,6 +163,11 @@ jobs:
     needs: [lint-typecheck, unit-tests, flags-off-parity, build]
     if: always()
     steps:
+      - name: Not a draft
+        if: github.event_name == 'pull_request' && github.event.pull_request.draft
+        run: |
+          echo "::error::Draft pull request: only lint and typecheck ran, the tests did not. Mark it \"Ready for review\" to run every job."
+          exit 1
       - name: Every job passed
         env:
           RESULTS: ${{ needs.lint-typecheck.result }} ${{ needs.unit-tests.result }} ${{ needs.flags-off-parity.result }} ${{ needs.build.result }}
@@ -154,6 +185,7 @@ jobs:
   # (may break no case, at most 25% slower). Local and deterministic: an
   # in-memory database and neutral model stand-ins, no secrets, no network.
   eval:
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:

@@ -251,6 +251,12 @@ import { rulesBookText } from "./rules-book";
  * to <DM>"): the tool list gained set_follow_up_owner and the Business data rules one line for it. Each reads the app's
  * own place word from the config; nothing else changed.
  *
+ * Re-taken on purpose on 28 Nov 2026 (re-land of #1297; Pau's choice via QA: Failure 2 item 7 stands over G6): the exit line now says an
+ * exit form keeps its own date (today) unless the manager says what to date it, and the last day worked goes on its own
+ * line ("Last day 11/28/2026, as you said."), which may be after today. It reads the same under every config; nothing
+ * else changed. Merged with #1418's sentence on the same line (Pau, 24 Nov 2026): a termination is dated the effective
+ * date the manager stated, and today when it is effective immediately; never the last day worked or a no-show date.
+ *
  * Re-taken on purpose on 28 Nov 2026 (the owner, about Manager Resources: "hide this to everyone since i think all
  * inside are placeholders"): read_manager_resources left the tool list, Manager resources left the readable-pages line,
  * and the videos rule lost its Manager Resources half. Nothing else changed.

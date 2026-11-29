@@ -2871,6 +2871,18 @@ export function humanRepliesEnabled(): boolean {
   return envFlag("HUMAN_REPLIES_ENABLED");
 }
 
+/**
+ * INGEST_FAILURE_KEEPS_LAST_GOOD_ENABLED (ported from the sibling app: QA, 10 Nov 2026, a searchable Woven document
+ * there dropped out of search when a newer file failed to read; coding 5; same flag in both apps; default off). A failed
+ * re-ingest marked the whole document "failed", hiding its last good version's chunks. On: when a new version of a
+ * document that was indexed before fails and an earlier version's chunks are stored, the row is put back on that
+ * version (status "indexed"), and the next version number is past every version in its history
+ * (`ingestion/pipeline.ts` `keepLastGoodVersion`). Off, as before.
+ */
+export function ingestFailureKeepsLastGoodEnabled(): boolean {
+  return envFlag("INGEST_FAILURE_KEEPS_LAST_GOOD_ENABLED");
+}
+
 // --- end coding 5 flags ---
 
 /**
@@ -4605,6 +4617,22 @@ export function sameRequestKeepsEarlierCardClientEnabled(): boolean {
  */
 export function templateOutlineFieldsEnabled(): boolean {
   return envFlag("TEMPLATE_OUTLINE_FIELDS_ENABLED");
+}
+
+/**
+ * PASTED_REVIEW_NOT_ACCOUNT_ENABLED (coding 6, 10 Nov 2026; default off; Pau via
+ * QA, sf-s22, 5 Nov 2026). "Use this to make it: Please make the following
+ * edits and resubmit: 1. **Kit Coaching Document:** … signed by <C> …" — a
+ * reviewer's notes on another employee's form, pasted to show the format —
+ * turned the Corrective Action card into a Coaching Form, put <C>'s notes in
+ * the Observation and their signing date on the card. On: a pasted review
+ * ("Please make the following edits …", or a numbered list of "**Heading:**"
+ * items) is read only for the manager's own words before it, in this turn and
+ * the earlier ones, and the draft's account leaves it out. The stored
+ * messages keep it. See `ai/pasted-review.ts`. Off, as before.
+ */
+export function pastedReviewNotAccountEnabled(): boolean {
+  return envFlag("PASTED_REVIEW_NOT_ACCOUNT_ENABLED");
 }
 
 /**
