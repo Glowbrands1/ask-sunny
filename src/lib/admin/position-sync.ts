@@ -165,6 +165,17 @@ function scopeWords(scope: Scope): string {
   return scope.primaryAreaId ?? scope.level;
 }
 
+/**
+ * The bell when a sync would change more than MAX_CHANGES_PER_RUN accounts and changes none (Pau, 28 Nov 2026: "just
+ * use me … We don't need to alarm everyone else"): to the admin the sync acts as (WOVEN_POSITION_SYNC_ACTOR) only.
+ */
+export function heldNoticeText(count: number): { title: string; body: string } {
+  return {
+    title: `Woven position changes held: ${count} accounts`,
+    body: `Woven wanted to change ${count} people's role or salon in one sync, more than the ${MAX_CHANGES_PER_RUN} allowed at once, so nothing was changed. It is held again at every sync until it is looked at. Check the Woven Employee Sync page and make the real changes in Users.`,
+  };
+}
+
 /** The admins' bell line for one change. */
 export function changeNoticeText(change: PositionChange): { title: string; body: string } {
   const from = `${ROLE_WORDS[change.from.role] ?? change.from.role} (${scopeWords(change.from.scope)})`;

@@ -689,8 +689,11 @@ describe("the mass-change guards", () => {
 
 describe("the vocabulary matches the database", () => {
   it("every action is in the employee_access_actions CHECK constraint, and nothing else is", () => {
-    /* The latest definition of the constraint: the lifecycle migration replaces stage 1's. */
-    const sql = readFileSync("supabase/migrations/20261006002000_woven_account_lifecycle.sql", "utf8");
+    /*
+     * The latest definition of the constraint. Changed on purpose (28 Nov 2026): it was the lifecycle migration's;
+     * 20261128004000 adds FLAG_SAME_NAME_ACCOUNT ("Ok duplicate check").
+     */
+    const sql = readFileSync("supabase/migrations/20261128004000_woven_same_name_account_flag.sql", "utf8");
     const block = sql.slice(sql.indexOf("add constraint employee_access_actions_action_check"));
     const listed = [...block.slice(0, block.indexOf("))")).matchAll(/'([A-Z_]+)'/g)].map((m) => m[1]).sort();
     expect(listed).toEqual([...ACCESS_ACTIONS].sort());

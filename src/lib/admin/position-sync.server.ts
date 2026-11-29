@@ -8,7 +8,7 @@ import { ADMIN_CONSOLE_ROLES } from "@/lib/permissions";
 import { getSupabaseAdmin } from "@/lib/supabase/server";
 import type { Role } from "@/types";
 
-import { changeNoticeText, decidePositionChanges, MAX_CHANGES_PER_RUN, readPositionSyncConfig, type PositionChange } from "./position-sync";
+import { changeNoticeText, decidePositionChanges, heldNoticeText, MAX_CHANGES_PER_RUN, readPositionSyncConfig, type PositionChange } from "./position-sync";
 
 /**
  * The position sync (`position-sync.ts`) with the real services. Runs after a
@@ -27,6 +27,8 @@ export interface PositionSyncDeps {
   alsoCovers(appUserIds: readonly string[]): Promise<Map<string, { alsoCoversAreaIds: string[] }>>;
   apply(change: PositionChange, actor: DirectoryActor): Promise<void>;
   tellAdmins(changes: readonly PositionChange[]): Promise<void>;
+  /** More than the cap would change: one bell to the admin the sync acts as, nobody else. Absent: none. */
+  tellActorHeld?(count: number, actor: DirectoryActor): Promise<void>;
 }
 
 export async function runPositionSync(input: { env?: Record<string, string | undefined>; now?: Date } = {}, deps: PositionSyncDeps = realPositionSyncDeps()): Promise<PositionSyncOutcome> {
@@ -40,7 +42,10 @@ export async function runPositionSync(input: { env?: Record<string, string | und
     if (!plan.guard.mutationsAllowed) return { status: "blocked", code: "guards" };
     const linked = plan.rows.filter((r) => r.account?.via === "link").map((r) => r.account!.appUserId);
     const { changes, skipped } = decidePositionChanges(plan.rows, await deps.alsoCovers(linked));
-    if (changes.length > MAX_CHANGES_PER_RUN) return { status: "blocked", code: "too_many_changes", changes: changes.length };
+    if (changes.length > MAX_CHANGES_PER_RUN) {
+      await deps.tellActorHeld?.(changes.length, actor).catch(() => undefined);
+      return { status: "blocked", code: "too_many_changes", changes: changes.length };
+    }
 
     const applied: PositionChange[] = [];
     let failed = 0;
@@ -136,6 +141,10 @@ export function realPositionSyncDeps(): PositionSyncDeps {
     },
     async apply(change, actor) {
       await patchUser(change.appUserId, { role: change.to.role, scope: change.to.scope }, actor);
+    },
+    async tellActorHeld(count, actor) {
+      const text = heldNoticeText(count);
+      await createNotifications([{ recipientEmail: actor.email.toLowerCase(), kind: "woven_access_held", title: text.title, body: text.body, href: "/admin/integrations/woven" }]);
     },
     async tellAdmins(changes) {
       const { data, error } = await getSupabaseAdmin().from("app_users").select("email").eq("status", "active").in("role", ADMIN_CONSOLE_ROLES);
