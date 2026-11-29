@@ -5,6 +5,7 @@ import {
   staffPickerStoreTitlesEnabled,
   wholeTeamCoachingEnabled,
 } from "@/lib/config/chat-quality-flags";
+import { staffListUnavailable } from "@/lib/forms/staff-list-read";
 import type { AccessScope, ChatMessage, Permission, Role } from "@/types";
 
 /**
@@ -140,9 +141,11 @@ export function salonStaffRows(location: StaffLocation, roster: readonly StaffPe
 }
 
 /** Today's whole-staff reply for one salon (the agent loop's list_staff says it as written). */
-export function listStaff(location: StaffLocation, roster: readonly StaffPerson[], form: string): string {
-  const people = salonStaffRows(location, roster);
+export function listStaff(location: StaffLocation, roster: readonly StaffPerson[], form: string, rosterFailed = false): string {
   const one = form === "form" ? "A form" : `A ${form}`;
+  /* Ported from the sibling app (its audit of 29 Nov 2026, item 5): a staff list that could not be read is never "couldn't find anyone". */
+  if (rosterFailed) return `${one} is for one person at a time. ${staffListUnavailable(location.name)} Or tell me the name of the person it is for.`;
+  const people = salonStaffRows(location, roster);
   if (people.length === 0) {
     return `${one} is for one person at a time. I couldn't find anyone on the directory for **${location.name}**. Tell me the name of the person it is for.`;
   }
@@ -177,6 +180,8 @@ export function staffPickerReply(input: {
   /** Location ids the question names (any; intersected with `locations` here). */
   namedLocationIds: readonly string[];
   roster: readonly StaffPerson[];
+  /** The roster read failed (an outage or a timeout): the staff list could not be checked, which is not an empty salon. */
+  rosterFailed?: boolean;
 }): string | null {
   const previous = lastAssistant(input.history);
   const answeringWhich = previous.includes(ASKED_LOCATION);
@@ -195,7 +200,7 @@ export function staffPickerReply(input: {
     const onward = alreadyListed(input.history, chosen, form);
     if (onward) return onward;
   }
-  if (chosen) return listStaff(chosen, input.roster, form);
+  if (chosen) return listStaff(chosen, input.roster, form, input.rosterFailed === true);
   if (inScope.size === 0) {
     return `${one} is for one person at a time, and I can't list a staff for your account. Tell me the name of the person it is for.`;
   }
@@ -312,11 +317,11 @@ export async function staffPickerTurn(input: {
    */
   if (wholeTeamCoachingEnabled() && (form === "Coaching Form" || input.templateKey === "coaching")) return null;
   if (wholeTeamCoachingEnabled() && form === "form" && !input.templateKey) return null;
-  const [{ authorizedSalonIds }, { PRODUCTION_SALONS, salonById }, { readSalonMentions }, roster] = await Promise.all([
+  const [{ authorizedSalonIds }, { PRODUCTION_SALONS, salonById }, { readSalonMentions }, { readStaffList }] = await Promise.all([
     import("@/lib/forms/location-scope"),
     import("@/data/salons"),
     import("@/lib/forms/salon-mention"),
-    import("@/lib/forms/employee-roster"),
+    import("@/lib/forms/staff-list-read"),
   ]);
   /*
    * The salons this account may see, as the roster reads them: one salon's
@@ -356,13 +361,15 @@ export async function staffPickerTurn(input: {
   if (draft === null) return null;
   const needsRoster = draft.includes(LISTED) || draft.includes("couldn't find anyone");
   if (!needsRoster) return staffPickerAnswer(draft);
-  // Woven's title where the directory read gives it; the plain scoped roster otherwise.
-  const facts = await roster.readDirectoryFacts(input.scope);
-  const people: StaffPerson[] =
-    facts.length > 0
-      ? facts.map((person) => ({ ...person, positionName: person.title }))
-      : await roster.loadScopedRoster(input.scope);
-  return staffPickerAnswer(staffPickerReply({ ...input, locations, namedLocationIds, roster: people })!);
+  /*
+   * Woven's title where the directory read gives it; the scoped roster otherwise (`staff-list-read.ts`). Ported from the
+   * sibling app (its audit of 29 Nov 2026, item 5): a failed read says the staff list couldn't be checked, never
+   * "I couldn't find anyone on the directory for <salon>".
+   */
+  const read = await readStaffList(input.scope);
+  return staffPickerAnswer(
+    staffPickerReply({ ...input, locations, namedLocationIds, roster: read.kind === "read" ? read.roster : [], rosterFailed: read.kind === "failed" })!,
+  );
 }
 
 /** One of the company's own position names, as the directory writes them (TITLE_ENDS_AT_LINE_ENABLED reads it). */
