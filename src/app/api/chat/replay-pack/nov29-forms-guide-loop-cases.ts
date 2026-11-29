@@ -47,7 +47,8 @@ const loopCase = (id: string, words: string, title: string, check: (got: Awaited
   id,
   title,
   report: REPORT,
-  status: { open: "the loop has no read_forms_guide with the flag off: the forms' template words never reach the model" },
+  // Fixed in production 29 Nov 2026: FORMS_GUIDE_ENABLED is ON in Vercel production.
+  status: "fixed",
   fixFlags: [FLAG],
   async run(t) {
     // Production's loop only (a stand-in model): without it there is nothing to assert, so the case fails as open.

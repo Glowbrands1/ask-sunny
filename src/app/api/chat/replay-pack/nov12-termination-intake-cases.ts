@@ -45,7 +45,8 @@ export const NOV12_TERMINATION_INTAKE_CASES: ReplayCase[] = [
     id: "nov12-17k-termination-letter-exit-card",
     title: "17k: \"Dear <C>, Your employment with Sun Tan City is terminated effective 11/10/26.\": the Resignation/Exit Form card for her, never a refusal",
     report: "QA's Bubbles 17k live test via the sibling app, 12 Nov 2026; reproduced here",
-    status: { open: "no exit card: the general answer (live: \"I can't act on this … Want me to start the exit form?\")" },
+    // Fixed in production 29 Nov 2026: TERMINATION_INTAKE_ENABLED is ON in Vercel production.
+    status: "fixed",
     fixFlags: [FLAG],
     async run(t) {
       const thread = start(t);
