@@ -208,7 +208,7 @@ vi.mock("@/lib/forms/form-patch-call", () => ({
  * `t.failSavesOf` (QA, 9 Nov 2026): a save of the form's values that includes the named field returns an error, as a
  * failed database write would, so a case can make a turn throw part-way.
  */
-const faults = vi.hoisted(() => ({ field: null as string | null, strayDraftField: null as string | null, deleteTable: null as string | null, formsOnFile: false }));
+const faults = vi.hoisted(() => ({ field: null as string | null, strayDraftField: null as string | null, deleteTable: null as string | null, formsOnFile: false as false | "all" | "history" }));
 
 /*
  * `t.formsOnFileFail` (audit, 28 Nov 2026): a read of one person's forms on file (a forms list read by the person's
@@ -219,8 +219,10 @@ vi.mock("@/lib/forms/instances", async (importOriginal) => {
   return {
     ...actual,
     listInstances: ((...args: Parameters<typeof actual.listInstances>) => {
-      const filter = args[1] as { employeeNameWords?: readonly string[] } | undefined;
-      if (faults.formsOnFile && filter?.employeeNameWords?.length) return Promise.reject(new Error("replay fault: the forms on file could not be read"));
+      const filter = args[1] as { employeeNameWords?: readonly string[]; formDateFrom?: string } | undefined;
+      // "history": only the person's history read fails; the same-incident check (a read for one form date) still works.
+      const hit = faults.formsOnFile === "all" || (faults.formsOnFile === "history" && !filter?.formDateFrom);
+      if (hit && filter?.employeeNameWords?.length) return Promise.reject(new Error("replay fault: the forms on file could not be read"));
       return actual.listInstances(...args);
     }) as typeof actual.listInstances,
   };
@@ -1261,8 +1263,8 @@ function context(): ReplayContext {
     failDeletesOf: (table) => {
       faults.deleteTable = table;
     },
-    formsOnFileFail: () => {
-      faults.formsOnFile = true;
+    formsOnFileFail: (which = "all") => {
+      faults.formsOnFile = which;
     },
     summaryWrites: (summary) => {
       summaries.reply = summary;
