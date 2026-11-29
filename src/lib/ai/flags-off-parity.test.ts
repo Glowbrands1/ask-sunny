@@ -661,6 +661,8 @@ const NEW_FLAGS = [
   // coding 5: UNDATED_ACCOUNT_BRIEF (default off): forced off with the others in the child run.
   "UNDATED_ACCOUNT_BRIEF_ENABLED",
   "EXCERPT_BRAND_FILTER_ENABLED",
+  "WOVEN_DOCUMENT_KEEP_OUT_ENABLED",
+  "WOVEN_DUPLICATE_CONTENT_HOLD_ENABLED",
   "HUMAN_REPLIES_ENABLED",
   "EXIT_TYPO_WORDS_ENABLED",
   "WOVEN_TEXT_NUL_STRIP_ENABLED",
@@ -1407,6 +1409,9 @@ describe("new flags default off and wrappers are inert", () => {
           ":(exclude)src/features/reports/sales-totals/ask-sunny-panel.tsx",
           ":(exclude)src/features/whats-new/whats-new-screen.tsx",
           `:(exclude)${SIGN_IN_FORM}`,
+          // WOVEN_DOCUMENT_KEEP_OUT_ENABLED (QA, 10 Nov 2026): the admin Content tab's per-document "Keep out" button,
+          // rendered only when the content route says the flag is on. Off, the tab renders exactly as before.
+          ":(exclude)src/features/admin/woven-knowledge/woven-knowledge-content.tsx",
           // THE CLAY RESTYLE (requested by Paulyne, 9 Nov 2026, from the approved
           // "Ask Sunny Clay Web" mockup; QA to confirm before merge). Unlike the
           // entries above it is NOT behind a flag: it is a deliberate visual change
