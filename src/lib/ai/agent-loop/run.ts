@@ -14,7 +14,7 @@ import { cardTurns, personKey, readLoopRecords, replyTurns, type CardRecord, typ
 import { CLAUDE_EFFORT, CLAUDE_MAX_TOKENS, CLAUDE_MODEL } from "@/lib/config/models";
 import { MissingConfigurationError, requireEnv } from "@/lib/config/server-env";
 import { mainAnswerTimeoutMs, streamGapTimeoutMs } from "@/lib/config/ai-timeouts";
-import { chatTraceEnabled, editSeesSavedFormEnabled, formsGuideEnabled, generalAdviceEnabled, parallelReadsEnabled, statedPlanStepsEnabled, terminationIntakeEnabled, thinkingHeadroomEnabled } from "@/lib/config/chat-quality-flags";
+import { chatTraceEnabled, editSeesSavedFormEnabled, formsGuideEnabled, generalAdviceEnabled, openFormStateInLoopEnabled, parallelReadsEnabled, statedPlanStepsEnabled, terminationIntakeEnabled, thinkingHeadroomEnabled } from "@/lib/config/chat-quality-flags";
 import { held } from "../held-promise";
 import { ASKS_FOR_WRITING, generalAdviceNote, generalAdviceVerdict, restrictedTopic, settledGeneralAdvice, settledGeneralPractice } from "@/lib/ai/general-advice";
 import { countModelCalls } from "../model-call-scope";
@@ -1146,6 +1146,19 @@ async function loop(input: AgentTurnInput): Promise<AskResponse> {
   const [templates, manual] = await Promise.all([early?.templates ?? templateChoices(input.actor.role), turnManual(context)]);
   /* CREATE_FORM_BUTTON_PICKS_FORM (Pau, 25 Nov 2026): the rail's button, by the app's own sentence (`create-form-button.ts`). */
   const buttonPressed = isCreateFormButtonTurn(input.question);
+  /* OPEN_FORM_STATE_IN_LOOP_ENABLED (QA's silent-failure scan, 29 Nov 2026): the open form as saved, for its line (`prompt.ts`). */
+  const openFormState = input.openFormId && openFormStateInLoopEnabled()
+    ? await (async () => {
+        try {
+          const { authorizeInstance } = await import("@/lib/forms/instance-scope");
+          const { loaded } = await authorizeInstance(input.request, input.openFormId!, "view");
+          const row = loaded.instance;
+          return { form: row.templateName, employee: row.employeeName?.trim() || null, formDate: row.formDate ?? null, status: String(row.status), finalizedAt: row.finalizedAt ?? null };
+        } catch {
+          return null;
+        }
+      })()
+    : null;
   /*
    * GENERAL_ADVICE (the owner, 28 Nov 2026): the manager's words this turn and the message before (a follow-up keeps its
    * topic), read for the topics general advice never touches.
@@ -1153,6 +1166,7 @@ async function loop(input: AgentTurnInput): Promise<AskResponse> {
   const generalAdvice = generalAdviceEnabled();
   const adviceWords = [[...input.history].reverse().find((turn) => turn.role === "user")?.content ?? "", input.question].map((part) => String(part)).join("\n");
   const dynamic = agentLoopSystem({
+    openFormState,
     cardOpen: cardOpenAtStart,
     cardOpenForm: cardOnScreen?.templateName ?? null,
     managerName: input.actor.displayName,

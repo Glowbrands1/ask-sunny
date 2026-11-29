@@ -5454,3 +5454,71 @@ export function answerModeOnLoopEnabled(): boolean {
 export function cleaningPolicyIsCareAndCleaningEnabled(): boolean {
   return envFlag("CLEANING_POLICY_IS_CARE_AND_CLEANING_ENABLED");
 }
+
+/**
+ * ONE_CARD_PER_INCIDENT_ENABLED (QA's silent-failure scan, 29 Nov 2026; default off; same flag in both apps). "coaching for
+ * <P> for closing duties on 11/24 and being late on 11/7 11/12", then "this is seperate": the loop called propose_form
+ * twice in one turn, the closing-duties card and then the lateness card, for the same person and form. A reply carries
+ * one card, so the second replaced the first and the closing-duties card was never shown, while the reply began "And
+ * here's the Coaching Form … — lateness". On: a second card this turn for the same person and form whose account
+ * names none of the first card's dates (another incident, read from the two accounts' dates, never a word list) is
+ * refused; the first card stays, and the reply offers the other one next (`agent-loop/tools.ts`). A re-proposal of the
+ * same card (a corrected account, the same dates) is unchanged. Off, as before.
+ */
+export function oneCardPerIncidentEnabled(): boolean {
+  return envFlag("ONE_CARD_PER_INCIDENT_ENABLED");
+}
+
+/**
+ * SAME_INCIDENT_CREATOR_READ_ENABLED (QA's silent-failure scan, 29 Nov 2026; default off; same flag in both apps). An
+ * Assistant Salon Director asked for a Coaching Form for <P>'s closing duties on 11/24; she had made and finalized one
+ * for that day the evening before. propose_form's same-incident check reads the forms on file as Form Monitoring does,
+ * which her role may not open, so it found nothing and made the card; Create's own gate reads them as the form's
+ * creator and refused the card with "<P> already has a Coaching for 11/24 (finalized 11/27). Do you want to open that
+ * one, or is this a separate incident?", on the card, where nothing could answer it. Three presses, then "it wont let me
+ * open it", and the chat, which knew nothing of the refusal, told her a draft was open and merged the two incidents.
+ * On: the loop's check reads the forms on file as Create does (the form's create permission and the same visibility), so
+ * the question is asked in the chat, where "separate incident" builds the card. A manager who may not open Form
+ * Monitoring is asked only whether it is a separate incident, never offered to open a form she cannot open, here and at
+ * Create (`forms/same-incident.ts`). Off, as before.
+ */
+export function sameIncidentCreatorReadEnabled(): boolean {
+  return envFlag("SAME_INCIDENT_CREATOR_READ_ENABLED");
+}
+
+/**
+ * FORM_NAME_CLOSE_SPELLING_ENABLED (QA's silent-failure scan, 29 Nov 2026; default off; same flag in both apps): "make me
+ * a coching document for <P> being late to her shift" was answered "There's no \"coching document\" form in the library",
+ * and the manager had to answer "create". A word of a library form's own name typed one slip away reads as that word
+ * when the loop checks which form was asked for (`agent-loop/tools.ts` quoteNamesForm, the shared `forms/typo-match.ts`
+ * reader: 5 letters or more, the same first letter, the only name word that close, never a tie). Off, as before.
+ */
+export function formNameCloseSpellingEnabled(): boolean {
+  return envFlag("FORM_NAME_CLOSE_SPELLING_ENABLED");
+}
+
+/**
+ * OPEN_FORM_STATE_IN_LOOP_ENABLED (QA's silent-failure scan, 29 Nov 2026; default off; same flag in both apps): the
+ * manager finalized <P>'s 11/28 Coaching Form, and the loop went on saying "The Coaching Form for <P> above (dated
+ * 11/28) is still open — press Create", then "you already have an open Coaching Form draft … only one draft per
+ * person/form can be open at a time", and she merged two incidents onto one form. The loop's line named the open form
+ * only by its id. On: it says the saved form's form, person, date and state (finalized: nothing to create, a change goes
+ * on a revising draft; a draft: already created), read from the form, and that there is no one-draft-per-person rule
+ * (`agent-loop/prompt.ts` openFormStateLine). Off, as before.
+ */
+export function openFormStateInLoopEnabled(): boolean {
+  return envFlag("OPEN_FORM_STATE_IN_LOOP_ENABLED");
+}
+
+/**
+ * SEPARATED_CARD_KEEPS_DATE_ENABLED (QA's silent-failure scan, 29 Nov 2026; default off; same flag in both apps): "make a
+ * seperate incident" rebuilt <P>'s closing-duties card, whose account says 11/24 and whose earlier card in this chat was
+ * dated 11/24, with no date: the turn's own words give none, so it said "Dated today — tell me if it was another day."
+ * On: an incident card the model left undated, whose account states exactly one date that the manager typed in this
+ * chat and that this person's earlier card in this chat carried (the server's card record), keeps that date. A date the
+ * manager gives now, or several dates, are unchanged; with FORM_DATE_IS_TODAY on the form is dated today by design.
+ * Off, as before.
+ */
+export function separatedCardKeepsDateEnabled(): boolean {
+  return envFlag("SEPARATED_CARD_KEEPS_DATE_ENABLED");
+}

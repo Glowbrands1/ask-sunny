@@ -77,6 +77,11 @@ export function agentLoopSystem(input: {
   readonly templates: readonly { key: string; name: string }[];
   readonly headings: readonly string[];
   readonly openFormId: string | null;
+  /**
+   * OPEN_FORM_STATE_IN_LOOP_ENABLED: the open form as saved (its form, person, date and whether it is finalized), so the
+   * line says what the form is; null when it could not be read (the line is as before).
+   */
+  readonly openFormState?: OpenFormState | null;
   /** The last reply showed a card not yet created: it is still on the manager's screen. */
   readonly cardOpen?: boolean;
   /** The form the open card is for (its card record's template name), so the model is told which card is on screen. */
@@ -104,7 +109,7 @@ export function agentLoopSystem(input: {
     input.headings.length > 0
       ? `JBA Policy Manual headings (use one exactly for a form's policy):\n${input.headings.map((heading) => `- ${heading}`).join("\n")}`
       : "The JBA Policy Manual could not be read; propose a form without a policy and say so.",
-    input.openFormId ? `The form open on the manager's screen: instance_id ${input.openFormId} (read_form shows it).` : "",
+    input.openFormId ? (input.openFormState ? openFormStateLine(input.openFormId, input.openFormState) : `The form open on the manager's screen: instance_id ${input.openFormId} (read_form shows it).`) : "",
     /*
      * The 266-chat run's 011 (QA, 22 Nov 2026): "it should be the policy for staying past shceduled shift" with the CA card
      * on screen got "Which form do you want it on, and who is it for?". The line names the card's form, and says a message
@@ -137,3 +142,41 @@ export function answerModeLine(mode: "quick" | "standard" | "detailed"): string 
   }
   return "";
 }
+
+/**
+ * ============================================================================
+ * THE OPEN FORM AS SAVED (OPEN_FORM_STATE_IN_LOOP_ENABLED; QA's silent-failure scan, 29 Nov 2026)
+ * ============================================================================
+ *
+ * The manager created and finalized <P>'s 11/28 Coaching Form at 16:36; at 16:37 the reply said "The Coaching Form for
+ * <P> above (dated 11/28) is still open — press Create when it looks right", and at 16:42 "you already have an open
+ * Coaching Form draft for <P> … only one draft per person/form can be open at a time", which led her to merge two
+ * incidents onto one form. The line named the open form only by its id, so the model judged "open" by the card it had
+ * shown. The line now says what the saved form is: its form, person, date and state, read from the form (never from the
+ * chat), and that the app has no one-draft-per-person rule.
+ */
+export interface OpenFormState {
+  readonly form: string;
+  readonly employee: string | null;
+  readonly formDate: string | null;
+  readonly status: string;
+  readonly finalizedAt: string | null;
+}
+
+function usDay(iso: string | null): string | null {
+  const found = /^(\d{4})-(\d{2})-(\d{2})/.exec(iso ?? "");
+  return found ? `${found[2]}/${found[3]}/${found[1]}` : null;
+}
+
+export function openFormStateLine(instanceId: string, state: OpenFormState): string {
+  const what = `the ${state.form}${state.employee ? ` for ${state.employee}` : ""}${usDay(state.formDate) ? ` dated ${usDay(state.formDate)}` : ""}`;
+  const head = `The form open on the manager's screen: instance_id ${instanceId}, ${what} (read_form shows it).`;
+  const noRule = "The app has no rule of one draft per person or per form: a manager may make another form for the same person at any time.";
+  if (state.status === "finalized") {
+    const on = usDay(state.finalizedAt);
+    return `${head} It is FINALIZED${on ? ` (on ${on})` : ""}: saved, with nothing left to create. Never call it open, a draft or a card, and never tell the manager to press Create on it; a change to it goes on a new draft that revises it (edit_form). ${noRule}`;
+  }
+  if (state.status === "draft") return `${head} It is a saved draft: already created, so never tell the manager to press Create on it. ${noRule}`;
+  return `${head} Its status is ${state.status}. ${noRule}`;
+}
+

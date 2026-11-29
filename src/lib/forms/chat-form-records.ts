@@ -6,7 +6,7 @@ import { held } from "@/lib/ai/held-promise";
 import { countFormsOnFile, type FormCounts } from "./forms-on-file-counts";
 import { activePermissionMatrix, hasPermission } from "@/lib/permissions";
 import { businessToday } from "@/lib/business-date";
-import type { AccessScope, Role } from "@/types";
+import type { AccessScope, Permission, Role } from "@/types";
 
 import type { FormsActor } from "./access";
 import { FOLLOW_UP_LABEL, followUpState } from "./follow-up";
@@ -651,6 +651,36 @@ export async function chatFormsActor(actor: FormRecordsActor): Promise<FormsActo
     ...(incomplete ? { visibilityIncomplete: true as const } : {}),
     hrApprover: await (approver ?? resolveHrApprover(actor.subject)),
   };
+}
+
+/**
+ * SAME_INCIDENT_CREATOR_READ_ENABLED (QA's silent-failure scan, 29 Nov 2026): the chat caller as Create's own gate reads
+ * the forms on file under them (`authorizeForms` with the form's create permission, the same visibility), or null when
+ * they may not create that form. Only the same-incident check reads with it: a manager who may create a Coaching Form
+ * but not open Form Monitoring is asked in the chat what Create would otherwise ask on the card. Fails closed as
+ * `chatFormsActor` does.
+ */
+export async function chatFormCreatorActor(actor: FormRecordsActor, createPermission: string): Promise<FormsActor | null> {
+  if (!actor.verified || !actor.subject || !actor.role || !actor.scope) return null;
+  if (!hasPermission(activePermissionMatrix(), actor.role, createPermission as Permission)) return null;
+  const visibility = await resolveFormsVisibility({
+    subject: actor.subject,
+    role: actor.role,
+    scope: actor.scope,
+  });
+  return {
+    id: actor.subject,
+    role: actor.role,
+    verified: true,
+    scope: actor.scope,
+    visibility,
+    hrApprover: await resolveHrApprover(actor.subject),
+  };
+}
+
+/** Whether this role may open Form Monitoring, so a form on file can be offered to open (`sameDayOnFileQuestion`). */
+export function mayOpenFormsOnFile(role: Role | null | undefined): boolean {
+  return Boolean(role) && hasPermission(activePermissionMatrix(), role as Role, FORM_RECORDS_PERMISSION);
 }
 
 const MATCH_LIMIT = 50;
