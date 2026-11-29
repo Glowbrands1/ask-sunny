@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { AccessScope, ChatMessage } from "@/types";
+import { businessZone } from "@/lib/business-date";
 import { correctiveActionDocument } from "@/lib/forms/library";
 
 /**
@@ -1149,10 +1150,13 @@ describe("CA-INTAKE. the opening depends on whether the manager has described an
     const { proposals } = await load([template(), dpoa()]);
     const response = await proposals.proposeFormForTurn(turn(CARD));
 
+    // Changed on purpose (29 Nov 2026): the reply names today in the business time zone (todayInWords, audit of
+    // 28 Nov), so the test must too. On the runner's UTC clock this failed every night from midnight UTC on.
     const today = new Date().toLocaleDateString("en-US", {
       month: "long",
       day: "numeric",
       year: "numeric",
+      timeZone: businessZone(),
     });
     expect(response!.content).toContain(`I'll use ${today}`);
   });
