@@ -255,8 +255,13 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
      * The message tells the manager why, and that the new printout is signed
      * again; the code is what the reason dialog keys off.
      */
+    /*
+     * 503 WITH A CODE when Finalize could not check HR approval (`HrApprovalUncheckedError`, audit 28 Nov 2026): the form
+     * stays a draft and the card shows the message, which says to try again. Every other HR refusal has no code.
+     */
     if (error instanceof HrApprovalError) {
-      return NextResponse.json({ error: error.message }, { status: error.status });
+      const code = (error as { code?: unknown }).code;
+      return NextResponse.json({ error: error.message, ...(typeof code === "string" ? { code } : {}) }, { status: error.status });
     }
     if (isHeldForHr(error)) {
       return NextResponse.json({ error: error.message, code: error.code }, { status: 409 });

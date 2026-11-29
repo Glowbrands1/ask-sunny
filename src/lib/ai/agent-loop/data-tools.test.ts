@@ -1,5 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { MANAGER_RESOURCES_ENABLED } from "@/config/manager-resources";
+
 /* The business zone is read when business-date.ts loads: production is Central. */
 vi.hoisted(() => {
   process.env.NEXT_PUBLIC_BUSINESS_TIMEZONE = "America/Chicago";
@@ -315,7 +317,9 @@ describe("the scope rules", () => {
     // (the Calendar's meeting panel). On purpose (CLAUDE.md §5).
     // Pau, 27 Nov 2026 added read_knowledge_documents, the Knowledge Base's document list, administrators only. On purpose.
     // Pau, 28 Nov 2026 added read_meeting, what is on an L10 (the meeting pages), for its attendees and admins. On purpose.
-    expect(Object.keys(dataToolHandlers(ctx(MANAGER, "")))).toEqual(["read_reviews", "read_stats", "read_form_deletions", "read_ai_assignments", "read_hr_approvals", "read_follow_ups", "read_calendar", "propose_reminder", "read_meeting_details", "read_meeting", "read_whats_new", "read_videos", "read_manager_resources", "read_ai_training", "read_knowledge_documents"]);
+    // The owner, 28 Nov 2026 ("hide this to everyone since i think all inside are placeholders"): read_manager_resources
+    // is not a handler while Manager Resources is hidden (MANAGER_RESOURCES_ENABLED). On purpose.
+    expect(Object.keys(dataToolHandlers(ctx(MANAGER, "")))).toEqual(["read_reviews", "read_stats", "read_form_deletions", "read_ai_assignments", "read_hr_approvals", "read_follow_ups", "read_calendar", "propose_reminder", "read_meeting_details", "read_meeting", "read_whats_new", "read_videos", ...(MANAGER_RESOURCES_ENABLED ? ["read_manager_resources"] : []), "read_ai_training", "read_knowledge_documents"]);
   });
 });
 

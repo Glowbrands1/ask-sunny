@@ -34,24 +34,56 @@ export interface HrApproverAccount {
   email: string;
 }
 
-/** Every active approver with the email the bell addresses them by. Empty on any failure. */
-export async function listHrApprovers(): Promise<HrApproverAccount[]> {
-  if (!hrApprovalEnabled()) return [];
+/**
+ * WHO HR IS, OR THAT IT COULD NOT BE READ (audit, 28 Nov 2026). A read error used to answer `[]`, the same as "nobody is
+ * an approver", so a database blip let a Corrective Action finalize without HR (`finalizeGoesToHr`) and put a form
+ * waiting for HR back to an editable draft (`hrHoldLive`). Now a failed read is its own answer, logged, and only a read
+ * that succeeds and finds nobody means "no approvers". Flag off: an empty list, read nothing.
+ */
+export type HrApproversRead = { readonly ok: true; readonly approvers: HrApproverAccount[] } | { readonly ok: false };
+
+function approversUnreadable(step: string, detail: unknown): { ok: false } {
+  console.warn(
+    JSON.stringify({
+      event: "hr_approval.approvers_read_failed",
+      step,
+      error: detail instanceof Error ? detail.message : typeof detail === "string" ? detail : String((detail as { message?: unknown } | null)?.message ?? detail),
+    }),
+  );
+  return { ok: false };
+}
+
+export async function readHrApprovers(): Promise<HrApproversRead> {
+  if (!hrApprovalEnabled()) return { ok: true, approvers: [] };
   try {
     const supabase = getSupabaseAdmin();
     const { data, error } = await supabase.from("form_hr_approvers").select("app_user_id").is("revoked_at", null).limit(50);
-    if (error || !data || data.length === 0) return [];
+    if (error || !data) return approversUnreadable("form_hr_approvers", error ?? "no data");
+    if (data.length === 0) return { ok: true, approvers: [] };
     const ids = (data as { app_user_id: unknown }[])
       .map((row) => row.app_user_id)
       .filter((id): id is string => typeof id === "string");
     const users = await supabase.from("app_users").select("id, email, status").in("id", ids);
-    if (users.error || !users.data) return [];
-    return (users.data as { id: unknown; email: unknown; status: unknown }[])
-      .filter((row) => row.status === "active" && typeof row.email === "string" && typeof row.id === "string")
-      .map((row) => ({ id: row.id as string, email: (row.email as string).trim().toLowerCase() }));
-  } catch {
-    return [];
+    if (users.error || !users.data) return approversUnreadable("app_users", users.error ?? "no data");
+    return {
+      ok: true,
+      approvers: (users.data as { id: unknown; email: unknown; status: unknown }[])
+        .filter((row) => row.status === "active" && typeof row.email === "string" && typeof row.id === "string")
+        .map((row) => ({ id: row.id as string, email: (row.email as string).trim().toLowerCase() })),
+    };
+  } catch (error) {
+    return approversUnreadable("threw", error);
   }
+}
+
+/**
+ * Every active approver with the email the bell addresses them by. Empty when the list could not be read (logged by
+ * `readHrApprovers`): for addressing bells and naming HR only. Never use it to decide whether a form needs HR or is
+ * still held; `readHrApprovers` and `hrHoldLive` tell a failed read apart.
+ */
+export async function listHrApprovers(): Promise<HrApproverAccount[]> {
+  const read = await readHrApprovers();
+  return read.ok ? read.approvers : [];
 }
 
 /** The email the bell addresses an account by, or null. */
@@ -66,12 +98,20 @@ export async function accountEmail(appUserId: string): Promise<string | null> {
 }
 
 /**
- * WHETHER THE HOLD IS LIVE: the flag on and at least one active approver. Only then is a pending form kept from its
- * creator. Off, or with nobody left to approve (the flag turned off, the last approver revoked), a pending form would
- * otherwise be frozen with no way out, so its creator's edit or Finalize releases it (`releaseStaleHold`).
+ * WHETHER THE HOLD IS LIVE: the flag on and at least one active approver, or an approver list that could not be read.
+ * Only then is a pending form kept from its creator. Off, or with nobody left to approve (the flag turned off, the last
+ * approver revoked), a pending form would otherwise be frozen with no way out, so its creator's edit or Finalize
+ * releases it (`releaseStaleHold`).
  */
 export async function hrHoldLive(): Promise<boolean> {
-  return hrApprovalEnabled() && (await listHrApprovers()).length > 0;
+  if (!hrApprovalEnabled()) return false;
+  const read = await readHrApprovers();
+  /*
+   * FAIL CLOSED (audit, 28 Nov 2026): an approver list that could not be read keeps the hold. Only a read that succeeds
+   * and finds nobody releases it, so a database blip never turns a form waiting for HR back into an editable draft.
+   */
+  if (!read.ok) return true;
+  return read.approvers.length > 0;
 }
 
 /** A pending form whose hold is no longer live goes back to an ordinary draft. Only a `pending` row is touched. */
