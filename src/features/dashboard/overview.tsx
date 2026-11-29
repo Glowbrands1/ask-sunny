@@ -10,6 +10,7 @@ import {
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { MANAGER_RESOURCES_ENABLED } from "@/config/manager-resources";
 import { isDemoMode } from "@/lib/config/runtime";
 import {
   hasConfiguredTraining,
@@ -649,6 +650,12 @@ export function OverviewScreen({
           )}
         </BareList>
 
+        {/*
+          HIDDEN FROM EVERYONE with the page itself (the owner, 28 Nov 2026:
+          "hide this to everyone since i think all inside are placeholders").
+          See `src/config/manager-resources.ts`.
+        */}
+        {MANAGER_RESOURCES_ENABLED ? (
         <BareList
           label="Manager resources"
           action={{ label: "Open manager resources", href: "/resources" }}
@@ -680,6 +687,7 @@ export function OverviewScreen({
             ))}
           </div>
         </BareList>
+        ) : null}
       </div>
 
       {/*

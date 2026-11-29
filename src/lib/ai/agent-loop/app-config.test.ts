@@ -256,6 +256,10 @@ import { rulesBookText } from "./rules-book";
  * line ("Last day 11/28/2026, as you said."), which may be after today. It reads the same under every config; nothing
  * else changed. Merged with #1418's sentence on the same line (Pau, 24 Nov 2026): a termination is dated the effective
  * date the manager stated, and today when it is effective immediately; never the last day worked or a no-show date.
+ *
+ * Re-taken on purpose on 28 Nov 2026 (the owner, about Manager Resources: "hide this to everyone since i think all
+ * inside are placeholders"): read_manager_resources left the tool list, Manager resources left the readable-pages line,
+ * and the videos rule lost its Manager Resources half. Nothing else changed.
  */
 
 const fixture = (name: string): string => readFileSync(new URL(`./__fixtures__/${name}`, import.meta.url), "utf8");

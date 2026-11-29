@@ -1,6 +1,7 @@
 import { expect, vi } from "vitest";
 
 import { AI_READABLE_PAGES, readablePagesLine } from "@/config/ai-readable-pages";
+import { MANAGER_RESOURCES_ENABLED } from "@/config/manager-resources";
 import { __setDataToolDepsForTests } from "@/lib/ai/agent-loop/data-tools";
 import type { TrainingCatalog } from "@/lib/ai-training/types";
 import type { TrainingVideo } from "@/lib/videos/types";
@@ -80,6 +81,9 @@ export const NOV26_F039_VIDEOS_RESOURCES_CASES: ReplayCase[] = [
     status: "fixed",
     fixFlags: [FLAG],
     async run(t) {
+      /* The owner hid Manager Resources from everyone on 28 Nov 2026; this case is for when it is turned back on, and
+         `nov28-manager-resources-hidden-cases.ts` holds while it is off. */
+      if (!MANAGER_RESOURCES_ENABLED) return;
       if (!t.loopOn?.() || process.env.AGENT_LOOP_LIVE === "1") return;
       const { model, output } = await ask(t, "read_manager_resources", {}, "what manager resources do we have?");
       expect(model.views[0]?.system).toContain("Manager resources (read_manager_resources)");
