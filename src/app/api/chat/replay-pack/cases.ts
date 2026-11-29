@@ -138,8 +138,11 @@ export interface ReplayContext {
   failSavesOf?(field: string): void;
   /** Fault injection (PR 4, the owner's additions): from now on, deleting a row of this table fails (the delete returns an error). */
   failDeletesOf?(table: string): void;
-  /** Fault injection (audit, 28 Nov 2026): from now on, reading one person's forms on file (a list read by their name) throws. */
-  formsOnFileFail?(): void;
+  /**
+   * Fault injection (audit, 28 Nov 2026): from now on, reading one person's forms on file (a list read by their name)
+   * throws. "history" fails only the history read, and leaves the same-incident check (a read for one form date) working.
+   */
+  formsOnFileFail?(which?: "all" | "history"): void;
   /** The long-context summary model's answer (QA, 10 Nov 2026); unscripted, the summary call fails and nothing is saved. */
   summaryWrites?(summary: string): void;
   /** The rows a table holds now (`user_memory`, `chat_context_summaries`, …). */

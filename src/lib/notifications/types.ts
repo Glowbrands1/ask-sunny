@@ -39,7 +39,15 @@ export interface BellData {
    * with the sibling's own name. Pau, 24 Nov 2026: "fix", of the bar counting only this app's forms. Added to the badge.
    */
   waitingSiblingHr?: { app: string; count: number };
+  /**
+   * The notifications could not be read (audit, 28 Nov 2026, finding 12): the bell still shows, and says so, instead of
+   * disappearing from every page. Absent when the read worked.
+   */
+  unavailable?: true;
 }
+
+/** What the bell says when its notifications could not be read (`BellData.unavailable`). */
+export const BELL_UNAVAILABLE_TEXT = "Couldn't load your notifications just now. Reload the page in a moment to try again.";
 
 /**
  * The form a follow-up notice is about (Pau, 26 Nov 2026: "ability to click from notification that they have completed

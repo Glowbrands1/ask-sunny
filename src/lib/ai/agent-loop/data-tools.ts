@@ -1,6 +1,6 @@
 import type { CalendarView } from "@/lib/calendar/types";
 import { WEEKDAY_NAMES, pickMeetings, type MeetingDetailsResult } from "@/lib/calendar/meeting-details";
-import { formatBusinessTime } from "@/lib/business-date";
+import { businessZone, formatBusinessTime } from "@/lib/business-date";
 import { PRODUCTION_SALONS, salonById, salonByNumber } from "@/data/salons";
 import { reportBreakdownEnabled } from "@/lib/config/chat-quality-flags";
 import { readSalonMentions } from "@/lib/forms/salon-mention";
@@ -792,7 +792,7 @@ export async function readAiTraining(context: DataToolContext, input: { topic?: 
       ...(lesson.weekNumber !== null ? { week: lesson.weekNumber } : {}),
       title: untrusted(lesson.title, AI_TRAINING_SOURCE),
       ...(lesson.summary ? { summary: untrusted(lesson.summary, AI_TRAINING_SOURCE) } : {}),
-      ...(lesson.publishedAt ? { posted: formatBusinessDay(lesson.publishedAt.slice(0, 10)) } : {}),
+      ...(lesson.publishedAt ? { posted: postedDay(lesson.publishedAt) } : {}),
     })),
     total: lessons.length,
     ...(topic ? { topic, matching: matching.length } : {}),
@@ -849,7 +849,7 @@ export async function readVideos(context: DataToolContext, input: { topic?: unkn
       title: untrusted(video.title, VIDEOS_SOURCE),
       category: VIDEO_CATEGORY_LABEL[video.category as VideoCategory] ?? video.category,
       minutes: Math.max(1, Math.round(video.durationSeconds / 60)),
-      posted: formatBusinessDay(video.uploadedAt.slice(0, 10)),
+      posted: postedDay(video.uploadedAt),
       posted_by: video.uploadedByName,
       ...(video.description ? { about: untrusted(video.description.slice(0, VIDEO_DESCRIPTION_MAX), VIDEOS_SOURCE) } : {}),
     })),
@@ -948,7 +948,7 @@ export async function readKnowledgeDocuments(context: DataToolContext, input: { 
       ...(doc.status === "ready" && !doc.indexed ? { searchable: false } : {}),
       source: DOCUMENT_SOURCE_LABEL[doc.source] ?? doc.source,
       version: doc.version,
-      last_updated: formatBusinessDay(doc.updatedAt.slice(0, 10)),
+      last_updated: postedDay(doc.updatedAt),
       ...(doc.uploadedBy ? { added_by: doc.uploadedBy } : {}),
     })),
     total: documents.length,
@@ -1105,6 +1105,20 @@ export async function readFollowUps(context: DataToolContext, deps: DataToolDeps
 
 /* ---------------------------------------------------------------- read_calendar / propose_reminder --- */
 
+/**
+ * THE DAY A MOMENT FELL ON, IN THE BUSINESS ZONE (audit, 28 Nov 2026, finding 13): a lesson posted at 7 PM Central on
+ * Nov 28 is "Nov 28, 2026", as the page says. Its first ten characters are the UTC day (Nov 29). A value that is
+ * already a calendar date is that date.
+ */
+function postedDay(value: string): string {
+  const trimmed = value.trim();
+  if (/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) return formatBusinessDay(trimmed);
+  const moment = new Date(trimmed);
+  if (Number.isNaN(moment.getTime())) return formatBusinessDay(trimmed.slice(0, 10));
+  const day = new Intl.DateTimeFormat("en-CA", { timeZone: businessZone(), year: "numeric", month: "2-digit", day: "2-digit" }).format(moment);
+  return formatBusinessDay(day);
+}
+
 export const CALENDAR_SOURCE = "Calendar";
 const CALENDAR_LISTED = 60;
 
@@ -1141,11 +1155,32 @@ export async function readCalendar(context: DataToolContext, input: Record<strin
   if (!view) return { source: CALENDAR_SOURCE, reason_code: "scope", error: "This account is not signed in with a verified identity, so its calendar cannot be read. Say so." };
   const listed = view.events.slice(0, CALENDAR_LISTED);
   const place = appConfig().locationWord;
-  return {
-    source: CALENDAR_SOURCE,
-    today: context.today,
-    range: { from, to },
-    events: listed.map((e) => ({
+  /*
+   * OVERDUE ITEMS BEFORE TODAY (audit, 28 Nov 2026, finding 9): the default window starts today, so a follow-up or an HR
+   * approval that fell due before today and is still not done never reached the model. With no `from` given, the 61
+   * days before today are read too and their overdue items are listed apart; a failed read of them is said, never
+   * passed off as "nothing overdue".
+   */
+  let overdueBefore: CalendarView["events"] | null = [];
+  if (!(typeof input.from === "string" && input.from)) {
+    try {
+      const earlier = await deps.loadCalendar({
+        subject: context.actor.subject ?? "",
+        email: context.actor.email ?? "",
+        displayName: "",
+        verified: context.actor.verified === true,
+        role: context.actor.role,
+        scope: context.actor.scope,
+        from: addDays(from, -61),
+        to: addDays(from, -1),
+      });
+      overdueBefore = (earlier?.events ?? []).filter((e) => e.status === "overdue" && (e.kind === "form-follow-up" || e.kind === "hr-approval")).slice(0, CALENDAR_LISTED);
+    } catch (error) {
+      console.warn(JSON.stringify({ event: "read_calendar.overdue_read_failed", error: error instanceof Error ? error.message : String(error) }));
+      overdueBefore = null;
+    }
+  }
+  const eventOf = (e: CalendarView["events"][number]) => ({
       date: e.date,
       weekday: new Date(`${e.date}T12:00:00Z`).toLocaleDateString("en-US", { timeZone: "UTC", weekday: "long" }),
       time_ct: e.startTime ?? null,
@@ -1160,7 +1195,16 @@ export async function readCalendar(context: DataToolContext, input: Record<strin
       ...(e.oneOff ? { changed_for_this_date_only: true } : {}),
       ...(e.kind === "meeting" && e.attending === false ? { you_attend: false } : {}),
       app: e.source,
-    })),
+    });
+  return {
+    source: CALENDAR_SOURCE,
+    today: context.today,
+    range: { from, to },
+    events: listed.map(eventOf),
+    ...(overdueBefore && overdueBefore.length > 0
+      ? { overdue_before_range: { events: overdueBefore.map(eventOf), note: "Follow-ups and HR approvals that fell due before these dates and are still not done (the 61 days before today). They are overdue now: say so." } }
+      : {}),
+    ...(overdueBefore === null ? { overdue_before_range: { not_loaded: true, note: "The overdue follow-ups and HR approvals from before today could not be read just now. Say so; never say nothing is overdue." } } : {}),
     ...(view.events.length > listed.length ? { listed: listed.length, of: view.events.length } : {}),
     ...(view.notes.length ? { not_loaded: view.notes } : {}),
     note:
@@ -1569,7 +1613,7 @@ export function dataToolSpecs(config: AppConfig) {
   {
     name: "read_calendar",
     description:
-      "The manager's Calendar: their form follow-ups and HR approvals by due date, the weekly Google Reviews check for each of their " + places + ", their reminders and their team's, their L10 meetings (day and Central time) from the Leadership Hub, and US holidays (federal, observed days and common observances such as Christmas Eve and Black Friday). from/to are YYYY-MM-DD (default today and the next 13 days, at most 62 days). Use it for \"what's on my calendar this week?\", \"when is my next L10?\", \"what do I have on Friday?\", \"what holidays are in December?\", \"when is Thanksgiving?\". Time off is never on it." + pagesToolLine(config.readablePages, "read_calendar"),
+      "The manager's Calendar: their form follow-ups and HR approvals by due date, the weekly Google Reviews check for each of their " + places + ", their reminders and their team's, their L10 meetings (day and Central time) from the Leadership Hub, and US holidays (federal, observed days and common observances such as Christmas Eve and Black Friday). from/to are YYYY-MM-DD (default today and the next 13 days, at most 62 days; with no from, overdue_before_range lists follow-ups and HR approvals that fell due before today and are still not done). Use it for \"what's on my calendar this week?\", \"when is my next L10?\", \"what do I have on Friday?\", \"what holidays are in December?\", \"when is Thanksgiving?\". Time off is never on it." + pagesToolLine(config.readablePages, "read_calendar"),
     input_schema: {
       type: "object",
       properties: {

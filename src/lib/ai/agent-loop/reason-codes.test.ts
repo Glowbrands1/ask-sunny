@@ -60,6 +60,8 @@ const KNOWN = new Set([
   "card_account_missing",
   // Added on purpose (QA's item 9, 22 Nov 2026; Ask Bubbles' R21): a bare "Yes" that answers no policy question never sets one.
   "yes_sets_no_policy",
+  // Added on purpose (audit of silent failures, 28 Nov 2026, finding 5): the same-incident check could not read the forms on file.
+  "same_incident_unchecked",
   // QA (16 Nov 2026, live group E): an edit asked for a form type with forms on file and another card on screen.
   "edit_asked_forms_on_file",
   // Added on purpose (QA, 23 Nov 2026, the live duplicate exit form): an exit card for a person who already has an exit form on file.

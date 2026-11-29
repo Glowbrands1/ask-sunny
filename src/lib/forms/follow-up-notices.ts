@@ -4,7 +4,7 @@ import { businessToday } from "@/lib/business-date";
 import { getSupabaseAdmin } from "@/lib/supabase/server";
 
 import { followUpRecipients } from "./follow-up-owner-rules";
-import { accountEmail } from "./hr-approval-approvers";
+import { accountEmailOrThrow } from "./hr-approval-approvers";
 import { ringBells } from "./hr-approval-bells";
 import { isDemoInstance, listAllOutstandingFollowUps, type InstanceRow } from "./instances";
 import { configuredExcludedNames, isProductionRecord } from "./production-records";
@@ -72,6 +72,7 @@ export interface FollowUpNoticeDeps {
   list: () => Promise<InstanceRow[]>;
   /** Claims the send; false when it was already sent. */
   claim: (row: { instanceId: string; stage: FollowUpNoticeStage; followUpDate: string; recipientEmail: string }) => Promise<boolean>;
+  /** Null for an account with no email; throws when the account could not be read (counted in `readFailed`). */
   emailOf: (appUserId: string) => Promise<string | null>;
   ring: typeof ringBells;
   excludedNames?: Set<string>;
@@ -92,7 +93,7 @@ async function claimSend(row: { instanceId: string; stage: FollowUpNoticeStage; 
 const DEFAULT_DEPS: FollowUpNoticeDeps = {
   list: () => listAllOutstandingFollowUps(),
   claim: claimSend,
-  emailOf: accountEmail,
+  emailOf: accountEmailOrThrow,
   ring: ringBells,
 };
 
@@ -102,6 +103,11 @@ export interface FollowUpNoticeOutcome {
   overdue: number;
   alreadySent: number;
   noRecipient: number;
+  /**
+   * Forms whose recipients could not be read (audit, 28 Nov 2026, finding 6): not sent and not claimed, so the next run
+   * tries again; never counted as "no recipient". Absent when every read worked.
+   */
+  readFailed?: number;
 }
 
 /** Counts only, never a name, an email or a form: the cron route returns this as is. */
@@ -113,9 +119,15 @@ export async function runFollowUpNotices(now: Date = new Date(), deps: FollowUpN
     const stage = followUpNoticeStage(form, today);
     if (!stage || !form.followUpDate || isDemoInstance(form)) continue;
     if (!isProductionRecord({ employeeName: form.employeeName, locationName: form.locationName, locationId: form.locationId }, { excludedNames })) continue;
-    const emails = [
-      ...new Set((await Promise.all(followUpRecipients(form).map((account) => deps.emailOf(account)))).filter((email): email is string => Boolean(email))),
-    ];
+    let read: (string | null)[];
+    try {
+      read = await Promise.all(followUpRecipients(form).map((account) => deps.emailOf(account)));
+    } catch (error) {
+      console.warn(JSON.stringify({ event: "follow_up_notices.recipient_read_failed", instanceId: form.id, error: error instanceof Error ? error.message : String(error) }));
+      outcome.readFailed = (outcome.readFailed ?? 0) + 1;
+      continue;
+    }
+    const emails = [...new Set(read.filter((email): email is string => Boolean(email)))];
     if (emails.length === 0) {
       outcome.noRecipient += 1;
       continue;
