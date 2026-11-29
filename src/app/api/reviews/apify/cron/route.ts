@@ -10,6 +10,8 @@ import {
   scheduleWindow,
 } from "@/lib/reviews/apify/schedule";
 import { CRON_REQUESTER, reconcileStaleRuns, startApifySync } from "@/lib/reviews/apify/sync";
+import { notifyOps } from "@/lib/ops/alerts";
+import { apifyStaleRunsAlert, apifyStartAlert, cronThrewAlert } from "@/lib/ops/cron-alerts";
 import {
   resolveCallbackBaseUrl,
   webhookSecretForOutboundUse,
@@ -153,6 +155,9 @@ async function handle(request: Request) {
    * until somebody noticed, which is the opposite of what the switch is for.
    */
   const reconciled = await reconcileStaleRuns();
+  /* A run whose finished-run callback never came filed nothing: the owner is told (audit, 29 Nov 2026). */
+  const staleAlert = apifyStaleRunsAlert(reconciled);
+  if (staleAlert) await notifyOps(staleAlert);
 
   /*
    * ============================================================================
@@ -257,6 +262,8 @@ async function handle(request: Request) {
     baseUrl,
     webhookSecret: webhookSecretForOutboundUse(),
   });
+  const startAlert = apifyStartAlert(result);
+  if (startAlert) await notifyOps(startAlert);
 
   /*
    * 200 EVEN WHEN NOTHING STARTED. "A run was already going" and "the day's
@@ -271,6 +278,7 @@ export async function GET(request: Request) {
   try {
     return await handle(request);
   } catch (error) {
+    await notifyOps(cronThrewAlert("google_reviews_apify", error));
     return errorResponse(error, "reviews/apify/cron");
   }
 }
@@ -280,6 +288,7 @@ export async function POST(request: Request) {
   try {
     return await handle(request);
   } catch (error) {
+    await notifyOps(cronThrewAlert("google_reviews_apify", error));
     return errorResponse(error, "reviews/apify/cron");
   }
 }

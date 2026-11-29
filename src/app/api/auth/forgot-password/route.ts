@@ -5,6 +5,7 @@ import { normalizeEmail } from "@/lib/admin/user-directory";
 import { recoveryRedirectTarget } from "@/lib/admin/redirect-target";
 import { recoveryEligibility } from "@/lib/auth/recovery-eligibility";
 import { getSupabaseRecoveryClient } from "@/lib/supabase/recovery-client";
+import { notifyOps } from "@/lib/ops/alerts";
 
 /**
  * ============================================================================
@@ -88,7 +89,10 @@ export async function POST(request: Request) {
 
   const eligibility = await recoveryEligibility(email);
   if (eligibility !== "allowed") {
-    if (eligibility === "lookup_failed") console.warn("[forgot-password] account lookup failed; no email sent");
+    if (eligibility === "lookup_failed") {
+      console.warn("[forgot-password] account lookup failed; no email sent");
+      await notifyOps(resetNotSentAlert("account_lookup_failed"));
+    }
     return NextResponse.json({ ok: true }, { headers: NO_STORE });
   }
 
@@ -98,11 +102,27 @@ export async function POST(request: Request) {
     });
     if (error) {
       console.warn(`[forgot-password] recovery request not accepted: ${safeErrorCode(error)}`);
+      await notifyOps(resetNotSentAlert(safeErrorCode(error)));
     }
   } catch (error) {
     console.warn(`[forgot-password] recovery request failed: ${safeErrorCode(error)}`);
+    await notifyOps(resetNotSentAlert(safeErrorCode(error)));
   }
 
   // Identical whatever happened above.
   return NextResponse.json({ ok: true }, { headers: NO_STORE });
+}
+
+/**
+ * Audit, 29 Nov 2026: the person is always told the email is on its way (so the page never says whether an account
+ * exists), which meant a mail outage or rate limit left people locked out with nobody told. The owner hears of it:
+ * the error's code only, never the address.
+ */
+function resetNotSentAlert(code: string) {
+  return {
+    kind: "password_reset_not_sent",
+    title: "Password reset: an email was not sent",
+    detail: `A password reset email for an existing account was not sent (${code}). The person was told it was on its way.`,
+    href: null,
+  };
 }

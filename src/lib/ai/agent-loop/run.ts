@@ -1073,7 +1073,12 @@ async function loop(input: AgentTurnInput): Promise<AskResponse> {
         toolModelCalls += toolCalls;
         hiddenCalls += usesReviser(name, args) ? Math.min(toolCalls, reviserModelCalls()) : toolCalls;
         result = counted ? counted.value : { reason_code: "unknown_tool", error: `There is no tool named ${name}.` };
-      } catch {
+      } catch (error) {
+        /*
+         * Audit, 29 Nov 2026: a tool that threw was swallowed here with nothing logged, so the manager saw "That lookup
+         * failed just now." and nobody else ever knew. One structured line: the tool and the error's class name only.
+         */
+        console.error(JSON.stringify({ event: "agent_loop.tool_threw", level: "error", tool: name, error: error instanceof Error ? error.name : typeof error }));
         result = { reason_code: "tool_threw", error: "That lookup failed just now." };
       }
       /*

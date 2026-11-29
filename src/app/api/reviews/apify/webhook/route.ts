@@ -5,6 +5,8 @@ import { parseJsonBody } from "@/lib/api/validation";
 import { completeApifyRun } from "@/lib/reviews/apify/sync";
 import { authorizeApifyWebhook } from "@/lib/reviews/apify/webhook-credential";
 import { SUPABASE_URL_ENV, supabaseSecretKeyConfigured } from "@/lib/config/server-env";
+import { notifyOps } from "@/lib/ops/alerts";
+import { apifyCompletionAlert } from "@/lib/ops/cron-alerts";
 
 /**
  * POST /api/reviews/apify/webhook — Apify says a run it was given has finished.
@@ -125,6 +127,9 @@ export async function POST(request: Request) {
     }
 
     const result = await completeApifyRun(runId);
+    /* A finished run that failed or left salons out tells the owner (audit, 29 Nov 2026). */
+    const alert = apifyCompletionAlert(result);
+    if (alert) await notifyOps(alert);
 
     return NextResponse.json({
       status: result.status,
