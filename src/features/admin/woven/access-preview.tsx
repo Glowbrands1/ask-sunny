@@ -5,6 +5,7 @@ import { Badge, type BadgeTone } from "@/components/ui/badge";
 import { EmptyState, Notice } from "@/components/ui/feedback";
 import { ScrollTable, SectionHeader } from "@/components/ui/layout";
 import { GUARD_DESCRIPTIONS, type AccessGuardCode } from "@/lib/employees/woven/access/guards";
+import { lastApplyRunSummary, type LastApplyRunState } from "@/lib/employees/woven/access/last-apply-run";
 import { MAX_AUTOMATIC_INVITE_ATTEMPTS } from "@/lib/employees/woven/access/lifecycle";
 import { allowedManagedFlags, pendingLinkReviews } from "@/lib/employees/woven/access/link-review";
 import {
@@ -233,9 +234,41 @@ function ManagedFlags({ rows, disabled }: { rows: readonly PlannedRow[]; disable
 const hrefFor = (action: string | null) => (action ? `?action=${encodeURIComponent(action)}` : "?");
 const chip = "rounded-full border border-border px-2.5 py-1 aria-[current=page]:bg-surface-muted aria-[current=page]:font-semibold";
 
+/*
+ * THE LAST APPLY RUN AND A REFUSED SETTING ARE SAID HERE (owner, 29 Nov 2026; audit of 28 Nov: a failed or aborted
+ * apply run "is visible nowhere", and a typo in WOVEN_ACCESS_APPLY_ACTIONS turned the mode off with the page saying
+ * only "off (preview only)"). Codes and counts only.
+ */
+function ApplyStatus({ accessMode, problem, lastApplyRun }: { accessMode: "off" | "shadow" | "apply"; problem: string | null; lastApplyRun: LastApplyRunState | null }) {
+  const summary = lastApplyRun ? lastApplyRunSummary(lastApplyRun) : null;
+  const show = summary && (accessMode === "apply" || (lastApplyRun?.state === "ready" && lastApplyRun.run !== null) || lastApplyRun?.state === "unavailable");
+  return (
+    <>
+      {problem ? (
+        <Notice tone="attention" icon={<ShieldAlert />} title="The access mode is off because its settings were refused">
+          {problem}
+        </Notice>
+      ) : null}
+      {show && summary ? (
+        <Notice tone={summary.tone} icon={summary.tone === "attention" ? <ShieldAlert /> : <ShieldCheck />} title={summary.title}>
+          {summary.lines.length > 0 ? (
+            <ul className="list-disc pl-4 font-mono text-[11.5px]">
+              {summary.lines.map((line) => (
+                <li key={line}>{line}</li>
+              ))}
+            </ul>
+          ) : null}
+        </Notice>
+      ) : null}
+    </>
+  );
+}
+
 export function AccessPreview({
   planState,
   accessMode,
+  accessModeProblem = null,
+  lastApplyRun = null,
   actionFilter,
   loginEmailDomains,
   sampleRows,
@@ -243,6 +276,8 @@ export function AccessPreview({
 }: {
   planState: AccessPlanState;
   accessMode: "off" | "shadow" | "apply";
+  accessModeProblem?: string | null;
+  lastApplyRun?: LastApplyRunState | null;
   actionFilter: string | null;
   loginEmailDomains: string[];
   sampleRows: AccessPreviewRow[] | null;
@@ -261,6 +296,7 @@ export function AccessPreview({
         </strong>
         .
       </Notice>
+      <ApplyStatus accessMode={accessMode} problem={accessModeProblem} lastApplyRun={lastApplyRun} />
 
       {planState.state === "not_applied" ? (
         <EmptyState
