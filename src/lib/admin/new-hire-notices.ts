@@ -140,9 +140,15 @@ export interface HiredEmployee {
   terminationLastDayWorked?: string | null;
   /**
    * Their account in this app, for a termination: its status now, or null when they have none. Undefined: not read.
+   * "unchecked": the account read failed, so nobody knows (never "no account").
    * Pau, 28 Nov 2026: "add the reason like terminated X date, position X location X, then sign in in X app disabled".
    */
-  appAccountStatus?: "active" | "invited" | "disabled" | null;
+  appAccountStatus?: AppAccountStatus | null | "unchecked";
+  /**
+   * How that account was found: false when only by email (an account still waiting for link review), so HR is told it
+   * is not linked to Woven yet. Undefined or true: by the Woven link.
+   */
+  appAccountLinked?: boolean;
   positionName: string | null;
   primaryLocationId: string | null;
   primaryLocationName: string | null;
@@ -151,6 +157,72 @@ export interface HiredEmployee {
 }
 
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
+
+export type AppAccountStatus = "active" | "invited" | "disabled";
+
+/** One account of this app as the access planner's read-only view (`employee_access_accounts`) has it. */
+export interface AccountRow {
+  appUserId: string;
+  email: string | null;
+  status: string;
+  management: string | null;
+  linkedExternalEmployeeId: string | null;
+  overrideExternalEmployeeId: string | null;
+}
+
+export interface AppAccountFinding {
+  status: AppAccountStatus;
+  /** Found by the Woven link (or a protected account's own EmployeeID); false: by an exact email match only. */
+  linked: boolean;
+}
+
+const lowerEmail = (value: string | null | undefined) => (value ?? "").trim().toLowerCase();
+const knownStatus = (status: string): status is AppAccountStatus => status === "active" || status === "invited" || status === "disabled";
+
+/**
+ * ============================================================================
+ * WHICH ACCOUNT HERE IS THIS TERMINATED EMPLOYEE'S (the audit of 29 Nov 2026, item 3)
+ * ============================================================================
+ *
+ * The termination notice read only Woven-linked accounts, so anyone whose account was still waiting for link review
+ * was reported to HR as having no account here while their sign-in was on; the apply step does not turn off an unlinked
+ * district manager or admin by itself. Ported from the sibling app, where 13 active accounts were waiting that day. The same routes the access planner
+ * uses (`access/plan.ts`), in its order, never a name:
+ *
+ *   1. the Woven link: a `woven_linked` account with this EmployeeID, or a protected account whose override names it;
+ *   2. an exact, case-insensitive email match with an account that is NOT classified yet (no link, no override) — the
+ *      match link review proposes. An account marked not Woven-managed (a person said it is someone else) or linked to
+ *      another employee is never this person.
+ *
+ * Pure. An account whose status is not one this app knows is left out, as before.
+ */
+export function findAppAccounts(
+  employees: readonly Pick<HiredEmployee, "externalEmployeeId" | "emailAddress">[],
+  accounts: readonly AccountRow[],
+): Map<string, AppAccountFinding> {
+  const linkedId = (account: AccountRow) =>
+    account.management === "woven_linked" ? account.linkedExternalEmployeeId : account.management === null ? account.overrideExternalEmployeeId : null;
+  const byLinked = new Map<string, AccountRow>();
+  const unclassifiedByEmail = new Map<string, AccountRow[]>();
+  for (const account of accounts) {
+    const id = linkedId(account);
+    if (id) byLinked.set(id, account);
+    const email = lowerEmail(account.email);
+    if (email && account.management === null && !id) unclassifiedByEmail.set(email, [...(unclassifiedByEmail.get(email) ?? []), account]);
+  }
+  const out = new Map<string, AppAccountFinding>();
+  for (const employee of employees) {
+    const linked = byLinked.get(employee.externalEmployeeId);
+    if (linked) {
+      if (knownStatus(linked.status)) out.set(employee.externalEmployeeId, { status: linked.status, linked: true });
+      continue;
+    }
+    const email = lowerEmail(employee.emailAddress);
+    const sameEmail = email ? (unclassifiedByEmail.get(email) ?? []) : [];
+    if (sameEmail.length === 1 && knownStatus(sameEmail[0]!.status)) out.set(employee.externalEmployeeId, { status: sameEmail[0]!.status, linked: false });
+  }
+  return out;
+}
 
 /**
  * Pau, 28 Nov 2026: "no need to mention tanning consultants and team members". Tanning Consultants are never announced — not
@@ -251,14 +323,7 @@ export function terminationNoticeText(employee: HiredEmployee): NoticeText {
   const lastDay = employee.terminationLastDayWorked ? ` (last day worked ${longDate(employee.terminationLastDayWorked)})` : "";
   const location = primarySalon(employee);
   const others = additionalSalons(employee);
-  const signIn =
-    employee.appAccountStatus === undefined
-      ? null
-      : employee.appAccountStatus === null
-        ? `No ${APP_NAME} account.`
-        : employee.appAccountStatus === "disabled"
-          ? `${APP_NAME} sign-in: disabled.`
-          : `${APP_NAME} sign-in: still on — an admin should turn it off in Users.`;
+  const signIn = signInLine(employee);
   const lines = [
     `Employee ${who} has been terminated in Woven${when}${lastDay}.`,
     `Position: ${p.position}.`,
@@ -267,6 +332,20 @@ export function terminationNoticeText(employee: HiredEmployee): NoticeText {
     signIn,
   ].filter(Boolean);
   return { title: `Terminated: ${p.name} — ${p.position}`, body: lines.join(" ") };
+}
+
+/**
+ * The termination notice's last line: the person's sign-in here. An account found only by email says it is not linked
+ * to Woven yet (the apply step does not turn those off by itself); a failed read says the account couldn't be checked —
+ * never "No account" (the audit of 29 Nov 2026, item 3).
+ */
+function signInLine(employee: Pick<HiredEmployee, "appAccountStatus" | "appAccountLinked">): string | null {
+  const status = employee.appAccountStatus;
+  if (status === undefined) return null;
+  if (status === null) return `No ${APP_NAME} account.`;
+  if (status === "unchecked") return `Couldn't check for an ${APP_NAME} account just now — an admin should look in Users.`;
+  const signIn = status === "disabled" ? `${APP_NAME} sign-in: disabled.` : `${APP_NAME} sign-in: still on — an admin should turn it off in Users.`;
+  return employee.appAccountLinked === false ? `Has an ${APP_NAME} account (not yet linked to Woven). ${signIn}` : signIn;
 }
 
 /** "Jane Doe was emailed their Ask Sunny sign-in link at jane@example.com (Salon Director at Downtown)." */
