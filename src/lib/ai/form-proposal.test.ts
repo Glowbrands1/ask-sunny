@@ -1150,8 +1150,9 @@ describe("CA-INTAKE. the opening depends on whether the manager has described an
     const { proposals } = await load([template(), dpoa()]);
     const response = await proposals.proposeFormForTurn(turn(CARD));
 
-    // Changed on purpose (29 Nov 2026): the reply names today in the business time zone (todayInWords, audit of
-    // 28 Nov), so the test must too. On the runner's UTC clock this failed every night from midnight UTC on.
+    // Today in the business zone, as the intake writes it (Central since 2835ccd98), never the
+    // runner's clock: CI runs in UTC, which is already tomorrow from 6 PM Central, and this line
+    // failed every pull request run between 00:00 and 06:00 UTC (Sunny #1434, 29 Nov 2026).
     const today = new Date().toLocaleDateString("en-US", {
       month: "long",
       day: "numeric",
