@@ -1,4 +1,5 @@
 // Copied from the Leadership Hub (src/lib/meetings/doc.ts); keep in step with it. See src/features/l10/README.md.
+import { businessZone } from "@/lib/business-date";
 import type { Roster } from "./config";
 import type { Attendee, Issue, IssueTerm, MeetingDoc, MetricFormat, Milestone, RecapInput, Rock, RockStatus, ScorecardRow } from "./types";
 
@@ -474,9 +475,13 @@ export function markRecapped(issues: Issue[], sessionKey: string, sessionId: str
   return issues.map((i) => (i.resolved && (i.resolvedSession ?? null) === sessionKey ? { ...i, resolvedSession: sessionId } : i));
 }
 
-/** "2026-10-26T16:23:24Z" -> "Oct 26, 2026" (UTC, so every viewer sees the same date). */
+/**
+ * "2026-10-26T16:23:24Z" -> "Oct 26, 2026", the date in the business zone (Central), so every viewer sees the same date
+ * and it is the date the AI's read_meeting gives (silent-failure audit, 29 Nov 2026: in UTC, a meeting held after about
+ * 6 PM Central showed the next day here).
+ */
 export function formatHeld(iso: string): string {
-  return new Date(iso).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" });
+  return new Date(iso).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: businessZone() });
 }
 
 export function formatDuration(seconds: number): string {
