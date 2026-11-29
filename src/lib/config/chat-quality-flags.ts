@@ -5359,6 +5359,18 @@ export function formDateIsTodayEnabled(): boolean {
 }
 
 /**
+ * LATEST_INCIDENT_DATE (owner, 29 Nov 2026; default off; same flag in both apps): two or more incident dates are never
+ * a question. "coaching for <P> for closing duties on 11/24 and being late on 11/7 11/12" was asked "which one date?"
+ * again and again. The card is dated with the latest of them ("today", "yesterday" and "last night" count), the reply
+ * says so in one line, and every date stays in the account. The incident's date still dates the form (Pau's 24 Nov
+ * "Keep date, list all"), so the same-incident and forms-with-HR checks are unchanged. With FORM_DATE_IS_TODAY on, that
+ * rule wins. See `forms/incident-dates.ts` latestIncidentDate and propose_form (`ai/agent-loop/tools.ts`). Off, as before.
+ */
+export function latestIncidentDateEnabled(): boolean {
+  return envFlag("LATEST_INCIDENT_DATE_ENABLED");
+}
+
+/**
  * PRIOR_FORMS_UP_TO_TODAY (Pau, 24 Nov 2026; default off; same flag in both apps; port from Ask Bubbles): "it needs to
  * add all past forms". The forms on file listed for "List previously received coaching and/or corrective action with
  * date signed" (the draft) and offered by the agent loop are every finalized Coaching and Corrective Action up to today,

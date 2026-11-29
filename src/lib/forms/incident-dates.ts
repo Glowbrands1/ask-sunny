@@ -1,5 +1,5 @@
 import { isAppLine, withoutAppLines } from "@/lib/ai/app-sentences";
-import { dateAnswerAppliedEnabled, dateAnswerKeepsOpenEnabled, formDateIsTodayEnabled, formDateSaidSettlesEnabled, keepFormEmployeeEnabled, priorSentenceFixEnabled, stepDateNoQuestionEnabled } from "@/lib/config/chat-quality-flags";
+import { dateAnswerAppliedEnabled, dateAnswerKeepsOpenEnabled, formDateIsTodayEnabled, formDateSaidSettlesEnabled, keepFormEmployeeEnabled, latestIncidentDateEnabled, priorSentenceFixEnabled, stepDateNoQuestionEnabled } from "@/lib/config/chat-quality-flags";
 
 /** DATE_ANSWER_KEEPS_OPEN_ENABLED, on top of the live DATE_ANSWER_APPLIED_ENABLED. */
 const keepsOpen = () => dateAnswerAppliedEnabled() && dateAnswerKeepsOpenEnabled();
@@ -244,6 +244,28 @@ export function formDateGiven(text: string, templateKey: string, today: string):
   return given && given <= today ? given : null;
 }
 
+
+/*
+ * LATEST_INCIDENT_DATE_ENABLED (owner, 29 Nov 2026): the latest of the incident's dates, never after today. "Today",
+ * "yesterday" and "last night" in the manager's words are incident days too ("late on 11/7 and 11/12, today she
+ * arrived at 10:06" is dated today). Null when no day is known.
+ */
+const TODAY_WORD = /\btoday\b/i;
+const YESTERDAY_WORD = /\b(?:yesterday|last\s+night)\b/i;
+
+export function latestIncidentDate(isoDates: readonly string[], text: string, today: string): string | null {
+  const days = isoDates.filter((iso) => /^\d{4}-\d{2}-\d{2}$/.test(iso) && iso <= today);
+  if (TODAY_WORD.test(text)) days.push(today);
+  if (YESTERDAY_WORD.test(text)) days.push(dayBefore(today));
+  return days.sort().at(-1) ?? null;
+}
+
+function dayBefore(iso: string): string {
+  const date = new Date(`${iso}T12:00:00Z`);
+  date.setUTCDate(date.getUTCDate() - 1);
+  return date.toISOString().slice(0, 10);
+}
+
 function decideFormDateFromDates(input: {
   readonly text: string;
   readonly templateKey: string;
@@ -287,6 +309,11 @@ function decideFormDateFromDates(input: {
 
   const choice = dateAnsweredIn(input.conversation, dates, input.today);
   if (choice) return { formDate: choice.kind === "date" ? choice.iso : null };
+  // LATEST_INCIDENT_DATE_ENABLED: several dates are never a question; the latest dates the form (`latestIncidentDate`).
+  if (latestIncidentDateEnabled()) {
+    const latest = latestIncidentDate(dates, input.text, input.today);
+    if (latest) return { formDate: latest };
+  }
   return {
     formDate: null,
     candidates: dates,

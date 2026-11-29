@@ -39,6 +39,7 @@ import { countFormsOnFile } from "@/lib/forms/forms-on-file-counts";
 import {
   cardPersonThisRequestEnabled,
   formDateIsTodayEnabled,
+  latestIncidentDateEnabled,
   statedPlanStepsEnabled,
   terminationIntakeEnabled,
   currentManualScopeEnabled,
@@ -2811,6 +2812,15 @@ async function readingNotes(wording: string): Promise<{ reading_notes?: string }
 export { monthDayToIso } from "./dates";
 
 /**
+ * LATEST_INCIDENT_DATE_ENABLED (owner, 29 Nov 2026): what the reply says, once, about a card dated with the latest of
+ * several dates.
+ */
+export function latestDateLine(iso: string): string {
+  const [year, month, day] = iso.split("-");
+  return `Dated ${month}/${day}/${year}, the latest date you gave; say if you want another date.`;
+}
+
+/**
  * FORM_DATE_IS_TODAY_ENABLED (Pau, 29 Nov 2026): what the reply says about the form's date, once. The form is dated the
  * day it is written; the dates the manager gave stay in what happened, and none of them is asked about.
  */
@@ -5435,6 +5445,16 @@ export async function proposeForm(
   const dateKept = keptFormDate({ accountForm: ACCOUNT_FORMS.has(template.key), date, asksNewForm, latestDates, datesGiven, today, ownCardDate: ownCard?.incidentDate });
   if (dateKept) date = dateKept;
   /*
+   * LATEST_INCIDENT_DATE_ENABLED (owner, 29 Nov 2026): "coaching for <P> for closing duties on 11/24 and being late on 11/7
+   * 11/12" was asked "which one date?" again and again. Two or more incident dates, none chosen: the card is dated with
+   * the latest ("today", "yesterday" and "last night" count; `latestIncidentDate`), the reply says so once
+   * (dated_latest), and every date stays in the account. Never with FORM_DATE_IS_TODAY on (that dates it today).
+   */
+  const latestChosen = !date && ACCOUNT_FORMS.has(template.key) && datesGiven.length > 1 && !formDateIsTodayEnabled() && latestIncidentDateEnabled()
+    ? (await import("@/lib/forms/incident-dates")).latestIncidentDate(datesGiven.map((given) => monthDayToIso(given, today)), requestWords, today)
+    : null;
+  if (latestChosen) date = latestChosen;
+  /*
    * SEPARATED_CARD_KEEPS_DATE_ENABLED (QA's silent-failure scan, 29 Nov 2026): "make a seperate incident" rebuilt <P>'s
    * closing-duties card ("… on 11/24/26") with no date, and it was dated today. An incident card left undated by this
    * turn, whose own account states exactly one date that the manager typed in this chat and that this person's earlier
@@ -6566,6 +6586,7 @@ export async function proposeForm(
      * what happened. Off, as before.
      */
     ...(datesGiven.length > 1 && !formDatedToday ? { dates_given: datesGiven, ...(date ? { date_chosen: date } : {}) } : {}),
+    ...(latestChosen && (card.formDate ?? null) === latestChosen ? { dated_latest: { date: latestChosen, dates: datesGiven, say_exactly: latestDateLine(latestChosen) } } : {}),
     ...(formDatedToday && (card.formDate ?? today) === today ? { form_dated_today: { incident_dates: datesGiven, say_exactly: formDatedTodayLine(datesGiven.length) } } : {}),
     /*
      * Batch G (G16): this chat already asked which date; a second ask is never made (the rules book: use the best reading).

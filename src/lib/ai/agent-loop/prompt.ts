@@ -1,6 +1,6 @@
 import { generalAdviceRuleLine, type RestrictedTopic } from "@/lib/ai/general-advice";
 import { weekdayOf } from "@/lib/business-date";
-import { formDateIsTodayEnabled, formsGuideEnabled, terminationIntakeEnabled } from "@/lib/config/chat-quality-flags";
+import { formDateIsTodayEnabled, formsGuideEnabled, latestIncidentDateEnabled, terminationIntakeEnabled } from "@/lib/config/chat-quality-flags";
 import { MANAGER_RESOURCES_ENABLED } from "@/config/manager-resources";
 
 import { appConfig, type AppConfig } from "./app-config";
@@ -15,13 +15,13 @@ import { rulesBookText } from "./rules-book";
 
 const WEEKDAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
 
-/* Per config, and per FORMS_GUIDE / TERMINATION_INTAKE / FORM_DATE_IS_TODAY setting (each changes its lines only when on; off, the text is as before). */
+/* Per config, and per FORMS_GUIDE / TERMINATION_INTAKE / FORM_DATE_IS_TODAY / LATEST_INCIDENT_DATE setting (each changes its lines only when on; off, the text is as before). */
 const built = new WeakMap<AppConfig, Map<string, string>>();
 
 /** The static system prompt for an app config (cached per config and flag setting). */
 export function agentLoopRules(config: AppConfig = appConfig()): string {
   const formsGuide = formsGuideEnabled();
-  const key = `${formsGuide}|${terminationIntakeEnabled()}|${formDateIsTodayEnabled()}`;
+  const key = `${formsGuide}|${terminationIntakeEnabled()}|${formDateIsTodayEnabled()}|${latestIncidentDateEnabled()}`;
   let byFlag = built.get(config);
   if (!byFlag) {
     byFlag = new Map();
