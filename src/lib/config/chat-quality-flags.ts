@@ -1428,6 +1428,17 @@ export function jobTitleCaseEnabled(): boolean {
 }
 
 /**
+ * A job title the manager typed keeps an initialism upper case: "she is an HR
+ * assistant" (or "an hr assistant") is "HR Assistant" on the card, never "Hr
+ * Assistant" (QA, #207; the title casing of `job-title-from-words.ts`). Only
+ * HR, IT, DM and GM; every other word is Capitalized as before. Off, as
+ * before.
+ */
+export function titleInitialismCaseEnabled(): boolean {
+  return envFlag("TITLE_INITIALISM_CASE_ENABLED");
+}
+
+/**
  * A clause that only sets the warning level or only lists a prior step is not
  * the account (QA S12, 27 Oct 2026; same flag in both apps): "this should be a
  * written and note a verbal ca was given on 9-1-26" went into the card's
