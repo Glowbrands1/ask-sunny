@@ -210,6 +210,54 @@ export function incrementalCutoff(
   return new Date(Math.min(cutoff, now)).toISOString();
 }
 
+/**
+ * ============================================================================
+ * THE CUTOFF COUNTS ONLY REVIEWS GOOGLE STILL SHOWS (audit, 29 Nov 2026)
+ * ============================================================================
+ *
+ * On 20 Nov about thirty reviews arrived in bursts seconds apart across salons, and Google removed them within a day or
+ * five. We still hold them, so `latestPublishedAt` (the newest review we hold) pointed at reviews no longer on Google:
+ * the cutoff became 19 Nov 22:08, and salons 147, 148 and 231 had nothing on Google after it. Every run since 22 Nov
+ * ended `partial` with those salons "missing" (nothing returned), and nobody knew.
+ *
+ * Every run reads every review after the cutoff, and each salon's newest live review is at or after it (the cutoff is
+ * the oldest newest-review, less the overlap), so a review Google still shows is seen again on every run. A held
+ * review not seen for `LIVE_REVIEW_DAYS` is one Google no longer shows. So the cutoff is taken from each salon's newest
+ * review SEEN in that window; a salon with none sends no cutoff (one run bounded by `maxReviews` alone, which re-reads
+ * it and corrects itself). An earlier cutoff can only fetch more, never lose a review.
+ */
+export const LIVE_REVIEW_DAYS = 3;
+
+export function withLiveLatest(
+  locations: readonly ApifyLocationMapping[],
+  newestLive: ReadonlyMap<string, string | null>,
+): ApifyLocationMapping[] {
+  return locations.map((location) => ({ ...location, latestPublishedAt: newestLive.get(location.storeCode) ?? null }));
+}
+
+/** Each salon's newest review (published date) that a run has seen in the last LIVE_REVIEW_DAYS days. Throws on a failed read. */
+async function readNewestLivePublished(storeCodes: readonly string[], now: number = Date.now()): Promise<Map<string, string | null>> {
+  const supabase = getSupabaseAdmin();
+  const since = new Date(now - LIVE_REVIEW_DAYS * 86_400_000).toISOString();
+  const out = new Map<string, string | null>();
+  for (const storeCode of storeCodes) {
+    const { data, error } = await supabase
+      .from("google_reviews")
+      .select("google_absolute_date, google_estimated_at")
+      .eq("store_code", storeCode)
+      .gte("last_seen_at", since)
+      .limit(1000);
+    if (error) throw new Error(`the live reviews could not be read (${error.code ?? "error"})`);
+    let newest: number | null = null;
+    for (const row of (data ?? []) as { google_absolute_date: string | null; google_estimated_at: string | null }[]) {
+      const at = Date.parse(row.google_absolute_date ?? row.google_estimated_at ?? "");
+      if (!Number.isNaN(at)) newest = newest === null ? at : Math.max(newest, at);
+    }
+    out.set(storeCode, newest === null ? null : new Date(newest).toISOString());
+  }
+  return out;
+}
+
 /* --------------------------------------------------------- starting a run - */
 
 interface ClaimOutcome {
@@ -488,9 +536,16 @@ export async function startApifySync(options: StartSyncOptions): Promise<ApifyTr
    * The bound on a backfill is `maxReviews` and nothing else, which is why it
    * is manual, one-off, and has its own smaller-by-default limit.
    */
+  /* The cutoff from reviews Google still shows (see `withLiveLatest`). A failed read sends no cutoff: more, never less. */
   const since =
     options.kind === "incremental"
-      ? incrementalCutoff(locations, config.overlapHours)
+      ? await readNewestLivePublished(locations.map((location) => location.storeCode)).then(
+          (live) => incrementalCutoff(withLiveLatest(locations, live), config.overlapHours),
+          (error: unknown) => {
+            console.warn(JSON.stringify({ event: "reviews.apify.live_cutoff_unread", error: error instanceof Error ? error.message : String(error) }));
+            return null;
+          },
+        )
       : null;
 
   const claim = await claimRun(
