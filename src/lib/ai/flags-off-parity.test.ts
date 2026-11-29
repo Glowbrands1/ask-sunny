@@ -1485,6 +1485,10 @@ describe("new flags default off and wrappers are inert", () => {
           // greys the two dates out with a note until that box is ticked. Exit form only (`exit-submission-rules.ts`);
           // every other field renders as before.
           ":(exclude)src/features/forms/document/responsive-form.tsx",
+          // Manager Resources hidden from everyone (the owner, 28 Nov 2026: "hide this to everyone since i think all
+          // inside are placeholders"): the page calls notFound() while MANAGER_RESOURCES_ENABLED is off
+          // (`src/config/manager-resources.ts`). That page only; no chat or form behaviour changes.
+          ":(exclude)src/app/(app)/resources/page.tsx",
         ]),
       ).toBe("");
       // CHANGED ON PURPOSE (Pau, 23 Nov 2026, archiving removed): forms are Draft or Finalized only, so
