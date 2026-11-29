@@ -1,7 +1,8 @@
 import "server-only";
 
 import { foldName } from "./fold-name";
-import { formRecordsNoJudgementEnabled, formsOnFileCountsEnabled, formsOnFileOrderMatchPossibleEnabled } from "@/lib/config/chat-quality-flags";
+import { formRecordsNoJudgementEnabled, formsOnFileCountsEnabled, formsOnFileOrderMatchPossibleEnabled, parallelReadsEnabled } from "@/lib/config/chat-quality-flags";
+import { held } from "@/lib/ai/held-promise";
 import { countFormsOnFile, type FormCounts } from "./forms-on-file-counts";
 import { activePermissionMatrix, hasPermission } from "@/lib/permissions";
 import { businessToday } from "@/lib/business-date";
@@ -620,6 +621,13 @@ export const FORM_RECORDS_PERMISSION = "view_form_monitoring" as const;
 export async function chatFormsActor(actor: FormRecordsActor): Promise<FormsActor | null> {
   if (!actor.verified || !actor.subject || !actor.role || !actor.scope) return null;
   if (!hasPermission(activePermissionMatrix(), actor.role, FORM_RECORDS_PERMISSION)) return null;
+  /*
+   * PARALLEL_READS_ENABLED (the owner, 29 Nov 2026; default off): the HR-approver read needs only the caller's id, so it
+   * starts beside the visibility read instead of after it. Each is awaited where it was (the visibility first), so a
+   * failed read fails as before: a visibility that cannot be resolved throws first, and the approver's rejection is held
+   * until its own await (`held-promise.ts`). Off, null: the approver is read after the visibility, as before.
+   */
+  const approver = parallelReadsEnabled() ? held(resolveHrApprover(actor.subject)) : null;
   const visibility = await resolveFormsVisibility({
     subject: actor.subject,
     role: actor.role,
@@ -631,7 +639,7 @@ export async function chatFormsActor(actor: FormRecordsActor): Promise<FormsActo
     verified: true,
     scope: actor.scope,
     visibility,
-    hrApprover: await resolveHrApprover(actor.subject),
+    hrApprover: await (approver ?? resolveHrApprover(actor.subject)),
   };
 }
 

@@ -4314,6 +4314,20 @@ export function chatParallelRewriteEnabled(): boolean {
 }
 
 /**
+ * PARALLEL_READS_ENABLED (the owner, 29 Nov 2026, from the chat latency report; default off; same flag in both apps).
+ * Independent reads on the agent-loop path run side by side instead of one after another: the turn's setup reads before
+ * the first model call (the chat's loop records, the open form as saved, the form library, the attached files; the
+ * policy manual already ran beside them), and the forms-on-file reader's two independent reads of the caller (forms
+ * visibility, HR approver). The card's on-file reads (prior actions, forms with HR, same-day forms, …) read that caller
+ * once per turn instead of once each (a failed read is never kept). The same reads with the same inputs, awaited where
+ * they were, so a failed read fails as before and the results are the same. Off, as before (the agent loop's `run.ts`
+ * and `tools.ts`, `forms/chat-form-records.ts`).
+ */
+export function parallelReadsEnabled(): boolean {
+  return envFlag("PARALLEL_READS_ENABLED");
+}
+
+/**
  * POLICY_REFERENCE_NOT_ACCOUNT_ENABLED (coding 6, 10 Nov 2026; default off;
  * QA's overnight scan sf-s16, sf-s17). "you can reference the standards of
  * conduct for a policy" and "In the past we have quoted the standards of
@@ -5046,6 +5060,19 @@ export function reasonPlaceNotSalonEnabled(): boolean {
  */
 export function agentLoopEnabled(): boolean {
   return envFlag("AGENT_LOOP_ENABLED");
+}
+
+/**
+ * THINKING_HEADROOM_ENABLED (the owner, 29 Nov 2026, from the chat latency report; default off; same flag in both apps).
+ * The agent loop thinks (adaptive) inside each step's output allowance: 2,048 tokens on a standard turn. A step that
+ * spent all of it thinking ended "length" with nothing written and was asked again (about 25 s lost, most of the 50 s+
+ * tail). On, every loop call (a step, a step asked again, a hand-back) asks for its answer allowance plus
+ * LOOP_THINKING_HEADROOM_TOKENS, so thinking never uses up the room for the answer. How much the model may think is not
+ * changed (no budget, the same effort); only the ceiling is raised. The trace records each step's thinking tokens.
+ * Off, as before (the agent loop's `run.ts`).
+ */
+export function thinkingHeadroomEnabled(): boolean {
+  return envFlag("THINKING_HEADROOM_ENABLED");
 }
 
 /**
