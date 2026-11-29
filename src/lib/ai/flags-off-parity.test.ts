@@ -281,6 +281,8 @@ const NEW_FLAGS = [
   "NO_ACCOUNT_NO_APP_POLICY_ENABLED",
   // coding 2: AMOUNT_BEFORE_PAYROLL_DEDUCT (default off): forced off with the others in the child run.
   "AMOUNT_BEFORE_PAYROLL_DEDUCT_ENABLED",
+  // coding 6: PAYROLL_AMOUNT_AFTER_PAYROLL (QA, 12 Nov 2026; default off; both apps).
+  "PAYROLL_AMOUNT_AFTER_PAYROLL_ENABLED",
   // coding 2: COPY_OWN_SALON (default off): forced off with the others in the child run.
   "COPY_OWN_SALON_ENABLED",
   // coding 2: REMOVE_POLICY_NOT_NAMED (A1; default off): forced off with the others in the child run.
