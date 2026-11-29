@@ -14,7 +14,7 @@ import { cardTurns, personKey, readLoopRecords, replyTurns, type CardRecord, typ
 import { CLAUDE_EFFORT, CLAUDE_MAX_TOKENS, CLAUDE_MODEL } from "@/lib/config/models";
 import { MissingConfigurationError, requireEnv } from "@/lib/config/server-env";
 import { mainAnswerTimeoutMs, streamGapTimeoutMs } from "@/lib/config/ai-timeouts";
-import { chatTraceEnabled, editSeesSavedFormEnabled, statedPlanStepsEnabled } from "@/lib/config/chat-quality-flags";
+import { chatTraceEnabled, editSeesSavedFormEnabled, formsGuideEnabled, statedPlanStepsEnabled } from "@/lib/config/chat-quality-flags";
 import { countModelCalls } from "../model-call-scope";
 import { authorizedSalonIds } from "@/lib/forms/location-scope";
 import { rosterSalonName } from "@/lib/forms/salon-mention";
@@ -33,6 +33,7 @@ import { extractUsedMarkers } from "../prompts";
 import { shownCitations } from "@/lib/knowledge/empty-card-drop";
 import { dataToolHandlers, dataToolSpecs } from "./data-tools";
 import { followUpOwnerToolSpec, setFollowUpOwnerTool } from "./follow-up-owner-tool";
+import { FORMS_GUIDE_TOOL, formsGuideToolSpecs, readFormsGuide } from "./forms-guide-tool";
 import { appConfig, SUNNY_CONFIG, type AppConfig } from "./app-config";
 import { withoutPersonPronouns } from "./reply-pronouns";
 import { replyWithShortName } from "@/lib/forms/short-name";
@@ -508,19 +509,24 @@ const FORMS_ON_FILE_EVIDENCE = evidence("Where the manager asks about a form on 
 const choiceEvidence = (place: string) => evidence("After your reply asked which listed form to open: the words from THIS message that pick this form (its date, " + place + ", status, form, or its number in the list). Never pick one the manager did not.");
 
 /** The loop's tool definitions with one app's words (the app config's place word); cached per config. */
-/* Built once per config and STATED_PLAN_STEPS_ENABLED setting (its two propose_form fields exist only with the flag on). */
-const toolsBuilt = new WeakMap<AppConfig, Map<boolean, ReturnType<typeof buildAgentLoopTools>>>();
+/*
+ * Built once per config and flag setting: STATED_PLAN_STEPS_ENABLED (its two propose_form fields exist only with the flag
+ * on) and FORMS_GUIDE_ENABLED (read_forms_guide exists only with it on). All off, the tools are exactly as before.
+ */
+const toolsBuilt = new WeakMap<AppConfig, Map<string, ReturnType<typeof buildAgentLoopTools>>>();
 export function agentLoopTools(config: AppConfig = appConfig()) {
   const planSteps = statedPlanStepsEnabled();
+  const formsGuide = formsGuideEnabled();
+  const key = `${planSteps}|${formsGuide}`;
   let byFlag = toolsBuilt.get(config);
   if (!byFlag) {
     byFlag = new Map();
     toolsBuilt.set(config, byFlag);
   }
-  let tools = byFlag.get(planSteps);
+  let tools = byFlag.get(key);
   if (!tools) {
     tools = buildAgentLoopTools(config, planSteps);
-    byFlag.set(planSteps, tools);
+    byFlag.set(key, tools);
   }
   return tools;
 }
@@ -694,6 +700,8 @@ function buildAgentLoopTools(config: AppConfig, planSteps = false) {
     description: "Open a form on file on the manager's screen (a draft to edit, a finalized form read-only). Only for a form the manager asked to open, edit or see.",
     input_schema: object({ instance_id: { type: "string" }, forms_on_file_evidence: FORMS_ON_FILE_EVIDENCE, choice_evidence: choiceEvidence(place) }, ["instance_id"]),
   },
+  /* FORMS_GUIDE_ENABLED (port of Ask Bubbles' forms guide): "what is a CA?" read from the templates (`forms-guide-tool.ts`). */
+  ...formsGuideToolSpecs(config),
   {
     name: "app_help",
     description: "This app's own help: how to sign in, reset or change your password, and what " + config.appName + " can do. Use it for any question about using this app; never send the manager to IT when this has the answer.",
@@ -949,6 +957,7 @@ async function loop(input: AgentTurnInput): Promise<AskResponse> {
     app_help: (args) => appHelp(args),
     coach_team: (args) => coachTeam(context, effects, args),
     set_follow_up_owner: (args) => setFollowUpOwnerTool(context, args),
+    ...(formsGuideEnabled() ? { [FORMS_GUIDE_TOOL]: (args: Record<string, unknown>) => readFormsGuide(context, args) } : {}),
     ...dataToolHandlers({ actor: context.actor, question: context.question, scopeId: context.scopeId, today: context.today }, effects),
   };
 
@@ -1123,7 +1132,7 @@ async function loop(input: AgentTurnInput): Promise<AskResponse> {
    * it runs again, so the retry guard above still counts it. Outside `runTool`, so a reused call neither starts nor
    * finishes a tool. The trace counts the reuses (repeat_calls_reused).
    */
-  const READS_ONLY = new Set(["find_staff", "find_past_forms", "read_form", "read_policy", "search_knowledge", "list_staff", "app_help", "read_reviews", "read_stats"]);
+  const READS_ONLY = new Set(["find_staff", "find_past_forms", "read_form", "read_policy", "search_knowledge", "list_staff", "app_help", "read_reviews", "read_stats", FORMS_GUIDE_TOOL]);
   const keptCalls = new Map<string, Promise<ToolResult>>();
   let repeatsReused = 0;
   const sameInput = (value: unknown): string =>

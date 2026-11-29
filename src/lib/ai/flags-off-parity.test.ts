@@ -259,6 +259,8 @@ const NEW_FLAGS = [
   "LATE_OPEN_DATE_ENABLED",
   "CA_TEMPLATE_MAP_ENABLED",
   "FORM_CHOICE_STATED_ENABLED",
+  // FORMS_GUIDE (port of Ask Bubbles' forms guide; default off): forced off with the others.
+  "FORMS_GUIDE_ENABLED",
   "REMAP_INCIDENT_FIX_ENABLED",
   "PLACE_SPAN_GUARD_ENABLED",
   "PRIOR_ACTIONS_PARSE_ENABLED",
