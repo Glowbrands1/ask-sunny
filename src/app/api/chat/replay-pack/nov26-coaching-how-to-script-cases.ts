@@ -107,7 +107,11 @@ export const NOV26_COACHING_HOW_TO_SCRIPT_CASES: ReplayCase[] = [
       const standIn = loopStandIn((view: LoopView): LoopDecision => (lastResult(view, "search_knowledge") ? { text: FULL } : { tool: "search_knowledge", input: { query: "coaching lateness" } }));
       t.loopModel!(standIn);
       const reply = await t.thread().say(ASKS[0]);
-      expect(reply.content).toBe(FULL);
+      /*
+       * Changed on purpose (flag now on in production, 29 Nov): GENERAL_ADVICE_ENABLED is on in Vercel production, and a
+       * searched turn that cites nothing is general advice, so the same answer now opens with the label (`general-advice.ts`).
+       */
+      expect(reply.content).toBe(`General advice (not from Sun Tan City documents):\n${FULL}`);
       expect(standIn.views.some((view) => /\[app check\]/.test(view.turns.at(-1)?.text ?? "")), "the full answer was handed back").toBe(false);
     },
   },
