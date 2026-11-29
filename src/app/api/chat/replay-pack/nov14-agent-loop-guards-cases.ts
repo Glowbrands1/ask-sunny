@@ -264,6 +264,8 @@ export const NOV14_AGENT_LOOP_GUARD_CASES: ReplayCase[] = [
       expect(toolResults(picker.views, "propose_form").at(-1), asked.content).toMatch(/"dates_given":\["9\/28","10\/2"\]/);
       await thread.say("10/2");
       expect(thread.proposal?.formDate ?? "", "the answer did not set the date").toBe("2026-10-02");
+      // "(pick)" and "(invent)" below steer the scripted stand-in only; a live model reads them as words (live check, 29 Nov 2026).
+      if (process.env.AGENT_LOOP_LIVE === "1") return;
 
       // QA's reconciliation (16:17Z): two dates of one repeated incident are never clear, so even a model that picks one is asked which.
       const picked = t.thread();

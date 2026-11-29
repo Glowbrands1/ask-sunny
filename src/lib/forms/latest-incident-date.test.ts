@@ -45,6 +45,9 @@ describe("LATEST_INCIDENT_DATE: the latest of several dates", () => {
     expect(book).not.toMatch(/Which date goes on the form\?" \(each date/);
     expect(book).not.toMatch(/Ask which date at most ONCE/);
     expect(book).toMatch(/dated with the latest date the manager gave/);
+    // Live check (29 Nov 2026): "CA for <P> for the no call no show on 11/7. she was also late 11/12" was dated 11/12; the named incident's day stands.
+    expect(book).toMatch(/CA for the no call no show on 11\/7\. she was also late 11\/12/);
+    expect(book).toMatch(/never the latest/);
   });
 
   it("with the flag off, the rules book is as before", () => {
