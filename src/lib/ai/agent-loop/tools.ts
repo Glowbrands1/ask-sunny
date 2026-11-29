@@ -2811,6 +2811,17 @@ async function readingNotes(wording: string): Promise<{ reading_notes?: string }
 export { monthDayToIso } from "./dates";
 
 /**
+ * FORM_DATE_IS_TODAY_ENABLED (Pau, 29 Nov 2026): what the reply says about the form's date, once. The form is dated the
+ * day it is written; the dates the manager gave stay in what happened, and none of them is asked about.
+ */
+export function formDatedTodayLine(datesGiven: number): string {
+  if (datesGiven === 0) return "The form is dated today, the day it's written.";
+  return datesGiven === 1
+    ? "The form is dated today, the day it's written; the date you gave stays in what happened."
+    : "The form is dated today, the day it's written; the dates you gave stay in what happened.";
+}
+
+/**
  * The incident's dates as the manager wrote them, one per day, leaving out dates of earlier steps (prior actions)
  * and of payroll. Two or more, and the latest message does not pick one: the card's date waits for the manager.
  */
@@ -6548,12 +6559,19 @@ export async function proposeForm(
     ...(statedThisTurn.length > 0 ? { stated_this_turn: statedThisTurn } : {}),
     /* AMOUNT_UNKNOWN_ACK (batch H1): "I don't know the amount" leaves it blank for the manager, said once, never asked again. */
     ...(corrective && payroll === "yes" && !amount ? (saysAmountUnknown(context.question, context.history, { amountOpen: true }) ? { payroll_amount_unknown: true } : { payroll_amount_unset: true }) : {}),
-    ...(datesGiven.length > 1 ? { dates_given: datesGiven, ...(date ? { date_chosen: date } : {}) } : {}),
+    /*
+     * FORM_DATE_IS_TODAY_ENABLED (Pau, 29 Nov 2026: "Yes form is today, make sure ai not get confuse whe manager mention
+     * alot of dates"): the form is dated the day it is written, so the dates are no question. dates_given (which asks
+     * "Which date goes on the form?") is never sent; form_dated_today says the form's date once and keeps every date in
+     * what happened. Off, as before.
+     */
+    ...(datesGiven.length > 1 && !formDatedToday ? { dates_given: datesGiven, ...(date ? { date_chosen: date } : {}) } : {}),
+    ...(formDatedToday && (card.formDate ?? today) === today ? { form_dated_today: { incident_dates: datesGiven, say_exactly: formDatedTodayLine(datesGiven.length) } } : {}),
     /*
      * Batch G (G16): this chat already asked which date; a second ask is never made (the rules book: use the best reading).
      * #1055's follow-up (QA, 20 Nov 2026): known from the card records ("form_date" asked), never by reading the replies.
      */
-    ...(datesGiven.length > 1 && (context.cardRecords ?? []).some((record) => record.asked.includes("form_date")) ? { dates_asked_before: true } : {}),
+    ...(datesGiven.length > 1 && !formDatedToday && (context.cardRecords ?? []).some((record) => record.asked.includes("form_date")) ? { dates_asked_before: true } : {}),
     ...(accountLost.length > 0 ? { account_words_missing: accountLost } : {}),
     /* PR 6: an exit card with no account at all. A fact: the model puts the manager's own account in what_happened, or leaves it. */
     ...(exitForm && !whatHappened ? { account_not_given: { note: "This exit card has no account. If the manager said how or when they left (\"resigned by text\", their last day), propose the card again with all of it in what_happened, in their own words." } } : {}),
@@ -6594,7 +6612,7 @@ export async function proposeForm(
     ...(corrective && payroll === "yes" && !amount && statedAmount ? { payroll_amount_said: `$${statedAmount}` } : {}),
     ...(cleaning && !careAndCleaning ? { cleaning_duty: cleaning } : {}),
     ...(awaiting ? { policy_named_by_manager: policyNamedByManager } : {}),
-    ...(datedToday && (card.formDate ?? today) === today ? { dated_today: true } : {}),
+    ...(datedToday && !formDatedToday && (card.formDate ?? today) === today ? { dated_today: true } : {}),
     /*
      * f048b (QA's live 23a, 20 Nov 2026): the follow-up date Create sets (#1134: stated, else a week after the form date),
      * said on the card so the reply never denies a follow-up the saved form will have.
