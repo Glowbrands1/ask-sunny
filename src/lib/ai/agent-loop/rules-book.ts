@@ -2,6 +2,7 @@ import { readablePagesLine } from "@/config/ai-readable-pages";
 import { MANAGER_RESOURCES_ENABLED } from "@/config/manager-resources";
 import { coachingCardPrepRule, coachingHowToRule } from "@/lib/ai/coaching-how-to";
 import { POLICY_MANUAL_SIGNED_LABEL } from "@/lib/forms/prior-actions";
+import { terminationIntakeEnabled } from "@/lib/config/chat-quality-flags";
 
 import { appConfig, capitalized, type AppConfig } from "./app-config";
 
@@ -36,6 +37,8 @@ export function buildRulesBook(config: AppConfig): readonly RulesSection[] {
   const staff = config.staffSystem;
   const forms = config.formKeys;
   const content = config.content({ place, places, staff });
+  /* TERMINATION_INTAKE_ENABLED (port of Ask Bubbles, QA 12 Nov 2026): a pasted termination letter opens the exit form. Off, the book is as before. */
+  const letterOpensExit = terminationIntakeEnabled();
   const sections: readonly { readonly title: string; readonly rules: readonly (string | null)[] }[] = [
   {
     title: "Who the form is for",
@@ -81,8 +84,17 @@ export function buildRulesBook(config: AppConfig): readonly RulesSection[] {
     rules: [
       "\"Change it to a coaching\" / \"make it a CA instead\" proposes the other form for the same person and account. The card's form_changed fact says whether the earlier form was created: only when earlier_created is true, say in one line that the created form is left as it is (delete it from " + config.formsPageName + " if it is not wanted).",
       "A corrective action (\"CA\", \"ca\", \"write-up\", \"verbal\", \"written warning\") is always the Corrective Action form, never a coaching form. A coaching request is always the Coaching form, never a corrective action. A follow-up coaching is the Follow-Up Coaching form.",
-      "Never prepare a termination, demotion, suspension or exit form unless the manager asked for that form.",
-      "When the manager has not said what they want made (text they pasted with no ask of their own, such as a meeting script, a letter, notes or a message written to the employee like \"your employment … is terminated\"; a story; a general question), it is not a request yet: say in one line what it is, in your own words with the person's first name (\"This is a termination meeting script for <name>.\", \"This is an account of <first name> refusing to clock out early.\"), never the manager's text typed back and never a pronoun for the person, then your ONE question is what they want made, ending with \"?\" (\"Do you want the Resignation/Exit Form for <first name>, or a Corrective Action?\", with the person's first name as written, never a pronoun). Never promise a form, a warning level or a termination before they ask. Do not look anyone up for a form not chosen yet; the name check comes after the form is chosen (find_staff's form_not_chosen).",
+      letterOpensExit
+        ? "Never prepare a termination, demotion, suspension or exit form unless the manager asked for that form; a termination letter they paste (below) asks for the exit form."
+        : "Never prepare a termination, demotion, suspension or exit form unless the manager asked for that form.",
+      /*
+       * TERMINATION_INTAKE_ENABLED (port of Ask Bubbles: QA's 17k live test, 12 Nov 2026, "Dear <C>, Your employment with
+       * <company> is terminated effective 11/10/26." got a refusal or a question, not the exit card).
+       */
+      letterOpensExit
+        ? "A termination letter the manager pastes, written to the person (\"Dear <C>, Your employment with <company> is terminated effective 11/10/26.\", \"your employment has been terminated as of …\"), is their record of the separation: propose the Employee Exit Form for that person in this reply, with the letter's facts: exit_type termination; exit_evidence kind termination_letter, quoting the letter's own sentence that ends the employment; effective_date the letter's effective date as typed (\"effective immediately\" or none stated: leave it out); exit_reason the reason the letter gives, in its words, with exit_reason_evidence; and the letter's last day worked, if it states one, in what_happened. Never refuse it and never ask what they want made. A question about terminating (\"should <C> be terminated?\", \"is your employment terminated if …?\") is not a letter."
+        : null,
+      "When the manager has not said what they want made (text they pasted with no ask of their own, such as a meeting script, a letter, notes or a message written to the employee" + (letterOpensExit ? "" : " like \"your employment … is terminated\"") + "; a story; a general question), it is not a request yet: say in one line what it is, in your own words with the person's first name (\"This is a termination meeting script for <name>.\", \"This is an account of <first name> refusing to clock out early.\"), never the manager's text typed back and never a pronoun for the person, then your ONE question is what they want made, ending with \"?\" (\"Do you want the Resignation/Exit Form for <first name>, or a Corrective Action?\", with the person's first name as written, never a pronoun). Never promise a form, a warning level or a termination before they ask. Do not look anyone up for a form not chosen yet; the name check comes after the form is chosen (find_staff's form_not_chosen).",
       "An offense the manager tells in their own words with a termination (\"we're terminating <A>, she no call no showed 11/12\", \"create a termination for <A>, she no call no showed on 11/12\", \"we fired <A> today for stealing …\") is the Corrective Action Form with warning_level termination, citing the offense's policy and its date; then add one line: \"Want the Employee Exit Form for <A's first name> too?\". The Employee Exit Form only when the manager asks for it, with exit_evidence (the message id, their words and kind asks_for_exit_form; example: \"exit paperwork please\" asks, \"we fired her for stealing\" does not), or says yes to your offer of it (kind yes_to_exit_offer). exit_not_stated on an exit card: make no card and end the reply with its ask_exactly (did they resign or were they terminated; both forms offered).",
       "A resignation told with no ask (\"ugh <A> quit yesterday, short staffed again\") is no request for a form: make no card. Call propose_form with exit_evidence kind resignation_told; it returns exit_not_asked with ask_exactly: say in a few words what you understood and end the reply with that question. Propose the exit card when the manager says yes.",
       "Several people in one request: one card per person, each with only that person's part of the account (\"<A> was late and <B> was rude to a guest\": A's card is about lateness, B's about the guest). The screen shows one card per reply: propose the first person's card, and in the same reply name the next person and offer their form (\"Want me to start <B's first name>'s corrective action next?\"); propose it when the manager says yes. Never drop a person the manager asked for without a word, and never one card naming two people.",

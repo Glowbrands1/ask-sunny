@@ -620,6 +620,18 @@ export function formChoiceStatedEnabled(): boolean {
 }
 
 /**
+ * FORMS_GUIDE_ENABLED (port of Ask Bubbles' forms guide, the owner's ask: "guide managers on the differences of each
+ * form, like what is a CA, what is coaching and so on. Read the forms and that should be the answer."; default off,
+ * same flag in both apps). "What is a ca?", "difference between coaching and ca", "which forms can I create here?" are
+ * answered from this app's own published form templates and role matrix (`lib/forms/forms-guide.ts`), never from
+ * model memory or a knowledge-base miss: on the chat route's own path, and in the agent loop through read_forms_guide
+ * (the tool and its prompt line exist only with the flag on). Off, those turns are answered exactly as before.
+ */
+export function formsGuideEnabled(): boolean {
+  return envFlag("FORMS_GUIDE_ENABLED");
+}
+
+/**
  * A policy or document phrase is not a place (ported from Ask Bubbles,
  * conv_mvmcetjw2i4vtwz). Off, the salon readers are unchanged. On, the
  * "<place>, <state>" reader reads each manager turn on its own and skips a
@@ -5247,6 +5259,19 @@ export function terminationRequestIsCaEnabled(): boolean {
  */
 export function terminationTickNoteEnabled(): boolean {
   return envFlag("TERMINATION_TICK_NOTE_ENABLED");
+}
+
+/**
+ * TERMINATION_INTAKE_ENABLED (port of Ask Bubbles, QA's 17k live test, 12 Nov 2026; default off; same flag in both
+ * apps). A pasted termination letter ("Dear <C>, Your employment with … is terminated effective 11/10/26.") is the
+ * manager's record of a separation: it opens the Resignation/Exit Form with the letter's facts, never a refusal or the
+ * general answer. On the chat route's path (`forms/template-intent.ts`) the letter's own sentence names the exit form,
+ * and a leading "term / termination CA for <name>" asks for the Corrective Action Form; in the agent loop, propose_form
+ * takes exit_evidence kind termination_letter (the letter's own sentence, never a question) and the rules book says so.
+ * Off, as before.
+ */
+export function terminationIntakeEnabled(): boolean {
+  return envFlag("TERMINATION_INTAKE_ENABLED");
 }
 
 /**

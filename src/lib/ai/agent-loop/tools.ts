@@ -40,6 +40,7 @@ import {
   cardPersonThisRequestEnabled,
   formDateIsTodayEnabled,
   statedPlanStepsEnabled,
+  terminationIntakeEnabled,
   currentManualScopeEnabled,
   formEditPlainWordsEnabled,
   formEditSingleWriterEnabled,
@@ -56,6 +57,7 @@ import {
   parallelReadsEnabled,
 } from "@/lib/config/chat-quality-flags";
 import { typedEmployeeName } from "@/lib/forms/typed-employee-name";
+import { isTerminationLetter } from "@/lib/forms/termination-letter";
 import type { AskResponse } from "@/lib/ai/types";
 import { findManualSection, manualSectionHeadings, withSectionsInForce, type ManualChunk } from "@/lib/forms/official-policy-manual";
 import { sectionWording } from "@/lib/forms/policy-citation";
@@ -403,9 +405,11 @@ export function offRosterNameQuestion(name: string): string {
 }
 
 /** What the model says its exit_evidence quote is (fix batch item 1); null when it said nothing or something else. */
-export type ExitEvidenceKind = "asks_for_exit_form" | "yes_to_exit_offer" | "resignation_told";
+/* termination_letter: TERMINATION_INTAKE_ENABLED only (port of Ask Bubbles); off, it is no kind, as before. */
+export type ExitEvidenceKind = "asks_for_exit_form" | "yes_to_exit_offer" | "resignation_told" | "termination_letter";
 export function exitEvidenceKind(value: unknown): ExitEvidenceKind | null {
   const kind = value && typeof value === "object" ? (value as { kind?: unknown }).kind : null;
+  if (kind === "termination_letter") return terminationIntakeEnabled() ? kind : null;
   return kind === "asks_for_exit_form" || kind === "yes_to_exit_offer" || kind === "resignation_told" ? kind : null;
 }
 
@@ -4917,7 +4921,17 @@ export async function proposeForm(
     const offerRecord = context.exitOffered ?? null;
     const offeredThisPerson = Boolean(offerRecord && ((employee.id && offerRecord.employeeKey === personKey(employee.id)) || offerRecord.nameKey === personKey(employee.name)));
     const answersOffer = kind === "yes_to_exit_offer" && check.ok && check.turn.index === turns.length - 1 && turns[turns.length - 2]?.role === "assistant" && offeredThisPerson;
-    if (kind !== "asks_for_exit_form" && !answersOffer) {
+    /*
+     * TERMINATION_INTAKE_ENABLED (port of Ask Bubbles: QA's 17k live test, 12 Nov 2026): a termination letter the manager
+     * pasted, written to the person, is their record of the separation and asks for the exit form. The quote must be the
+     * letter's own sentence that ends the employment, never a question about terminating (`forms/termination-letter.ts`).
+     */
+    const fromLetter = kind === "termination_letter" && check.ok && isTerminationLetter(readEvidence(input.exit_evidence)?.quote ?? "");
+    if (kind === "termination_letter" && !fromLetter) {
+      if (effects) effects.exitOffered = offered;
+      return { exit_not_stated: true, reason_code: "exit_not_stated", evidence: "not_a_termination_letter", ask_exactly: offer, note: "exit_evidence kind termination_letter quotes the pasted letter's own sentence that ends the employment (\"Your employment with … is terminated …\"); these words are not one. Make no card: say what you understood in a few words and end the reply with ask_exactly." };
+    }
+    if (kind !== "asks_for_exit_form" && !answersOffer && !fromLetter) {
       if (effects) effects.exitOffered = offered;
       return { exit_not_stated: true, reason_code: "exit_not_stated", evidence: kind === null ? "exit_kind_missing" : "exit_offer_not_answered", ask_exactly: offer, note: "exit_evidence needs its kind: asks_for_exit_form (the manager's words ask for the exit form or its paperwork), yes_to_exit_offer (this message says yes to your offer of it, right after you asked), or resignation_told (a resignation told, no ask: make no card and end the reply with ask_exactly)." };
     }
