@@ -147,7 +147,7 @@ export interface ToolContext {
   readonly openFormId?: string | null;
   /**
    * OPEN_FORMS_IN_CHAT_ENABLED: the other forms open further up this chat, each re-read under the caller's access
-   * (`run.ts`). Reading or editing one of them is working on a form on screen, never a form on file.
+   * (`run.ts`). Reading, editing or opening one of them is working on a form on screen, never a form on file.
    */
   readonly chatOpenFormIds?: readonly string[];
   /**
@@ -7963,7 +7963,7 @@ function documentFieldKeys(document: unknown): Set<string> {
 export async function openForm(context: ToolContext, effects: ToolEffects, input: { instance_id?: unknown; forms_on_file_evidence?: unknown; choice_evidence?: unknown }): Promise<ToolResult> {
   const id = typeof input.instance_id === "string" ? input.instance_id.trim() : "";
   if (id === "") return { reason_code: "missing_input", error: "Give the form's instance_id (from find_past_forms)." };
-  if (id !== context.openFormId) {
+  if (id !== context.openFormId && !(context.chatOpenFormIds ?? []).includes(id)) {
     const unchosen = await whichFormRefusal(context, id, input.choice_evidence, input.forms_on_file_evidence);
     if (unchosen) return unchosen;
     const refused = await formOnFileRefusal(context, id, input.forms_on_file_evidence);
