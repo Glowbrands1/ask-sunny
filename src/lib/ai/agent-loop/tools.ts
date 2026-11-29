@@ -5408,6 +5408,24 @@ export async function proposeForm(
     answered = Boolean(choice && date);
   }
   /*
+   * COACHING_HELD_DATE_ENABLED (the owner, 29 Nov 2026: on a Coaching Form the day the coaching was held is the form's
+   * date). "… she was late on 10-5 and 10-15, i coached her on 10-16" asked "Which date goes on the form?", and a 10/16
+   * from the model was refused (date_not_stated): `incidentDates` reads "coached her on" as an earlier step's date. On a
+   * Coaching or Follow-Up Coaching card, the one day this request says the coaching was held (`coaching-held-date.ts`,
+   * the old chat's reading with the loop's date reader), on or after the latest incident date and never after today, is the card's date, and nothing is
+   * asked. A date the manager gives the form itself, or an answer to the date question, still wins. Off, as before.
+   */
+  let coachingHeld: string | null = null;
+  if ((template.key === "coaching" || template.key === "follow-up-coaching") && !answered && (await import("@/lib/config/chat-quality-flags")).coachingHeldDateEnabled()) {
+    const { explicitFormDate } = await import("@/lib/forms/form-date-answer");
+    const latestIncident = datesGiven.map((given) => monthDayToIso(given, today)).sort().at(-1) ?? "";
+    const held = explicitFormDate(requestWords, today) ? [] : (await import("./coaching-held-date")).coachingHeldDates(requestWords, today).filter((iso) => iso >= latestIncident);
+    if (held.length === 1) {
+      date = coachingHeld = held[0]!;
+      answered = true;
+    }
+  }
+  /*
    * Batch B (code-check #20): with several stated dates the model's choice stands; the dates are a fact and the rules
    * book says to pick only when the account makes it clear, else ask (never both). A date that is none of the stated
    * ones is refused, as an invented value.
@@ -6565,13 +6583,15 @@ export async function proposeForm(
      * "Which date goes on the form?") is never sent; form_dated_today says the form's date once and keeps every date in
      * what happened. Off, as before.
      */
-    ...(datesGiven.length > 1 && !formDatedToday ? { dates_given: datesGiven, ...(date ? { date_chosen: date } : {}) } : {}),
+    ...(datesGiven.length > 1 && !formDatedToday && !coachingHeld ? { dates_given: datesGiven, ...(date ? { date_chosen: date } : {}) } : {}),
+    /* COACHING_HELD_DATE_ENABLED: the card is dated the day the coaching was held; the reply says so once, never asks. */
+    ...(coachingHeld && !formDatedToday ? { dated_coaching_held: { date: coachingHeld, say_exactly: `Dated ${coachingHeld.slice(5, 7)}/${coachingHeld.slice(8, 10)}/${coachingHeld.slice(0, 4)}, the day you held the coaching; say if you want another date.` } } : {}),
     ...(formDatedToday && (card.formDate ?? today) === today ? { form_dated_today: { incident_dates: datesGiven, say_exactly: formDatedTodayLine(datesGiven.length) } } : {}),
     /*
      * Batch G (G16): this chat already asked which date; a second ask is never made (the rules book: use the best reading).
      * #1055's follow-up (QA, 20 Nov 2026): known from the card records ("form_date" asked), never by reading the replies.
      */
-    ...(datesGiven.length > 1 && !formDatedToday && (context.cardRecords ?? []).some((record) => record.asked.includes("form_date")) ? { dates_asked_before: true } : {}),
+    ...(datesGiven.length > 1 && !formDatedToday && !coachingHeld && (context.cardRecords ?? []).some((record) => record.asked.includes("form_date")) ? { dates_asked_before: true } : {}),
     ...(accountLost.length > 0 ? { account_words_missing: accountLost } : {}),
     /* PR 6: an exit card with no account at all. A fact: the model puts the manager's own account in what_happened, or leaves it. */
     ...(exitForm && !whatHappened ? { account_not_given: { note: "This exit card has no account. If the manager said how or when they left (\"resigned by text\", their last day), propose the card again with all of it in what_happened, in their own words." } } : {}),

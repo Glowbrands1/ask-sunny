@@ -2,7 +2,7 @@ import { readablePagesLine } from "@/config/ai-readable-pages";
 import { MANAGER_RESOURCES_ENABLED } from "@/config/manager-resources";
 import { coachingCardPrepRule, coachingHowToRule } from "@/lib/ai/coaching-how-to";
 import { POLICY_MANUAL_SIGNED_LABEL } from "@/lib/forms/prior-actions";
-import { formDateIsTodayEnabled, terminationIntakeEnabled } from "@/lib/config/chat-quality-flags";
+import { coachingHeldDateEnabled, formDateIsTodayEnabled, terminationIntakeEnabled } from "@/lib/config/chat-quality-flags";
 
 import { appConfig, capitalized, type AppConfig } from "./app-config";
 
@@ -45,6 +45,8 @@ export function buildRulesBook(config: AppConfig): readonly RulesSection[] {
    * the form on an incident's day give way to one rule. Off, the book is as before.
    */
   const datedToday = formDateIsTodayEnabled();
+  /* COACHING_HELD_DATE_ENABLED (the owner, 29 Nov 2026): on a Coaching Form the day the coaching was held dates it. */
+  const coachingHeldDates = coachingHeldDateEnabled() && !datedToday;
   const sections: readonly { readonly title: string; readonly rules: readonly (string | null)[] }[] = [
   {
     title: "Who the form is for",
@@ -186,6 +188,7 @@ export function buildRulesBook(config: AppConfig): readonly RulesSection[] {
       "With no account yet (Create waits), cite no policy unless policy_named_by_manager is true (the manager named a policy, a topic such as MSB, or a section).",
       "date_after_today (propose_form, or edit_form refusing form_date / incident_date): the date is after today, the " + place + "'s local date, so it is not on the card or the form. Say so in one line and ask which day (\"12/20/2026 is after today, so the card has no date yet. Which day was it?\"). On edit_form with date_after_today.form_date_kept (the date the form still holds), say exactly \"<asked_date> is after today, so I left the form's date as <form_date_kept>. Which day did you mean?\" (Batch G2: never \"the card has no date yet\" about a form that has one.)",
       datedToday ? null : "Two dates where the account says what each one is (the incident on 9/28; a report run on 10/16): use the incident's date and say it once, \"Dated 9/28/2026 (when it happened); say if you want 10/16.\" Ask which date only when the account does not say which one the incident is.",
+      coachingHeldDates ? "On a Coaching or Follow-Up Coaching Form, the day the manager says the coaching was held (\"i coached her on 10-16\", \"we had the coaching on 10/16\") is the form's date, however many incident dates the account gives: put it in incident_date and keep the incident dates in the account. Never ask which date goes on a Coaching Form for it. dated_coaching_held (propose_form): say its say_exactly once, on its own line. On a Corrective Action the coaching is an earlier step (Prior actions), never the date." : null,
       datedToday ? null : "Ask which date at most ONCE in a chat. dates_asked_before: never ask again; a \"create the ca\", \"go ahead\" or any answer that is not a date uses the incident's date (else the latest stated), proposed with incident_date, and says which in one line.",
       "You decide whether THIS form is a termination; the tool only locks it. It IS one when the manager says it is happening now, for this person and this form: \"we're terminating her\", \"termination CA for <A>\", \"create a termination for <A>\", \"we fired her today\", \"" + content.examples.approvedTermination + "\", \"after two prior warnings we are terminating her\". Then propose_form with warning_level termination (edit_form: warning_type termination); termination_stated words the card (under Card replies).",
       "It is NOT a termination for this form: \"will result in termination\" / \"may result in termination\" (a warning), \"fired from her last job\", \"terminated at Target years ago\" (history), \"we fired her sister\" (another person), \"if this continues\", \"I need to / I'd like to / we will fire her\" (intent), \"HR wants us to\", and any question. Never infer one from a third offense or \"last chance\". Give the hedge line (below) and leave the level empty.",

@@ -5511,6 +5511,17 @@ export function openFormStateInLoopEnabled(): boolean {
 }
 
 /**
+ * COACHING_HELD_DATE_ENABLED (the owner, 29 Nov 2026; default off; same flag in both apps): on a Coaching Form the day the
+ * coaching was held is the form's date. The agent loop asked "Which date goes on the form?" for "she was late on 10-5 and
+ * 10-15, i coached her on 10-16", and refused a 10/16 from the model. On: a Coaching or Follow-Up Coaching card whose
+ * request says one day the coaching was held, on or after the latest incident date, is dated that day and nothing is
+ * asked (propose_form's dated_coaching_held). A date given to the form itself still wins. Off, as before.
+ */
+export function coachingHeldDateEnabled(): boolean {
+  return envFlag("COACHING_HELD_DATE_ENABLED");
+}
+
+/**
  * SEPARATED_CARD_KEEPS_DATE_ENABLED (QA's silent-failure scan, 29 Nov 2026; default off; same flag in both apps): "make a
  * seperate incident" rebuilt <P>'s closing-duties card, whose account says 11/24 and whose earlier card in this chat was
  * dated 11/24, with no date: the turn's own words give none, so it said "Dated today — tell me if it was another day."
