@@ -195,8 +195,12 @@ const NEW_FLAGS = [
   "REASON_PLACE_NOT_SALON_ENABLED",
   // coding 7: AGENT_LOOP (QA, 14 Nov 2026: the HR chat's tool loop; default off; AGENT_LOOP_USERS limits it to listed users).
   "AGENT_LOOP_ENABLED",
+  // THINKING_HEADROOM (the owner, 29 Nov 2026, the chat latency report; default off): the loop's thinking never uses up a step's answer room.
+  "THINKING_HEADROOM_ENABLED",
   // coding 4: PLACE_STRIP_WHOLE_PHRASE_ONLY (QA, Gate-Sunny #933 probes, 13 Nov 2026; default off).
   "PLACE_STRIP_WHOLE_PHRASE_ONLY_ENABLED",
+  // coding 4: RELATIVE_DAY_PART_WORDS (QA's Sunny live check, 13 Nov 2026; default off).
+  "RELATIVE_DAY_PART_WORDS_ENABLED",
   // coding 4: SHARED_CITY_ASKS_SALON (QA, Sunny 38c live, 13 Nov 2026; default off).
   "SHARED_CITY_ASKS_SALON_ENABLED",
   // coding 2: OFF_ROSTER_PLACE_ANSWER (QA's Sunny 37b live bug, 12 Nov 2026; default off).
@@ -304,6 +308,7 @@ const NEW_FLAGS = [
   "REOPEN_NOT_OPEN_FORM_ENABLED",
   "FORM_REVISIONS_ENABLED",
   "NEXT_PUBLIC_FORM_REVISIONS_ENABLED",
+  "REVISED_FORM_POINTS_TO_NEWER_ENABLED",
   "SENSITIVE_DEFAULTS_REDACT_ENABLED",
   "APP_PASSWORD_HELP_ENABLED",
   "POLICY_CLEANING_INCIDENT_ENABLED",
@@ -441,6 +446,8 @@ const NEW_FLAGS = [
   "APP_INSTRUCTIONS_NOT_ACCOUNT_ENABLED",
   // coding 5: SPELLING_CLEANUP (default off; Pau via QA, 13 Nov 2026): forced off with the others.
   "SPELLING_CLEANUP_ENABLED",
+  // coding 5: TITLE_INITIALISM_CASE (default off; QA, #207 "she is an HR assistant" read as "Hr Assistant"): forced off with the others.
+  "TITLE_INITIALISM_CASE_ENABLED",
   // coding 6: FAILURE_TO_OPEN_IS_LATE_OPENING (default off): forced off with the others.
   "FAILURE_TO_OPEN_IS_LATE_OPENING_ENABLED",
   // coding 6: TERMINATION_STATED_TICKS (default off): forced off with the others.
@@ -558,6 +565,8 @@ const NEW_FLAGS = [
   "KEEP_ROSTER_EXACT_NAME_ENABLED",
   "ROSTER_NAME_IN_CANDIDATE_ENABLED",
   "TITLE_OF_THE_EMPLOYEE_ENABLED",
+  // APPROVER_TITLE_NOT_EMPLOYEE (QA r37 live, 12 Nov 2026; default off): forced off with the others.
+  "APPROVER_TITLE_NOT_EMPLOYEE_ENABLED",
   "ROSTER_NEAR_MISS_ENABLED",
   "REPLY_MATCHES_CARD_ENABLED",
   "METRIC_GUARD_ENABLED",
@@ -622,6 +631,8 @@ const NEW_FLAGS = [
   "CHAT_STAGE_TIMINGS_ENABLED",
   "CHAT_PARALLEL_LOADS_ENABLED",
   "CHAT_PARALLEL_REWRITE_ENABLED",
+  // PARALLEL_READS (the owner, 29 Nov 2026, the chat latency report; default off): the loop's independent reads side by side.
+  "PARALLEL_READS_ENABLED",
   // coding 4: QA's live Bubbles round 13 (9 Nov 2026; default off): forced off with the others in the child run.
   "MADE_ABOUT_TOPIC_EVIDENCE_ENABLED",
   "FORM_DATE_SAID_ALONE_ENABLED",

@@ -1428,6 +1428,17 @@ export function jobTitleCaseEnabled(): boolean {
 }
 
 /**
+ * A job title the manager typed keeps an initialism upper case: "she is an HR
+ * assistant" (or "an hr assistant") is "HR Assistant" on the card, never "Hr
+ * Assistant" (QA, #207; the title casing of `job-title-from-words.ts`). Only
+ * HR, IT, DM and GM; every other word is Capitalized as before. Off, as
+ * before.
+ */
+export function titleInitialismCaseEnabled(): boolean {
+  return envFlag("TITLE_INITIALISM_CASE_ENABLED");
+}
+
+/**
  * A clause that only sets the warning level or only lists a prior step is not
  * the account (QA S12, 27 Oct 2026; same flag in both apps): "this should be a
  * written and note a verbal ca was given on 9-1-26" went into the card's
@@ -1569,6 +1580,16 @@ export function accountOnlyPolicyQueryEnabled(): boolean {
  */
 export function relativeDateReaderEnabled(): boolean {
   return envFlag("RELATIVE_DATE_READER_ENABLED");
+}
+
+/**
+ * RELATIVE_DAY_PART_WORDS (QA's Sunny live check, 13 Nov 2026; default off): "she no-call no-showed tonight" gave a
+ * card with no Date. With the flag "tonight", "this morning", "this afternoon" and "this evening" read as the business
+ * today and "last night" as the business yesterday (`forms/relative-dates.ts`, with RELATIVE_DATE_READER). Off, as
+ * before.
+ */
+export function relativeDayPartWordsEnabled(): boolean {
+  return envFlag("RELATIVE_DAY_PART_WORDS_ENABLED");
 }
 
 /**
@@ -1943,6 +1964,18 @@ export function anglePlaceholderGuardEnabled(): boolean {
  */
 export function revisionSameValueEnabled(): boolean {
   return envFlag("REVISION_SAME_VALUE_ENABLED");
+}
+
+/**
+ * REVISED_FORM_POINTS_TO_NEWER_ENABLED (coding 5, 14 Nov 2026; default off; QA, from a live runtime error; same flag in
+ * both apps). "Edit as new draft" (or the change panel, or the reason dialog) pressed on a card loaded while its form
+ * was finalized, after a revision of it was finalized elsewhere, threw "That form has already been revised." as a 500:
+ * the manager saw "Something went wrong" and a card that still looked editable. On: the refusal is a 409 with
+ * `form_already_revised` and a line pointing to the newer version (`forms/revision-chain.ts`); the card reloads and shows
+ * "Revised" with its link. Nothing is revised automatically. Off, as before.
+ */
+export function revisedFormPointsToNewerEnabled(): boolean {
+  return envFlag("REVISED_FORM_POINTS_TO_NEWER_ENABLED");
 }
 
 /**
@@ -3130,6 +3163,16 @@ export function titleOfTheEmployeeEnabled(): boolean {
 }
 
 /**
+ * APPROVER_TITLE_NOT_EMPLOYEE_ENABLED (QA's r37 live check, 12 Nov 2026; default off). "CA for <A>, probably termination
+ * once the DM approves" put "Job title: District Manager" on the card: "DM" there names who approves. On: a title the
+ * manager wrote only in a clause about who approves, signs off or is waited on is not the employee's; the card has none
+ * and its "Job title:" line goes (`forms/approver-title.ts`, `ai/title-of-the-employee.ts`). Off, as before.
+ */
+export function approverTitleNotEmployeeEnabled(): boolean {
+  return envFlag("APPROVER_TITLE_NOT_EMPLOYEE_ENABLED");
+}
+
+/**
  * ROSTER_NEAR_MISS_ENABLED (port from the sibling app; QA's testers, 5 Nov
  * 2026, R3/R5/R7; default off, on with FORM_NAME_FROM_ROSTER_ENABLED). A real,
  * active roster person's surname typed with one letter wrong: with FORM_NAME
@@ -4314,6 +4357,20 @@ export function chatParallelRewriteEnabled(): boolean {
 }
 
 /**
+ * PARALLEL_READS_ENABLED (the owner, 29 Nov 2026, from the chat latency report; default off; same flag in both apps).
+ * Independent reads on the agent-loop path run side by side instead of one after another: the turn's setup reads before
+ * the first model call (the chat's loop records, the open form as saved, the form library, the attached files; the
+ * policy manual already ran beside them), and the forms-on-file reader's two independent reads of the caller (forms
+ * visibility, HR approver). The card's on-file reads (prior actions, forms with HR, same-day forms, …) read that caller
+ * once per turn instead of once each (a failed read is never kept). The same reads with the same inputs, awaited where
+ * they were, so a failed read fails as before and the results are the same. Off, as before (the agent loop's `run.ts`
+ * and `tools.ts`, `forms/chat-form-records.ts`).
+ */
+export function parallelReadsEnabled(): boolean {
+  return envFlag("PARALLEL_READS_ENABLED");
+}
+
+/**
  * POLICY_REFERENCE_NOT_ACCOUNT_ENABLED (coding 6, 10 Nov 2026; default off;
  * QA's overnight scan sf-s16, sf-s17). "you can reference the standards of
  * conduct for a policy" and "In the past we have quoted the standards of
@@ -5046,6 +5103,19 @@ export function reasonPlaceNotSalonEnabled(): boolean {
  */
 export function agentLoopEnabled(): boolean {
   return envFlag("AGENT_LOOP_ENABLED");
+}
+
+/**
+ * THINKING_HEADROOM_ENABLED (the owner, 29 Nov 2026, from the chat latency report; default off; same flag in both apps).
+ * The agent loop thinks (adaptive) inside each step's output allowance: 2,048 tokens on a standard turn. A step that
+ * spent all of it thinking ended "length" with nothing written and was asked again (about 25 s lost, most of the 50 s+
+ * tail). On, every loop call (a step, a step asked again, a hand-back) asks for its answer allowance plus
+ * LOOP_THINKING_HEADROOM_TOKENS, so thinking never uses up the room for the answer. How much the model may think is not
+ * changed (no budget, the same effort); only the ceiling is raised. The trace records each step's thinking tokens.
+ * Off, as before (the agent loop's `run.ts`).
+ */
+export function thinkingHeadroomEnabled(): boolean {
+  return envFlag("THINKING_HEADROOM_ENABLED");
 }
 
 /**
