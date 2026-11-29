@@ -3325,7 +3325,7 @@ async function postFormsDraft(request: Request, context: { params: Promise<{ id:
           if (!now) return null;
           const actionPlan = now.values.filter((row) => PLAN_FIELD_KEYS.has(row.fieldKey)).map((row) => row.value ?? "").join("\n");
           return applyLoopFollowUpDefault({ instance: now.instance, managerWords: sent, actorId: actor.id, actionPlan });
-        })().catch(() => null)
+        })().catch(async (error: unknown) => (await import("@/lib/forms/follow-up-default-write")).followUpDefaultFailed("draft", error))
       : null;
     return NextResponse.json({
       ...(reduced ? { formDiff } : {}),

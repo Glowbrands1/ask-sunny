@@ -85,7 +85,7 @@ import { rosterNamesFor } from "@/lib/forms/roster-names";
 import { allowsTeamSubject, isTeamSubject } from "@/lib/forms/team-subject";
 import { isDemoMode } from "@/lib/config/runtime";
 import { getTemplateByKey } from "@/lib/forms/repository";
-import { applyLoopFollowUpDefault } from "@/lib/forms/follow-up-default-write";
+import { applyLoopFollowUpDefault, followUpDefaultFailed } from "@/lib/forms/follow-up-default-write";
 import {
   PAYROLL_AMOUNT_KEY,
   PAYROLL_AMOUNT_STATED_KEYS,
@@ -773,7 +773,7 @@ export async function POST(request: Request) {
             ? parseHistory(body.conversation).filter((turn) => turn.role === "user").map((turn) => String(turn.content)).join("\n")
             : "",
           actorId: actor.id,
-        }).catch(() => null)
+        }).catch((error: unknown) => followUpDefaultFailed("create", error))
       : null;
 
     return NextResponse.json({
