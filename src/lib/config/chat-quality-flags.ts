@@ -2836,6 +2836,16 @@ export function wovenTextNulStripEnabled(): boolean {
 }
 
 /**
+ * WOVEN_OCR_PAGE_BATCHES_ENABLED (ported from the sibling app: QA, 10 Nov 2026, a 45-page scan there was refused at the
+ * 40-page OCR cap; coding 5; same flag in both apps; default off). On: a scanned PDF over 40 pages, up to 100 (the
+ * API's PDF page limit), is read in requests of at most 20 pages each, run together, each asked for its own page range
+ * of the same file (`ingestion/extract/pdf-ocr.ts`). The run's page budget is unchanged. Off, as before.
+ */
+export function wovenOcrPageBatchesEnabled(): boolean {
+  return envFlag("WOVEN_OCR_PAGE_BATCHES_ENABLED");
+}
+
+/**
  * WOVEN_FAILED_RETRY_ENABLED (QA, 10 Nov 2026: six scanned Woven PDFs stuck "No text could be extracted ... run OCR"
  * since 4 Nov 2026 although WOVEN_PDF_OCR is on; coding 5; same flag in both apps; default off). They were never
  * re-attempted: "no_text" was a permanent failure (retry count set to the maximum, so a `continue` run skips the item),
