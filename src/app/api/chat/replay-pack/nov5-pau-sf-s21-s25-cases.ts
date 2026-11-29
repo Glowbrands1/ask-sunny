@@ -118,8 +118,10 @@ export const NOV5_PAU_SF_S21_S25_CASES: ReplayCase[] = [
     id: "nov5-sf-s22-ca-not-coaching",
     title: "sf-s22: \"It needs to be a CA, not a coaching form\" and \"Its a CA\" keep the Corrective Action; another employee's reviewer notes never go into the Observation",
     report: `${REPORT}, sf-s22`,
-    status: { open: "after \"It needs to be a CA\" the card goes back to \"Here is what I would put on a Coaching Form\", and the Observation carries Corwen's reviewer notes" },
-    // Fixed under PASTED_REVIEW_NOT_ACCOUNT_ENABLED (coding 6, 10 Nov 2026): a pasted review is no account; open on production flags until QA flips it.
+    // Changed on purpose (flag now on in production, 29 Nov): PASTED_REVIEW_NOT_ACCOUNT_ENABLED is on in Vercel production, so
+    // this holds there; it was open (after "It needs to be a CA" the card went back to the Coaching Form, with Corwen's notes).
+    status: "fixed",
+    // Fixed under PASTED_REVIEW_NOT_ACCOUNT_ENABLED (coding 6, 10 Nov 2026): a pasted review is no account.
     fixFlags: ["PASTED_REVIEW_NOT_ACCOUNT_ENABLED"],
     async run(t) {
       const thread = start(t);
@@ -325,7 +327,9 @@ export const NOV10_PASTED_REVIEW_CASES: ReplayCase[] = [
     id: "nov10-sf-s22-pasted-review-never-drafted",
     title: "sf-s22: \"Use this to make it: <a reviewer's notes on Corwen's form>\" → Create: Wynne's CA, drafted without Corwen's notes or their date",
     report: `${REPORT}, sf-s22`,
-    status: { open: "the card turns into a Coaching Form dated 10/16/2026, and the draft is handed Corwen's reviewer notes as the account" },
+    // Changed on purpose (flag now on in production, 29 Nov): PASTED_REVIEW_NOT_ACCOUNT_ENABLED is on in Vercel production, so
+    // this holds there; it was open (the card turned into a Coaching Form dated 10/16/2026, drafted from Corwen's notes).
+    status: "fixed",
     fixFlags: ["PASTED_REVIEW_NOT_ACCOUNT_ENABLED"],
     async run(t) {
       const thread = start(t);
