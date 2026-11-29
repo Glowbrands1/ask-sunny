@@ -15,6 +15,7 @@ import { useSession } from "@/lib/session/session-context";
 import { useAppStore } from "@/lib/store/app-store";
 import { cn } from "@/lib/utils/cn";
 import { activityNowIso } from "@/lib/utils/date";
+import { unansweredTurnNotice } from "./unanswered-turn";
 import { createId } from "@/lib/utils/id";
 import { authorFromSession } from "@/lib/chat/message-author";
 import { conversationRatingTarget } from "@/lib/feedback/conversation";
@@ -147,6 +148,15 @@ export function ChatScreen() {
   );
 
   const messages = activeConversation?.messages ?? draftMessages;
+
+  /*
+   * NEXT_PUBLIC_UNANSWERED_TURN_ASK_AGAIN_ENABLED (QA's silent-failure scan, 29 Nov 2026): when this page started and
+   * when this screen opened, read once, so a last question no answer can still reach shows the failed-turn notice
+   * (`unanswered-turn.ts`). Off, the notice is never made.
+   */
+  const [pageLoadedAt] = useState(() => (typeof window === "undefined" ? 0 : window.performance.timeOrigin));
+  const [screenOpenedAt] = useState(() => Date.now());
+  const unanswered = unansweredTurnNotice(messages, { busy, now: screenOpenedAt, pageLoadedAt });
 
   /*
    * A draft is being typed by whoever is signed in. A saved thread is theirs
@@ -1091,6 +1101,10 @@ export function ChatScreen() {
                     ownedBySignedIn={ownedBySignedIn}
                   />
                 ))}
+                {/* NEXT_PUBLIC_UNANSWERED_TURN_ASK_AGAIN_ENABLED: a last question no answer reached says so, with Try again (never stored). */}
+                {unanswered ? (
+                  <MessageBubble key={unanswered.id} message={unanswered} conversation={messages} onSuggestion={(value) => void send(value)} onRetry={(question) => void send(question)} />
+                ) : null}
                 {busy ? <ThinkingBubble status={thinkingStatus} /> : null}
 
                 {/*

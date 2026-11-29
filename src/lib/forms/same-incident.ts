@@ -38,7 +38,12 @@ export async function formsOnFileSameDay(
 }
 
 /** "<P> already has a Corrective Action for 11/18 (finalized 11/19). Do you want to open that one, or is this a separate incident?" */
-export function sameDayOnFileQuestion(name: string, formName: string, onFile: readonly SameDayOnFile[]): string {
+/*
+ * SAME_INCIDENT_CREATOR_READ_ENABLED (QA's silent-failure scan, 29 Nov 2026): `mayOpen` false (a manager whose role may
+ * not open Form Monitoring, so nothing here can open the form for her) asks only "Is this a separate incident?", never
+ * offers a form she cannot open. Omitted, the question is as before.
+ */
+export function sameDayOnFileQuestion(name: string, formName: string, onFile: readonly SameDayOnFile[], options: { readonly mayOpen?: boolean } = {}): string {
   const md = (iso: string | null) => {
     const found = /^\d{4}-(\d{2})-(\d{2})/.exec(iso ?? "");
     return found ? `${found[1]}/${found[2]}` : null;
@@ -48,5 +53,6 @@ export function sameDayOnFileQuestion(name: string, formName: string, onFile: re
   const day = md(onFile[0]!.formDate);
   const which = onFile.length === 1 ? "that one" : "one of those";
   const has = onFile.length === 1 ? `a ${kind} for ${day} (${states[0]})` : `${onFile.length} ${kind}s for ${day} (${states.join("; ")})`;
+  if (options.mayOpen === false) return `${name} already has ${has}. Is this a separate incident?`;
   return `${name} already has ${has}. Do you want to open ${which}, or is this a separate incident?`;
 }

@@ -321,7 +321,10 @@ export async function POST(request: Request) {
         });
         if (onFile.length > 0) {
           const first = cardName.trim().split(/\s+/)[0] || cardName;
-          return NextResponse.json({ error: sameDayOnFileQuestion(first, template.name, onFile), code: "same_incident_on_file" }, { status: 409 });
+          /* SAME_INCIDENT_CREATOR_READ_ENABLED: a manager who may not open Form Monitoring is asked only whether it is separate. */
+          const creatorRead = (await import("@/lib/config/chat-quality-flags")).sameIncidentCreatorReadEnabled();
+          const mayOpen = creatorRead ? (await import("@/lib/forms/chat-form-records")).mayOpenFormsOnFile(actor.role) : true;
+          return NextResponse.json({ error: sameDayOnFileQuestion(first, template.name, onFile, creatorRead ? { mayOpen } : {}), code: "same_incident_on_file" }, { status: 409 });
         }
       }
     }

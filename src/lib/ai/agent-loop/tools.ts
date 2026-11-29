@@ -52,7 +52,10 @@ import {
   typedEmployeeEveryCardEnabled,
   adminCardAsksSalonEnabled,
   loopCardCitesConductLineEnabled,
+  oneCardPerIncidentEnabled,
+  formNameCloseSpellingEnabled,
 } from "@/lib/config/chat-quality-flags";
+import { correctedText } from "@/lib/forms/typo-match";
 import { typedEmployeeName } from "@/lib/forms/typed-employee-name";
 import type { AskResponse } from "@/lib/ai/types";
 import { findManualSection, manualSectionHeadings, withSectionsInForce, type ManualChunk } from "@/lib/forms/official-policy-manual";
@@ -477,7 +480,17 @@ export function quoteNamesForm(text: string, template: { readonly name: string; 
   const initials = names.map((name) => name.split(/\s+/)).filter((parts) => parts.length > 1).map((parts) => parts.map((part) => part[0]).join(""));
   /* Whole words, any case and spacing (holdsPhrase needs 3 characters, and "CA" is two). */
   const said = ` ${foldName(withoutMessageIdTags(spaced(text))).toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim()} `;
-  return [...new Set([...names, ...initials])].some((name) => said.includes(` ${foldName(name).toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim()} `));
+  const holds = (words: string) => [...new Set([...names, ...initials])].some((name) => words.includes(` ${foldName(name).toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim()} `));
+  if (holds(said)) return true;
+  /*
+   * FORM_NAME_CLOSE_SPELLING_ENABLED (QA's silent-failure scan, 29 Nov 2026): "make me a coching document for <P>" was
+   * answered "There's no \"coching document\" form in the library". A word of the form's own name typed one slip away
+   * ("coching") reads as that word, by the shared typo reader (`forms/typo-match.ts`: 5 letters or more, the same first
+   * letter, the only name word that close). Off, as before.
+   */
+  if (!formNameCloseSpellingEnabled()) return false;
+  const nameWords = [...new Set(names.flatMap((name) => foldName(name).toLowerCase().split(/[^\p{L}]+/u)).filter((word) => word.length >= 5))];
+  return nameWords.length > 0 && holds(correctedText(said, nameWords).text);
 }
 
 /**
@@ -513,6 +526,9 @@ export const LEVEL_QUESTION = "Which is it: Verbal Warning, Written Warning or T
  * 2026, item B). The reply ends with it (`replyMustAsk`), and the next turn recognises its own offer by this shape.
  */
 export const nextPersonOffer = (form: string, first: string) => `Want me to make the ${form} for ${first} next?`;
+/** ONE_CARD_PER_INCIDENT_ENABLED: the offer of the same person's card for another incident ("… for 11/7 and 11/12 next?"). */
+export const anotherIncidentOffer = (form: string, first: string, dates: readonly string[]) =>
+  `Want me to make a separate ${form} for ${first} for ${dates.length > 1 ? `${dates.slice(0, -1).join(", ")} and ${dates.at(-1)}` : dates[0]} next?`;
 const NEXT_PERSON_OFFER = /Want me to make the [^\n?]+ for [^\n?]+ next\?\s*$/;
 
 /**
@@ -3247,8 +3263,16 @@ async function finalizedPriorsOnFile(context: ToolContext, person: RosterEmploye
 }
 
 /* Port of Ask Bubbles #1123 (Pau's review, 24 Nov 2026 PHT, via QA): this person's form of this kind on file for one date (`same-incident.ts`), by roster id as find_past_forms reads them. The open form being edited is not another one. */
-async function sameDayFormsOnFile(context: ToolContext, person: RosterEmployee, roster: readonly RosterEmployee[], templateKey: string, formDate: string): Promise<SameDayOnFile[]> {
-  const actor = await chatFormsActor(context.actor).catch(() => undefined);
+async function sameDayFormsOnFile(context: ToolContext, person: RosterEmployee, roster: readonly RosterEmployee[], templateKey: string, formDate: string, createPermission?: string): Promise<SameDayOnFile[]> {
+  /*
+   * SAME_INCIDENT_CREATOR_READ_ENABLED (QA's silent-failure scan, 29 Nov 2026): a manager whose role may not open Form
+   * Monitoring reads, for this check only, as Create's gate does (the form's create permission), so the question Create
+   * would ask on the card is asked here in the chat. Off, as before: no Form Monitoring, nothing read.
+   */
+  const creatorRead = Boolean(createPermission) && (await import("@/lib/config/chat-quality-flags")).sameIncidentCreatorReadEnabled();
+  const actor =
+    (await chatFormsActor(context.actor).catch(() => undefined)) ??
+    (creatorRead ? await (await import("@/lib/forms/chat-form-records")).chatFormCreatorActor(context.actor, createPermission!).catch(() => undefined) : undefined);
   if (!actor) return [];
   const names = fullNamesOf(person);
   return formsOnFileSameDay(actor, {
@@ -6112,9 +6136,12 @@ export async function proposeForm(
   const sameDayPerson = employee.id && read.kind === "read" ? read.roster.find((row) => row.id === employee.id) ?? null : null;
   const sameDayDate = card.formDate ?? null;
   if (sameDayKinds.has(template.key) && sameDayDate && sameDayPerson && !onScreenSameDay && !separateStated) {
-    const onFile = await sameDayFormsOnFile(context, sameDayPerson, read.kind === "read" ? read.roster : [], template.key, sameDayDate);
+    const onFile = await sameDayFormsOnFile(context, sameDayPerson, read.kind === "read" ? read.roster : [], template.key, sameDayDate, template.requiredPermission);
     if (onFile.length > 0) {
-      const ask = sameDayOnFileQuestion(replyNameFor(card.employeeName ?? employee.name, read.kind === "read" ? read.roster : [], extractEmployeeNames(managerTurns(context)), employee.id ?? null), card.templateName ?? template.name, onFile);
+      /* SAME_INCIDENT_CREATOR_READ_ENABLED: a manager who may not open Form Monitoring is never offered to open the form. */
+      const creatorRead = (await import("@/lib/config/chat-quality-flags")).sameIncidentCreatorReadEnabled();
+      const mayOpen = creatorRead ? (await import("@/lib/forms/chat-form-records")).mayOpenFormsOnFile(context.actor.role) : true;
+      const ask = sameDayOnFileQuestion(replyNameFor(card.employeeName ?? employee.name, read.kind === "read" ? read.roster : [], extractEmployeeNames(managerTurns(context)), employee.id ?? null), card.templateName ?? template.name, onFile, creatorRead ? { mayOpen } : {});
       effects.replyMustAsk = ask;
       effects.sameIncidentAsked = { templateKey: template.key, employeeKey: personKey(employee.id!), date: sameDayDate };
       return {
@@ -6135,6 +6162,31 @@ export async function proposeForm(
     const offer = nextPersonOffer(card.templateName ?? template.name, next);
     effects.replyMustAsk = offer;
     return { ...refused, reason_code: "one_card", error: `${refused.error} Describe only the card on screen, never say both cards are ready, and end your reply with exactly: ${offer}`, ask_exactly: offer };
+  }
+  /*
+   * ONE_CARD_PER_INCIDENT_ENABLED (QA's silent-failure scan, 29 Nov 2026): "coaching for <P> for closing duties on 11/24
+   * and being late on 11/7 11/12", then "this is seperate", and the loop proposed the closing-duties card and then the
+   * lateness card in one turn. A reply carries one card: the second replaced the first, and the reply began "And here's
+   * …". The same person and form, a card already set this turn, and an account whose dates share none of that card's
+   * (both accounts dated): another incident. It is refused here, where nothing awaits between the check and the set, as
+   * another person's card is; the first card stays and the reply offers the other one. A re-proposal of the same card
+   * (the same dates, or an undated account) is unchanged.
+   */
+  if (effects.proposal && oneCardPerIncidentEnabled()) {
+    const shownDates = new Set(incidentDates(effects.proposal.issue ?? "", null).map((given) => monthDayToIso(given, today)));
+    /* The model's own account for this card (a kept account on screen would hide the other incident's dates). */
+    const theseGiven = incidentDates(typeof input.what_happened === "string" && input.what_happened.trim() ? input.what_happened : card.issue ?? "", null);
+    const theseDates = theseGiven.map((given) => monthDayToIso(given, today));
+    if (shownDates.size > 0 && theseDates.length > 0 && theseDates.every((iso) => !shownDates.has(iso))) {
+      const first = (card.employeeName ?? employee.name).split(/\s+/)[0] || employee.name;
+      const offer = anotherIncidentOffer(card.templateName ?? template.name, first, theseGiven);
+      effects.replyMustAsk = offer;
+      return {
+        reason_code: "one_card_another_incident",
+        error: `A ${card.templateName ?? template.name} card for ${effects.proposal.employeeName ?? first} (another incident) is already shown in this reply, and a reply carries one card. Describe only the card on screen, never say both cards are ready, and end your reply with exactly: ${offer} Propose this one when the manager says yes.`,
+        ask_exactly: offer,
+      };
+    }
   }
   /* U22: read back from the card's final account (shortened names included), so the reply's line matches it. */
   if (card.exitReadBack) card.exitReadBack = (await import("./exit-read-back")).exitReadBack({ dateLines: await exitDateLines(requestWords, today, Boolean(exitTermination)), account: card.issue ?? null, termination: Boolean(exitTermination), detailLines: await exitDetailReadLines(requestWords, today, Boolean(exitTermination), card.exitReason) });
