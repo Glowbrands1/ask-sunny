@@ -81,6 +81,13 @@ const store = {
   chat_traces: [],
   chat_form_state: [],
   chat_form_incidents: [],
+  /*
+   * Nobody on the HR approver list, as main's recording ran (FORMS_HR_APPROVAL_ENABLED is among production's flags).
+   * Added on purpose (audit of silent failures, 28 Nov 2026): this store did not model the table, so its read failed,
+   * and an approver list that cannot be read now refuses Finalize instead of reading as "no approvers". Empty, the
+   * read succeeds with nobody on it and Finalize finalizes exactly as recorded.
+   */
+  form_hr_approvers: [],
 } as unknown as FakeStore;
 
 const state = vi.hoisted(() => ({ draft: {} as Record<string, unknown>, answer: null as string | null }));
