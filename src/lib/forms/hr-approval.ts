@@ -684,20 +684,29 @@ export async function listHrQueue(actor: FormsActor, now: Date = new Date()): Pr
     .sort((a, b) => order(a) - order(b));
 }
 
-/** HR's count for the Overview card and the tab badge. */
+/** HR's count for the Overview card and the tab badge. A read that failed is null here (see `readHrQueueSummary`). */
 export async function hrQueueSummary(actor: FormsActor, now: Date = new Date()): Promise<{ pending: number; overdue: number } | null> {
-  if (!hrApprovalEnabled() || actor.hrApprover !== true) return null;
   try {
-    const rows = await listHrQueue(actor, now);
-    /*
-     * Pau (via QA, 23 Nov 2026): the tab read "Pending HR approval (0)" with a sent-back form the manager had replied to
-     * listed under it. The number is every row that needs HR's decision now: waiting for them, or replied to.
-     */
-    const pending = rows.filter(needsHrDecision);
-    return { pending: pending.length, overdue: pending.filter((row) => row.overdue).length };
+    return await readHrQueueSummary(actor, now);
   } catch {
     return null;
   }
+}
+
+/**
+ * The same count, but a failed read THROWS instead of reading as nothing (owner, 29 Nov 2026): the 6 AM reminder must
+ * not count "the queue could not be read" as "nothing pending" (`hr-approval-reminders.ts`). Null only when the flag
+ * is off or the reader is not an approver.
+ */
+export async function readHrQueueSummary(actor: FormsActor, now: Date = new Date()): Promise<{ pending: number; overdue: number } | null> {
+  if (!hrApprovalEnabled() || actor.hrApprover !== true) return null;
+  const rows = await listHrQueue(actor, now);
+  /*
+   * Pau (via QA, 23 Nov 2026): the tab read "Pending HR approval (0)" with a sent-back form the manager had replied to
+   * listed under it. The number is every row that needs HR's decision now: waiting for them, or replied to.
+   */
+  const pending = rows.filter(needsHrDecision);
+  return { pending: pending.length, overdue: pending.filter((row) => row.overdue).length };
 }
 
 export interface MyHrFormRow {

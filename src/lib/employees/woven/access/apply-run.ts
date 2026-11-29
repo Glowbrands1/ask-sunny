@@ -12,6 +12,9 @@ import { loadAccessPlan } from "./load";
 import { readNewHireConfig } from "./new-hire";
 import { sendNewHireInvites, type NewHireInviteOutcome } from "./new-hire-invites";
 import { notifyAdminsOfDisabled } from "@/lib/admin/disable-notices";
+import { notifyOps } from "@/lib/ops/alerts";
+
+import { applyOutcomeAlert } from "./apply-alerts";
 
 /**
  * The account lifecycle with the real services: the plan from the database,
@@ -34,16 +37,26 @@ export function realApplyDeps(): ApplyDeps {
   };
 }
 
-export async function runAccessLifecycle(requestedBy: string, redirectTo: string | null, now: Date = new Date()): Promise<ApplyOutcome> {
+export async function runAccessLifecycle(
+  requestedBy: string,
+  redirectTo: string | null,
+  now: Date = new Date(),
+  deps: () => ApplyDeps = realApplyDeps,
+): Promise<ApplyOutcome> {
   const config = readWovenAccessConfig();
   if (config.mode !== "apply") return { status: "off" };
+  let outcome: ApplyOutcome;
   try {
     // NEW_HIRE_INVITES_ENABLED: invitations wait for the hourly new-hire run. Off: as before.
     const holdInvites = readNewHireConfig(process.env, now).enabled;
-    return await applyAccessLifecycle({ requestedBy, redirectTo, config, now, ...(holdInvites ? { holdInvites } : {}) }, realApplyDeps());
+    outcome = await applyAccessLifecycle({ requestedBy, redirectTo, config, now, ...(holdInvites ? { holdInvites } : {}) }, deps());
   } catch {
-    return { status: "failed", code: "apply_failed", accessRunId: null };
+    outcome = { status: "failed", code: "apply_failed", accessRunId: null };
   }
+  /* Owner, 29 Nov 2026: an aborted, failed or half-failed run tells the owner (log always; OPS_ALERT_EMAILS' bell). */
+  const alert = applyOutcomeAlert(outcome);
+  if (alert) await notifyOps(alert, now);
+  return outcome;
 }
 
 /**

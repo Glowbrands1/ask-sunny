@@ -13,7 +13,8 @@ import { runHrReminders } from "@/lib/forms/hr-approval-reminders";
  *
  * FORMS_HR_APPROVAL_ENABLED off: answers `disabled` and reads nothing.
  * CRON_SECRET guards it like every scheduled route. The response carries counts
- * only, never a name, an email or a form.
+ * only, never a name, an email or a form. A run with any failure is `failed`
+ * (HTTP 500), never `sent`.
  */
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -40,5 +41,6 @@ export async function GET(request: Request) {
   if (outcome.status === "disabled") {
     return NextResponse.json({ status: "disabled", reason: `${HR_APPROVAL_FLAG} is not on, so no reminder is sent.` });
   }
-  return NextResponse.json(outcome);
+  /* A reminder that did not go out answers 500, so the run shows as failed; the owner was told (hr-approval-reminders.ts). */
+  return NextResponse.json(outcome, { status: outcome.status === "failed" ? 500 : 200 });
 }
