@@ -113,7 +113,8 @@ export const NOV29_OPEN_FORMS_IN_CHAT_CASES: ReplayCase[] = [
       const { thread, model } = await twoFormsOpen(t, (view) =>
         lastResult(view, "read_form") ? { text: "done" } : { tool: "read_form", input: { instance_id: "co-odessa-on-file" } },
       );
-      await thread.say("what does her october coaching say?");
+      // Live check (29 Nov 2026): a real model read "her" as the last person named (Remy); her name keeps the case about Odessa.
+      await thread.say("what does odessa's october coaching say?");
       const reads = results(model.views, "read_form");
       expect(reads.at(-1)?.reason_code ?? "", "a form never opened in this chat was read with no forms-on-file question").not.toBe("");
     },
