@@ -5092,6 +5092,19 @@ export function terminationTickNoteEnabled(): boolean {
 }
 
 /**
+ * TERMINATION_INTAKE_ENABLED (port of Ask Bubbles, QA's 17k live test, 12 Nov 2026; default off; same flag in both
+ * apps). A pasted termination letter ("Dear <C>, Your employment with … is terminated effective 11/10/26.") is the
+ * manager's record of a separation: it opens the Resignation/Exit Form with the letter's facts, never a refusal or the
+ * general answer. On the chat route's path (`forms/template-intent.ts`) the letter's own sentence names the exit form,
+ * and a leading "term / termination CA for <name>" asks for the Corrective Action Form; in the agent loop, propose_form
+ * takes exit_evidence kind termination_letter (the letter's own sentence, never a question) and the rules book says so.
+ * Off, as before.
+ */
+export function terminationIntakeEnabled(): boolean {
+  return envFlag("TERMINATION_INTAKE_ENABLED");
+}
+
+/**
  * FORM_EDIT_TOUCHES_UPDATED_AT_ENABLED (coding 5, 15 Nov 2026; default off; QA's batch F8, from the first live test with
  * a form open). Three chat edits to a draft's Observation, Action Plan and Type of Warning (its events grew 4 → 7) left
  * form_instances.updated_at unchanged: the touch trigger fires on the instance row, and a value edit writes only

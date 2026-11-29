@@ -14,7 +14,7 @@ import { cardTurns, personKey, readLoopRecords, replyTurns, type CardRecord, typ
 import { CLAUDE_EFFORT, CLAUDE_MAX_TOKENS, CLAUDE_MODEL } from "@/lib/config/models";
 import { MissingConfigurationError, requireEnv } from "@/lib/config/server-env";
 import { mainAnswerTimeoutMs, streamGapTimeoutMs } from "@/lib/config/ai-timeouts";
-import { chatTraceEnabled, editSeesSavedFormEnabled, formsGuideEnabled, statedPlanStepsEnabled } from "@/lib/config/chat-quality-flags";
+import { chatTraceEnabled, editSeesSavedFormEnabled, formsGuideEnabled, statedPlanStepsEnabled, terminationIntakeEnabled } from "@/lib/config/chat-quality-flags";
 import { countModelCalls } from "../model-call-scope";
 import { authorizedSalonIds } from "@/lib/forms/location-scope";
 import { rosterSalonName } from "@/lib/forms/salon-mention";
@@ -511,13 +511,15 @@ const choiceEvidence = (place: string) => evidence("After your reply asked which
 /** The loop's tool definitions with one app's words (the app config's place word); cached per config. */
 /*
  * Built once per config and flag setting: STATED_PLAN_STEPS_ENABLED (its two propose_form fields exist only with the flag
- * on) and FORMS_GUIDE_ENABLED (read_forms_guide exists only with it on). All off, the tools are exactly as before.
+ * on), FORMS_GUIDE_ENABLED (read_forms_guide exists only with it on) and TERMINATION_INTAKE_ENABLED (exit_evidence's
+ * termination_letter kind exists only with it on). All off, the tools are exactly as before.
  */
 const toolsBuilt = new WeakMap<AppConfig, Map<string, ReturnType<typeof buildAgentLoopTools>>>();
 export function agentLoopTools(config: AppConfig = appConfig()) {
   const planSteps = statedPlanStepsEnabled();
   const formsGuide = formsGuideEnabled();
-  const key = `${planSteps}|${formsGuide}`;
+  const terminationLetter = terminationIntakeEnabled();
+  const key = `${planSteps}|${formsGuide}|${terminationLetter}`;
   let byFlag = toolsBuilt.get(config);
   if (!byFlag) {
     byFlag = new Map();
@@ -525,13 +527,13 @@ export function agentLoopTools(config: AppConfig = appConfig()) {
   }
   let tools = byFlag.get(key);
   if (!tools) {
-    tools = buildAgentLoopTools(config, planSteps);
+    tools = buildAgentLoopTools(config, planSteps, terminationLetter);
     byFlag.set(key, tools);
   }
   return tools;
 }
 
-function buildAgentLoopTools(config: AppConfig, planSteps = false) {
+function buildAgentLoopTools(config: AppConfig, planSteps = false, terminationLetter = false) {
   const place = config.locationWord;
   const places = config.locationWordPlural;
   const examples = config.content({ place, places, staff: config.staffSystem }).toolExamples;
@@ -590,8 +592,11 @@ function buildAgentLoopTools(config: AppConfig, planSteps = false) {
             ...evidence("").properties,
             kind: {
               type: "string",
-              enum: ["asks_for_exit_form", "yes_to_exit_offer", "resignation_told"],
-              description: "asks_for_exit_form: the words ask for the exit form or its paperwork. yes_to_exit_offer: this message says yes to your offer of the exit form. resignation_told: a resignation told with no ask (no card is made; propose_form gives the offer to ask).",
+              /* TERMINATION_INTAKE_ENABLED (port of Ask Bubbles): a pasted termination letter's own sentence, only with the flag on. */
+              enum: ["asks_for_exit_form", "yes_to_exit_offer", "resignation_told", ...(terminationLetter ? (["termination_letter"] as const) : [])],
+              description:
+                "asks_for_exit_form: the words ask for the exit form or its paperwork. yes_to_exit_offer: this message says yes to your offer of the exit form. resignation_told: a resignation told with no ask (no card is made; propose_form gives the offer to ask)." +
+                (terminationLetter ? " termination_letter: the manager pasted a termination letter to the person; quote the letter's own sentence that ends the employment (\"Your employment with … is terminated effective 11/10/26\")." : ""),
             },
           },
           required: ["message_id", "quote", "kind"],
