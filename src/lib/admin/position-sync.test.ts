@@ -5,7 +5,7 @@ vi.mock("server-only", () => ({}));
 import type { PlannedRow } from "@/lib/employees/woven/access/types";
 import type { Role, ScopeLevel } from "@/types";
 
-import { changeNoticeText, decidePositionChanges, districtOfSalon, MAX_CHANGES_PER_RUN, readPositionSyncConfig } from "./position-sync";
+import { heldNoticeText, changeNoticeText, decidePositionChanges, districtOfSalon, MAX_CHANGES_PER_RUN, readPositionSyncConfig } from "./position-sync";
 import { runPositionSync, type PositionSyncDeps } from "./position-sync.server";
 
 /*
@@ -197,6 +197,24 @@ describe("runPositionSync", () => {
     const d = deps(many);
     expect(await runPositionSync({ env: ON }, d)).toEqual({ status: "blocked", code: "too_many_changes", changes: MAX_CHANGES_PER_RUN + 1 });
     expect(d.apply).not.toHaveBeenCalled();
+  });
+
+  /*
+   * Pau, 28 Nov 2026, of the cap: "just use me, my access. I'm the developer of this. We don't need to alarm everyone
+   * else." One bell to the admin the sync acts as; no admin is told of changes, since none were made.
+   */
+  it("when the cap holds every change, only the admin the sync acts as is told, once", async () => {
+    const many = Array.from({ length: MAX_CHANGES_PER_RUN + 1 }, (_, i) => row({ id: `E${i}`, role: "assistant_salon_director", proposedRole: "salon_director" }));
+    const tellActorHeld = vi.fn(async () => undefined);
+    const d = deps(many, { tellActorHeld });
+    await runPositionSync({ env: ON }, d);
+    expect(tellActorHeld).toHaveBeenCalledTimes(1);
+    expect(tellActorHeld).toHaveBeenCalledWith(MAX_CHANGES_PER_RUN + 1, expect.objectContaining({ email: "admin@example.com" }));
+    expect(d.tellAdmins).not.toHaveBeenCalled();
+    expect(heldNoticeText(MAX_CHANGES_PER_RUN + 1).body).toContain("nothing was changed");
+    const few = deps([row({ id: "A", role: "assistant_salon_director", proposedRole: "salon_director" })], { tellActorHeld: vi.fn(async () => undefined) });
+    await runPositionSync({ env: ON }, few);
+    expect(few.tellActorHeld).not.toHaveBeenCalled();
   });
 
   it("never changes the admin it acts as; a refused change is counted, the rest go on", async () => {

@@ -8,7 +8,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
  * is never kept, so the next reader reads again, as it would have. Off, each reader reads it itself.
  */
 
-const reads = vi.hoisted(() => ({ count: 0, fail: false }));
+const reads = vi.hoisted(() => ({ count: 0, fail: false, incomplete: false }));
 
 vi.mock("server-only", () => ({}));
 vi.mock("@/lib/forms/chat-form-records", async (importOriginal) => ({
@@ -17,7 +17,7 @@ vi.mock("@/lib/forms/chat-form-records", async (importOriginal) => ({
     reads.count += 1;
     await new Promise((resolve) => setTimeout(resolve, 5));
     if (reads.fail) throw new Error("visibility unavailable");
-    return { id: actor.subject, role: "salon_director", verified: true, scope: null, visibility: { level: "salon", primaryAreaId: "loc-0309", alsoCoversAreaIds: [] }, hrApprover: false };
+    return { id: actor.subject, role: "salon_director", verified: true, scope: null, visibility: { level: "salon", primaryAreaId: "loc-0309", alsoCoversAreaIds: [] }, ...(reads.incomplete ? { visibilityIncomplete: true } : {}), hrApprover: false };
   },
 }));
 
@@ -28,6 +28,7 @@ const saved = process.env[FLAG];
 afterEach(() => {
   reads.count = 0;
   reads.fail = false;
+  reads.incomplete = false;
   if (saved === undefined) delete process.env[FLAG];
   else process.env[FLAG] = saved;
 });
@@ -77,5 +78,18 @@ describe("PARALLEL_READS: the forms-on-file caller, once per turn", () => {
     const next = await settle(turnFormsActor(context));
     expect(reads.count).toBe(1);
     expect(next).toHaveProperty("value.id", "manager-1");
+  });
+
+  it("on: a read whose visibility came back incomplete (a lookup behind it failed) is not kept either: the next reader reads again", async () => {
+    process.env[FLAG] = "true";
+    reads.incomplete = true;
+    const context = { actor, turn: {} };
+    const first = await turnFormsActor(context);
+    expect(first).toHaveProperty("visibilityIncomplete", true);
+    reads.incomplete = false;
+    reads.count = 0;
+    const next = await turnFormsActor(context);
+    expect(reads.count).toBe(1);
+    expect(next).not.toHaveProperty("visibilityIncomplete");
   });
 });

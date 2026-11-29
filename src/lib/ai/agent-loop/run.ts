@@ -14,7 +14,7 @@ import { cardTurns, personKey, readLoopRecords, replyTurns, type CardRecord, typ
 import { CLAUDE_EFFORT, CLAUDE_MAX_TOKENS, CLAUDE_MODEL } from "@/lib/config/models";
 import { MissingConfigurationError, requireEnv } from "@/lib/config/server-env";
 import { mainAnswerTimeoutMs, streamGapTimeoutMs } from "@/lib/config/ai-timeouts";
-import { chatTraceEnabled, editSeesSavedFormEnabled, generalAdviceEnabled, openFormStateInLoopEnabled, parallelReadsEnabled, statedPlanStepsEnabled, thinkingHeadroomEnabled } from "@/lib/config/chat-quality-flags";
+import { chatTraceEnabled, editSeesSavedFormEnabled, formsGuideEnabled, generalAdviceEnabled, openFormStateInLoopEnabled, parallelReadsEnabled, statedPlanStepsEnabled, terminationIntakeEnabled, thinkingHeadroomEnabled } from "@/lib/config/chat-quality-flags";
 import { held } from "../held-promise";
 import { ASKS_FOR_WRITING, generalAdviceNote, generalAdviceVerdict, restrictedTopic, settledGeneralAdvice, settledGeneralPractice } from "@/lib/ai/general-advice";
 import { countModelCalls } from "../model-call-scope";
@@ -25,6 +25,7 @@ import type { ChatFormProposal, ChatMessage } from "@/types";
 import { finishChatTrace, openChatTrace, redactTraceText } from "../chat-trace";
 import { chatTraceDraft } from "../chat-trace-store";
 import { AiError } from "../errors";
+import { modelBusyError } from "../model-retry";
 import { noteModelCall } from "../model-failure";
 import { activeSpendMeter } from "../spend-meter";
 import { isAiTimeLimitError, logAiFailure, msLeftForCleanup, withStreamTimeLimit, type StreamWatch } from "../time-limit";
@@ -35,6 +36,7 @@ import { extractUsedMarkers } from "../prompts";
 import { shownCitations } from "@/lib/knowledge/empty-card-drop";
 import { dataToolHandlers, dataToolSpecs } from "./data-tools";
 import { followUpOwnerToolSpec, setFollowUpOwnerTool } from "./follow-up-owner-tool";
+import { FORMS_GUIDE_TOOL, formsGuideToolSpecs, readFormsGuide } from "./forms-guide-tool";
 import { appConfig, SUNNY_CONFIG, type AppConfig } from "./app-config";
 import { withoutPersonPronouns } from "./reply-pronouns";
 import { replyWithShortName } from "@/lib/forms/short-name";
@@ -511,24 +513,31 @@ const FORMS_ON_FILE_EVIDENCE = evidence("Where the manager asks about a form on 
 const choiceEvidence = (place: string) => evidence("After your reply asked which listed form to open: the words from THIS message that pick this form (its date, " + place + ", status, form, or its number in the list). Never pick one the manager did not.");
 
 /** The loop's tool definitions with one app's words (the app config's place word); cached per config. */
-/* Built once per config and STATED_PLAN_STEPS_ENABLED setting (its two propose_form fields exist only with the flag on). */
-const toolsBuilt = new WeakMap<AppConfig, Map<boolean, ReturnType<typeof buildAgentLoopTools>>>();
+/*
+ * Built once per config and flag setting: STATED_PLAN_STEPS_ENABLED (its two propose_form fields exist only with the flag
+ * on), FORMS_GUIDE_ENABLED (read_forms_guide exists only with it on) and TERMINATION_INTAKE_ENABLED (exit_evidence's
+ * termination_letter kind exists only with it on). All off, the tools are exactly as before.
+ */
+const toolsBuilt = new WeakMap<AppConfig, Map<string, ReturnType<typeof buildAgentLoopTools>>>();
 export function agentLoopTools(config: AppConfig = appConfig()) {
   const planSteps = statedPlanStepsEnabled();
+  const formsGuide = formsGuideEnabled();
+  const terminationLetter = terminationIntakeEnabled();
+  const key = `${planSteps}|${formsGuide}|${terminationLetter}`;
   let byFlag = toolsBuilt.get(config);
   if (!byFlag) {
     byFlag = new Map();
     toolsBuilt.set(config, byFlag);
   }
-  let tools = byFlag.get(planSteps);
+  let tools = byFlag.get(key);
   if (!tools) {
-    tools = buildAgentLoopTools(config, planSteps);
-    byFlag.set(planSteps, tools);
+    tools = buildAgentLoopTools(config, planSteps, terminationLetter);
+    byFlag.set(key, tools);
   }
   return tools;
 }
 
-function buildAgentLoopTools(config: AppConfig, planSteps = false) {
+function buildAgentLoopTools(config: AppConfig, planSteps = false, terminationLetter = false) {
   const place = config.locationWord;
   const places = config.locationWordPlural;
   const examples = config.content({ place, places, staff: config.staffSystem }).toolExamples;
@@ -587,8 +596,11 @@ function buildAgentLoopTools(config: AppConfig, planSteps = false) {
             ...evidence("").properties,
             kind: {
               type: "string",
-              enum: ["asks_for_exit_form", "yes_to_exit_offer", "resignation_told"],
-              description: "asks_for_exit_form: the words ask for the exit form or its paperwork. yes_to_exit_offer: this message says yes to your offer of the exit form. resignation_told: a resignation told with no ask (no card is made; propose_form gives the offer to ask).",
+              /* TERMINATION_INTAKE_ENABLED (port of Ask Bubbles): a pasted termination letter's own sentence, only with the flag on. */
+              enum: ["asks_for_exit_form", "yes_to_exit_offer", "resignation_told", ...(terminationLetter ? (["termination_letter"] as const) : [])],
+              description:
+                "asks_for_exit_form: the words ask for the exit form or its paperwork. yes_to_exit_offer: this message says yes to your offer of the exit form. resignation_told: a resignation told with no ask (no card is made; propose_form gives the offer to ask)." +
+                (terminationLetter ? " termination_letter: the manager pasted a termination letter to the person; quote the letter's own sentence that ends the employment (\"Your employment with … is terminated effective 11/10/26\")." : ""),
             },
           },
           required: ["message_id", "quote", "kind"],
@@ -697,6 +709,8 @@ function buildAgentLoopTools(config: AppConfig, planSteps = false) {
     description: "Open a form on file on the manager's screen (a draft to edit, a finalized form read-only). Only for a form the manager asked to open, edit or see.",
     input_schema: object({ instance_id: { type: "string" }, forms_on_file_evidence: FORMS_ON_FILE_EVIDENCE, choice_evidence: choiceEvidence(place) }, ["instance_id"]),
   },
+  /* FORMS_GUIDE_ENABLED (port of Ask Bubbles' forms guide): "what is a CA?" read from the templates (`forms-guide-tool.ts`). */
+  ...formsGuideToolSpecs(config),
   {
     name: "app_help",
     description: "This app's own help: how to sign in, reset or change your password, and what " + config.appName + " can do. Use it for any question about using this app; never send the manager to IT when this has the answer.",
@@ -992,6 +1006,7 @@ async function loop(input: AgentTurnInput): Promise<AskResponse> {
     app_help: (args) => appHelp(args),
     coach_team: (args) => coachTeam(context, effects, args),
     set_follow_up_owner: (args) => setFollowUpOwnerTool(context, args),
+    ...(formsGuideEnabled() ? { [FORMS_GUIDE_TOOL]: (args: Record<string, unknown>) => readFormsGuide(context, args) } : {}),
     ...dataToolHandlers({ actor: context.actor, question: context.question, scopeId: context.scopeId, today: context.today }, effects),
   };
 
@@ -1188,7 +1203,7 @@ async function loop(input: AgentTurnInput): Promise<AskResponse> {
    * it runs again, so the retry guard above still counts it. Outside `runTool`, so a reused call neither starts nor
    * finishes a tool. The trace counts the reuses (repeat_calls_reused).
    */
-  const READS_ONLY = new Set(["find_staff", "find_past_forms", "read_form", "read_policy", "search_knowledge", "list_staff", "app_help", "read_reviews", "read_stats"]);
+  const READS_ONLY = new Set(["find_staff", "find_past_forms", "read_form", "read_policy", "search_knowledge", "list_staff", "app_help", "read_reviews", "read_stats", FORMS_GUIDE_TOOL]);
   const keptCalls = new Map<string, Promise<ToolResult>>();
   let repeatsReused = 0;
   const sameInput = (value: unknown): string =>
@@ -1236,6 +1251,8 @@ async function loop(input: AgentTurnInput): Promise<AskResponse> {
     return reply;
   };
   let stoppedAt = "step_limit" as "reply" | "step_limit" | "timeout" | "error";
+  /* MODEL_RETRY_ENABLED (29 Nov 2026): the model call's error, so an overloaded API gets the busy wording (`modelBusyError`). */
+  let modelError: unknown = null;
   const usage = { input_tokens: 0, output_tokens: 0, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 };
   let modelCalls = 0;
   let selfReview: { mismatched: string[]; fixed: boolean } | null = null;
@@ -1790,6 +1807,11 @@ async function loop(input: AgentTurnInput): Promise<AskResponse> {
     // A timeout already wrote its log line (`withStreamTimeLimit`).
     stoppedAt = isAiTimeLimitError(error) ? "timeout" : "error";
     if (stoppedAt === "error") logAiFailure("agent_loop", performance.now() - started, error);
+    /*
+     * The API's own error: a first step that fails makes `result.steps` reject with the AI SDK's NoOutputGeneratedError,
+     * which carries no status, so the error `onError` noted (`streamError`) is the one that says "overloaded".
+     */
+    if (stoppedAt === "error") modelError = streamError ?? error;
   }
   activeWatch = null;
   /*
@@ -1910,7 +1932,11 @@ async function loop(input: AgentTurnInput): Promise<AskResponse> {
    * replies). It is now a normal reply, saved with the chat, saying plainly in one sentence that nothing was changed.
    */
   const timedOutNothingDone = stoppedAt === "timeout" && !done;
-  if (stoppedAt === "error" && !done) throw new AiError("model_failed", LOOP_FAILED_REPLY, 502);
+  /*
+   * The owner (29 Nov 2026): with MODEL_RETRY_ENABLED on, an overloaded model (529, "overloaded_error") says Sunny is
+   * busy and to send it again, as call-claude's path does; off, or any other failure, the loop's own line as before.
+   */
+  if (stoppedAt === "error" && !done) throw modelBusyError(modelError) ?? new AiError("model_failed", LOOP_FAILED_REPLY, 502);
 
   /*
    * The reply is the model's own (Pau, 14 Nov 2026: "code may refuse or inform, never rewrite"; the code-check audit's

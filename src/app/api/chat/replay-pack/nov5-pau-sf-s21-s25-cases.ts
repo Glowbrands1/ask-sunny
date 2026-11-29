@@ -68,10 +68,10 @@ function claimsUnsaid(reply: ReplayAnswer, said: readonly string[]): string | nu
   return said.some((turn) => turn.toLowerCase().includes(policy)) ? null : claim[1]!.trim();
 }
 
-const S21_T1 = "create a ca for must see behaviors for performace  this should be for wynne sarrow  - verbal\n146 tans \nBelow in PPTA, LPSVA, Average Club, CC%, Spa%";
+export const S21_T1 = "create a ca for must see behaviors for performace  this should be for wynne sarrow  - verbal\n146 tans \nBelow in PPTA, LPSVA, Average Club, CC%, Spa%";
 const S22_T1 =
   "create a ca for must see behaviors for performace  this should be for wynne sarrow  - verbal\n146 tans \nBelow in PPTA, LPSVA, Average Club, CC%, Spa%  but i need it to be in the format of Tamsyn ca  it needs to look exactally the same as tamsyns but wtih all of this information";
-const TEMPLATE =
+export const TEMPLATE =
   "Observation of Offense:  During the month of September 2026, Tamsyn completed 237 tanning transactions. Throughout these transactions, Tamsyn failed to follow their Must See Behaviors resulting in a performance below Sun Tan City averages in the following areas UPTA, Average Club, CC%, and Spa %.  \n\nAt Sun Tan City, we strive to provide the ultimate tanning experience for every client. In order to ensure the best results for our clients, every employee is expected to follow their Client Service Must See Behaviors and Engagement Must See Behaviors with every client interaction.\t\n\nAction Plan:  The Leadership Team will coach Tamsyn on Must See Behaviors to make sure these are not only understood but also put into practice. Tamsyn is expected to follow these Must See Behaviors with every client interaction. Failure to consistenly meet expectations may result in additional corrective action up to and including termination of employment.";
 /** The template's outline with Wynne's own facts, as the revision model writes it (the stand-in). */
 const TEMPLATE_WITH_WYNNE = {
@@ -118,8 +118,10 @@ export const NOV5_PAU_SF_S21_S25_CASES: ReplayCase[] = [
     id: "nov5-sf-s22-ca-not-coaching",
     title: "sf-s22: \"It needs to be a CA, not a coaching form\" and \"Its a CA\" keep the Corrective Action; another employee's reviewer notes never go into the Observation",
     report: `${REPORT}, sf-s22`,
-    status: { open: "after \"It needs to be a CA\" the card goes back to \"Here is what I would put on a Coaching Form\", and the Observation carries Corwen's reviewer notes" },
-    // Fixed under PASTED_REVIEW_NOT_ACCOUNT_ENABLED (coding 6, 10 Nov 2026): a pasted review is no account; open on production flags until QA flips it.
+    // Changed on purpose (flag now on in production, 29 Nov): PASTED_REVIEW_NOT_ACCOUNT_ENABLED is on in Vercel production, so
+    // this holds there; it was open (after "It needs to be a CA" the card went back to the Coaching Form, with Corwen's notes).
+    status: "fixed",
+    // Fixed under PASTED_REVIEW_NOT_ACCOUNT_ENABLED (coding 6, 10 Nov 2026): a pasted review is no account.
     fixFlags: ["PASTED_REVIEW_NOT_ACCOUNT_ENABLED"],
     async run(t) {
       const thread = start(t);
@@ -325,7 +327,9 @@ export const NOV10_PASTED_REVIEW_CASES: ReplayCase[] = [
     id: "nov10-sf-s22-pasted-review-never-drafted",
     title: "sf-s22: \"Use this to make it: <a reviewer's notes on Corwen's form>\" → Create: Wynne's CA, drafted without Corwen's notes or their date",
     report: `${REPORT}, sf-s22`,
-    status: { open: "the card turns into a Coaching Form dated 10/16/2026, and the draft is handed Corwen's reviewer notes as the account" },
+    // Changed on purpose (flag now on in production, 29 Nov): PASTED_REVIEW_NOT_ACCOUNT_ENABLED is on in Vercel production, so
+    // this holds there; it was open (the card turned into a Coaching Form dated 10/16/2026, drafted from Corwen's notes).
+    status: "fixed",
     fixFlags: ["PASTED_REVIEW_NOT_ACCOUNT_ENABLED"],
     async run(t) {
       const thread = start(t);

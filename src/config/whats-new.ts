@@ -47,7 +47,7 @@ export function whatsNewEnabled(): boolean {
 export type WhatsNewTag = "New" | "Improved";
 /** The red "HR ONLY" / "ADMIN ONLY" badge (the owner, 28 Nov 2026). A label only: who SEES the entry is still
  * permission / adminConsole / roles. */
-export type WhatsNewAudience = "HR only" | "Admin only";
+export type WhatsNewAudience = "HR only" | "Admin only" | "Admin and HR only";
 
 export interface WhatsNewEntry {
   readonly tag: WhatsNewTag;
@@ -70,6 +70,11 @@ export interface WhatsNewEntry {
   readonly permission?: Permission;
   readonly adminConsole?: true;
   readonly roles?: readonly Role[];
+  /**
+   * visibleTo "admins_and_hr": only the admin console roles and the people on HR's notice list (WOVEN_HR_NOTIFY_EMAILS, read on
+   * the server: `wovenHrNotifyFor`). For a feature HR has by email, not by role (Pau, 28 Nov 2026: "ADMIN and HR Only").
+   */
+  readonly visibleTo?: "admins_and_hr";
   readonly image?: { readonly src: string; readonly alt: string };
 }
 
@@ -81,8 +86,10 @@ export interface WhatsNewRelease {
 
 export const WHATS_NEW: readonly WhatsNewRelease[] = [
   {
+    // Live in production on 28 Nov 2026 (#1393 merged; NEW_HIRE_NOTICES_ENABLED and NEW_HIRE_INVITES_ENABLED on).
+    // One release per date: the L10 entry and the three Admin-and-HR Woven entries share 28 Nov.
     date: "2026-11-28",
-    summary: "Sunny can tell you what is on your L10.",
+    summary: "Sunny can tell you what is on your L10, and Woven hires, terminations and new managers' sign-in links for administrators and HR.",
     entries: [
       {
         tag: "Improved",
@@ -90,6 +97,35 @@ export const WHATS_NEW: readonly WhatsNewRelease[] = [
         before: "Sunny knew when your L10 meets and who attends, but not what is on it.",
         now: "Sunny reads your L10's to-dos, issues, headlines, rocks, scorecard, notes and past meetings, live from the Leadership Hub. You only get the meetings you attend; admins get every meeting.",
         howToUse: "Ask Sunny \"what are my to-dos from the DM L10?\", \"what issues are still open?\" or \"what did we solve last meeting?\".",
+      },
+      {
+        tag: "New",
+        title: "New hires from Woven in your Notifications",
+        before: "You found out about a new hire only when someone told you.",
+        now: "When Woven records a new hire, a notice says who they are, their Woven email, their position and salon, and any other salons they work at. Administrators, HR, and the Salon Director and Assistant Salon Director of that salon get it. Tanning Consultants are not announced.",
+        howToUse: "Open the Notifications bar under Overview. Administrators can press the notice to open the Employee Directory.",
+        audience: "Admin and HR only",
+        visibleTo: "admins_and_hr",
+        image: { src: "/whats-new/2026-11-28/woven-notices.webp", alt: "The Notifications panel open on its Unread tab, with a new-hire notice and a termination notice for sample employees, each with their position and salon." },
+      },
+      {
+        tag: "New",
+        title: "Terminations from Woven, with their sign-in status",
+        before: "A termination in Woven reached Ask Sunny without anyone being told.",
+        now: "When Woven records a termination, HR gets a notice with the termination date, position and salon, and whether the person's Ask Sunny sign-in is already turned off. If it is still on, the notice says so, so an administrator can turn it off in Users.",
+        howToUse: "Open the Notifications bar under Overview and check the sign-in line on each termination.",
+        audience: "Admin and HR only",
+        visibleTo: "admins_and_hr",
+        image: { src: "/whats-new/2026-11-28/woven-notices.webp", alt: "The Notifications panel open on its Unread tab, with a new-hire notice and a termination notice for sample employees, each with their position and salon." },
+      },
+      {
+        tag: "New",
+        title: "New managers get their sign-in link by email",
+        before: "A new manager could sign in only after an administrator set up their account and sent them a link.",
+        now: "When Woven records a new Salon Director, Assistant Salon Director or District Manager, or moves someone into one of those positions, Ask Sunny sets up their account and emails their sign-in link to the email address on their Woven record. One goes out an hour, so on a busy day some arrive a few hours later. Tanning Consultants do not get one.",
+        howToUse: "Nothing to do. Tell a new manager to look in the inbox of the email Woven has for them, spam included. If the link has not arrived, an administrator can press Send sign-in link next to them in Users.",
+        audience: "Admin and HR only",
+        visibleTo: "admins_and_hr",
       },
     ],
   },
@@ -129,7 +165,6 @@ export const WHATS_NEW: readonly WhatsNewRelease[] = [
       {
         tag: "New",
         title: "Hand a follow-up to someone else",
-        lead: "Can't do the follow-up yourself? Hand it to your DM, or to another manager who covers your salon.",
         beta: true,
         now: "Give a form's follow-up to someone else who can open that salon's forms, such as your DM. It goes on their calendar with reminders, and you still get the reminders too.",
         howToUse: "On Form Monitoring or on the form, press Change next to Owner under the follow-up date, pick the person and press Save owner, or ask Sunny \"assign this follow-up to someone else\".",
@@ -463,9 +498,14 @@ export const WHATS_NEW: readonly WhatsNewRelease[] = [
  * The releases a role may see, newest first, each with only the entries it may open (a release left with none is
  * dropped). A null role, the preview with no sign-in enforced: every entry.
  */
-export function whatsNewFor(role: Role | null, can: (role: Role, permission: Permission) => boolean, releases: readonly WhatsNewRelease[] = WHATS_NEW): WhatsNewRelease[] {
+export function whatsNewFor(
+  role: Role | null,
+  can: (role: Role, permission: Permission) => boolean,
+  releases: readonly WhatsNewRelease[] = WHATS_NEW,
+  viewer: { readonly hr?: boolean } = {},
+): WhatsNewRelease[] {
   return [...releases]
     .sort((a, b) => b.date.localeCompare(a.date))
-    .map((release) => ({ ...release, entries: release.entries.filter((entry) => role === null || ((!entry.permission || can(role, entry.permission)) && (!entry.adminConsole || canAccessAdminConsole(role)) && (!entry.roles || entry.roles.includes(role)))) }))
+    .map((release) => ({ ...release, entries: release.entries.filter((entry) => role === null || ((!entry.permission || can(role, entry.permission)) && (!entry.adminConsole || canAccessAdminConsole(role)) && (!entry.roles || entry.roles.includes(role)) && (entry.visibleTo !== "admins_and_hr" || canAccessAdminConsole(role) || viewer.hr === true))) }))
     .filter((release) => release.entries.length > 0);
 }

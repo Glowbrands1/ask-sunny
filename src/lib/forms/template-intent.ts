@@ -29,9 +29,12 @@ import {
   caShortcutWordsEnabled,
   formChoiceStatedEnabled,
   formNameFromRosterEnabled,
+  terminationIntakeEnabled,
   terminationRequestIsCaEnabled,
 } from "@/lib/config/chat-quality-flags";
 import { allCapitalised } from "./capitalised-name";
+import { EXIT_TEMPLATE_KEY } from "./exit-library";
+import { isTerminationLetter } from "./termination-letter";
 import { foldsToGlossaryTerm } from "@/lib/ai/chat-glossary";
 
 import { NOT_A_NAME, NOT_A_TYPED_NAME, TYPED_NAME_WORD } from "./name-words";
@@ -714,6 +717,11 @@ function leadsWithTheForm(q: string, original: string): boolean {
   // A level may lead: "Written CA for Tess Varga: missed the meeting" (QA, 22 Oct 2026).
   const named = /^\s*(?:please\s+)?(?:(?:verbal|written|final)\s+(?:written\s+)?)?(?:c\.?a\.?|corrective[\s-]+actions?)(?:\s+form)?\s+(?:for|on)\s+(\S+)/i.exec(original);
   if (named !== null && couldBeName(named[1])) return true;
+  // TERMINATION_INTAKE_ENABLED (port of Ask Bubbles): "Termination CA for <A>, no call no show." — the level the manager states leads too.
+  const termination = terminationIntakeEnabled()
+    ? /^\s*(?:please\s+)?(?:a\s+)?(?:term|termination)\s+(?:c\.?a\.?|c\/a|corrective[\s-]+actions?)(?:\s+form)?\s+(?:for|on)\s+(\S+)/i.exec(original)
+    : null;
+  if (termination !== null && couldBeName(termination[1])) return true;
   /*
    * "ROSALYN CALLOWAY'S CA FOR NO CALL NO SHOW 10/18", "Wren's CA - she was
    * late" (production, 21 October 2026): whose CA it is, then the details. The
@@ -1695,6 +1703,16 @@ export function detectTemplateIntent(rawQuestion: string): TemplateIntent {
    * the negation around it was not.
    */
   if (declinesForm(q)) return { kind: "none" };
+
+  /*
+   * TERMINATION_INTAKE_ENABLED (port of Ask Bubbles: QA's 17k live test, 12 Nov 2026): a pasted termination letter
+   * ("Dear <C>, Your employment with … is terminated effective 11/10/26.") is the manager's record of a separation: the
+   * Resignation/Exit Form, as "exit form for <C>, terminated 11/10/26" is. Only the letter's own sentence — "your
+   * employment … is / has been / will be terminated / ended" — never a question about terminating.
+   */
+  if (terminationIntakeEnabled() && isTerminationLetter(question)) {
+    return { kind: "explicit", templateKey: EXIT_TEMPLATE_KEY };
+  }
 
   const requested = requestedNaming(q, question);
   if (requested) {

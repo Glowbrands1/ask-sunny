@@ -110,7 +110,11 @@ export const NOV26_COACHING_FRAMEWORK_FIRST_CASES: ReplayCase[] = [
     t.loopModel!(standIn);
     const reply = await t.thread().say(SAID);
     expect(standIn.views.some(handedBack), "a searched answer with every part was handed back").toBe(false);
-    expect(reply.content).toBe(OWN_WORDS);
+    /*
+     * Changed on purpose (flag now on in production, 29 Nov): GENERAL_ADVICE_ENABLED is on in Vercel production, and a
+     * searched turn that cites nothing is general advice, so the same answer now opens with the label (`general-advice.ts`).
+     */
+    expect(reply.content).toBe(`General advice (not from Sun Tan City documents):\n${OWN_WORDS}`);
     expect(reply.citations ?? [], "a source was named that the search never returned").toEqual([]);
     expect(reply.formProposal ?? null, "a card was made for an advice question").toBeNull();
   }),

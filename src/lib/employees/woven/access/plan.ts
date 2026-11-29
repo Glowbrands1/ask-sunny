@@ -141,11 +141,19 @@ export function planAccess(input: PlannerInput): PlannedRow[] {
 
   const authOnly = input.authOnly ? new Map(input.authOnly.map((a) => [lower(a.email), a.provisionedExternalEmployeeId])) : undefined;
 
+  /* Unlinked, not disabled accounts by name: the person may already be here under another email (Pau, 28 Nov 2026). */
+  const sameName = new Map<string, number>();
+  for (const account of input.accounts) {
+    if (linkedIdOf(account) || account.status === "disabled") continue;
+    const key = personName(account.displayName);
+    if (key) sameName.set(key, (sameName.get(key) ?? 0) + 1);
+  }
+
   const covered = new Set<string>();
   const rows: PlannedRow[] = [];
 
   for (const employee of [...input.employees].sort((a, b) => a.externalEmployeeId.localeCompare(b.externalEmployeeId))) {
-    const row = planEmployee(employee, { positions, locations, byLinkedEmployee, byEmail, emailHolders, authOnly, newHire: input.newHire ?? null, createDistrictManagers: input.createDistrictManagers === true });
+    const row = planEmployee(employee, { positions, locations, byLinkedEmployee, byEmail, emailHolders, authOnly, sameName, newHire: input.newHire ?? null, createDistrictManagers: input.createDistrictManagers === true });
     if (row.account) covered.add(row.account.appUserId);
     rows.push(row);
   }
@@ -187,6 +195,16 @@ export function planAccess(input: PlannerInput): PlannedRow[] {
   return rows.map((r) => ({ ...r, ...lifecycleOf(r) }));
 }
 
+/** A person's name for comparing: case, accents, punctuation and extra spaces ignored. */
+export function personName(value: string | null | undefined): string {
+  return (value ?? "")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/[^a-z]+/g, " ")
+    .trim();
+}
+
 interface Context {
   positions: Map<string, PlannerPosition>;
   locations: Map<string, PlannerLocation>;
@@ -195,6 +213,8 @@ interface Context {
   emailHolders: Map<string, number>;
   /** email → the EmployeeID stamped on a profile-less auth user (null: not ours). */
   authOnly: Map<string, string | null> | undefined;
+  /** Unlinked, not disabled accounts by `personName` of their display name. Absent: not checked. */
+  sameName?: Map<string, number>;
   /** NEW_HIRE_INVITES_ENABLED: a new hire may be given an account for these roles too. */
   newHire: NewHireRule | null;
   /** WOVEN_POSITION_SYNC_ENABLED: District Managers are created too (at their salon; the position sync widens them). */
@@ -489,6 +509,16 @@ function planWithoutAccount(
   if (location.problem) {
     actions.push("FLAG_UNMAPPED_LOCATION");
     reasons.push(location.problem);
+    return row();
+  }
+  /*
+   * Pau, 28 Nov 2026 ("Ok duplicate check"): a District Manager with an account under her personal email was about to
+   * be given a second one at her Woven work email. An unlinked account with the same name holds the create for an admin,
+   * who links it (or creates the account) from the Woven page. A name is never linked automatically.
+   */
+  if ((ctx.sameName?.get(personName(employee.name)) ?? 0) > 0) {
+    actions.push("FLAG_SAME_NAME_ACCOUNT");
+    reasons.push("account_with_same_name_exists");
     return row();
   }
   actions.push("CREATE_USER");

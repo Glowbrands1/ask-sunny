@@ -90,7 +90,12 @@ export const NOV28_FORMS_ON_FILE_READ_FAILS_CASES: ReplayCase[] = [
     async (t) => {
       const seen = start(t);
       verbalOnFile(t);
-      t.formsOnFileFail!();
+      /*
+       * Changed on purpose (audit finding 5, the same-incident check now fails closed too): only the history read is
+       * down here, so the card is made and this case checks what it says about the history. The whole read down is
+       * `nov28-same-incident-read-fails-cases.ts`: no card at all.
+       */
+      t.formsOnFileFail!("history");
       const thread = t.thread();
       const reply = await thread.say(ASK);
       const result = seen[0] ?? {};

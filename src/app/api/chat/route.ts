@@ -41,12 +41,15 @@ import {
   titleNotSpeakersManagerEnabled,
   newRequestOwnTurnsEnabled,
   formEditPlainWordsEnabled,
+  formsGuideEnabled,
   makeThatUpdateAccountEnabled,
+  pastedTemplateFieldsToOpenDraftEnabled,
   questionNotFormEnabled,
   sameFormCopyEnabled,
   sameFormCopyNewPersonEnabled,
   teamCardNotProductEnabled,
   sameRequestOtherPersonEnabled,
+  noSelectionOnOpenCardEnabled,
   copyOwnSalonEnabled,
   secondFormEnabled,
   staffPickerBareAnswerEnabled,
@@ -58,6 +61,8 @@ import {
   coachingForEveryoneEnabled,
   staffPickerEnabled,
   chatResponseStreamEnabled,
+  accountTyposFixedEnabled,
+  spellingCleanupEnabled,
   formPatchReducerEnabled,
   formPatchReaderFixesEnabled,
   formReplyFromDiffEnabled,
@@ -106,6 +111,7 @@ import { businessToday } from "@/lib/business-date";
 import { isClientConversationId } from "@/lib/chat/client-ids";
 import type { AskRequest, AskResponse } from "@/lib/ai/types";
 import type { AnswerMode, ChatMessage } from "@/types";
+import { withAccountNames } from "@/lib/forms/account-names";
 
 /**
  * POST /api/chat
@@ -145,12 +151,16 @@ export async function POST(request: Request) {
 
 async function postWithMeter(request: Request) {
   // CHAT_RESPONSE_STREAM_ENABLED: a slow answer is streamed so nothing cuts it off at 30 s. See `api/streamed-response.ts`.
+  // SPELLING_CLEANUP_ENABLED / ACCOUNT_TYPOS_FIXED_ENABLED (QA's bar, 14 Nov 2026): the turn's roster names are
+  // collected, so a spelling fix never edits one (`forms/account-names.ts`). Off, as before.
+  const post = (progress?: ProgressChannel) =>
+    spellingCleanupEnabled() || accountTyposFixedEnabled() ? withAccountNames(() => postChat(request, progress)) : postChat(request, progress);
   if (chatResponseStreamEnabled()) {
     /* PR 6 item 5: progress lines only when the browser asks AND the loop answers this turn (enabled in its branch below). */
     const progress = wantsProgress(request) ? progressChannel() : undefined;
-    return streamWhenSlow(() => withSpendMeter("chat", () => postChat(request, progress)), progress);
+    return streamWhenSlow(() => withSpendMeter("chat", () => post(progress)), progress);
   }
-  return withSpendMeter("chat", () => postChat(request));
+  return withSpendMeter("chat", () => post());
 }
 
 async function postChat(request: Request, progress?: ProgressChannel) {
@@ -644,7 +654,23 @@ async function postChat(request: Request, progress?: ProgressChannel) {
       // LIST_POLICY_IS_EDIT_ENABLED: "please list the policy" with a form open is an edit (EDIT_POLICY_ASK), never a question.
       const listPolicyEdit =
         listPolicyIsEditEnabled() && (await import("@/lib/ai/list-policy-ask")).listPolicyIsEdit(parsed.question, Boolean(parsed.activeFormInstanceId));
-      const askedQuestion = !listPolicyEdit && questionNotFormEnabled() && isQuestionNotForm(parsed.question, parsed.history);
+      /*
+       * "WHAT IS A CA?", "DIFFERENCE BETWEEN COACHING AND CA", "WHICH FORMS CAN
+       * I CREATE HERE?" (port of Ask Bubbles' forms guide) — answered from the
+       * published templates and the role matrix, and like any question never
+       * written into an open form. Null for every other sentence, and off
+       * unless FORMS_GUIDE_ENABLED. The agent loop reads the same guide through
+       * read_forms_guide. See `lib/forms/forms-guide.ts`.
+       */
+      const formsGuide =
+        formsGuideEnabled() && !draftAnswer
+          ? await (await import("@/lib/forms/forms-guide-answer")).answerFormsGuide({
+              question: parsed.question,
+              role: context.identity.role,
+            })
+          : null;
+      const askedQuestion =
+        Boolean(formsGuide) || (!listPolicyEdit && questionNotFormEnabled() && isQuestionNotForm(parsed.question, parsed.history));
       /*
        * STEP B (FORM_PATCH_REDUCER_ENABLED + FORM_REPLY_FROM_DIFF_ENABLED): the
        * open form as saved before this turn, so the reply about it can come
@@ -835,7 +861,7 @@ async function postChat(request: Request, progress?: ProgressChannel) {
             })
           : null;
       const separateDocument = !sameCopy && secondFormEnabled() && wantsSeparateDocument(parsed.question);
-      const askedRevision =
+      const askedRevisionRead =
         !sameCopy && !correction && !askedQuestion && !policyChange && !redraft && parsed.activeFormInstanceId && !separateDocument
           ? await (await import("@/lib/forms/chat-revision")).reviseActiveForm({
               request,
@@ -845,6 +871,18 @@ async function postChat(request: Request, progress?: ProgressChannel) {
               today: parsed.context.todayIso,
             })
           : null;
+      /*
+       * PASTED_TEMPLATE_FIELDS_TO_OPEN_DRAFT_ENABLED (QA's round-25 live test of sf-s21): a pasted labelled template the
+       * revision changed nothing for ("I haven't changed the … — everything on it is as it was.") goes on to the
+       * open-draft path, which places its sections (`lib/forms/open-draft-turn.ts`).
+       */
+      const askedRevision =
+        askedRevisionRead &&
+        pastedTemplateFieldsToOpenDraftEnabled() &&
+        (await import("@/lib/forms/pasted-template-fields")).looksLikePastedTemplate(parsed.question) &&
+        (await import("@/lib/forms/pasted-template-fields")).revisionChangedNothing(askedRevisionRead.content)
+          ? null
+          : askedRevisionRead;
       /*
        * FORM_EDIT_PLAIN_WORDS_ENABLED: "this is what i am wanting to coach on:
        * …", "make that update", "update the draft with these details" — said
@@ -922,7 +960,7 @@ async function postChat(request: Request, progress?: ProgressChannel) {
        * `lib/forms/chat-reopen.ts`.
        */
       const reopened =
-        !sameCopy && !draftAnswer && !correction && !policyChange && !redraft && !revision &&
+        !sameCopy && !draftAnswer && !formsGuide && !correction && !policyChange && !redraft && !revision &&
         // FORMS_ON_FILE_COUNTS_ENABLED (QA's f081): "show me CA and coaching forms for <A> this month" is a list, not an open.
         !(await import("@/lib/forms/chat-form-records")).isFormListQuestion(parsed.question, parsed.context.todayIso) &&
         (mayAskToReopen(parsed.question, reopenByAnyOpenVerbEnabled()) || (reopenByAnyOpenVerbEnabled() && answersWhichFormOnFile(parsed.history)))
@@ -940,6 +978,7 @@ async function postChat(request: Request, progress?: ProgressChannel) {
       let toolNothing: Awaited<ReturnType<typeof answerQuestion>> | null = null;
       answer =
         draftAnswer ??
+        formsGuide ??
         correction ??
         // A name correction this form does not take in chat: said plainly, never a model's "updated".
         (nameFix && !correction ? (await import("@/lib/forms/name-correction-words")).nameNotCorrectedReply(nameFix.open) : null) ??
@@ -1135,6 +1174,10 @@ async function postChat(request: Request, progress?: ProgressChannel) {
       }
       // WHAT_HAPPENED_NO_CREATE_ENABLED: while the reply asks what happened, the card offers no Create (`lib/forms/what-happened-no-create.ts`).
       if (whatHappenedNoCreateEnabled()) answer = (await import("@/lib/forms/what-happened-no-create")).withNoCreateWhileAsking(answer);
+      // NO_SELECTION_ON_OPEN_CARD_ENABLED: the card on screen is the form; no "I can prepare:" choice offering it again.
+      if (noSelectionOnOpenCardEnabled()) {
+        answer = (await import("@/lib/forms/no-selection-on-open-card")).withoutSelectionOnOpenCard(answer, parsed.continueProposalTemplateKey);
+      }
       // OFF_ROSTER_ASK_BEFORE_CARD_ENABLED: a salon manager's card for a full name not on their roster is asked about once, before the card (`lib/forms/off-roster-ask.ts`).
       if (offRosterAskBeforeCardEnabled()) {
         answer = (await import("@/lib/forms/off-roster-ask")).withOffRosterAskBeforeCard(answer, { scope: context.identity.scope, history: parsed.history, question: asked.question });

@@ -18,7 +18,8 @@ export const NOV12_R37_APPROVER_TITLE_CASES: ReplayCase[] = [
     id: "nov12-r37-dm-approves-not-the-title",
     title: "\"CA for <A>, probably termination once the DM approves\": the card's Job title is never District Manager",
     report: "QA's r37 live check (12 Nov 2026): \"once the DM approves\" put \"Job title: District Manager\" on the card",
-    status: { open: "the card's title is District Manager" },
+    // Fixed in production 29 Nov 2026: APPROVER_TITLE_NOT_EMPLOYEE_ENABLED is ON in Vercel production.
+    status: "fixed",
     fixFlags: FIX,
     async run(t) {
       vi.setSystemTime(new Date("2026-11-12T16:00:00Z"));

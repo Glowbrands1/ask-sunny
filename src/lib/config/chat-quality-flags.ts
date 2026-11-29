@@ -620,6 +620,18 @@ export function formChoiceStatedEnabled(): boolean {
 }
 
 /**
+ * FORMS_GUIDE_ENABLED (port of Ask Bubbles' forms guide, the owner's ask: "guide managers on the differences of each
+ * form, like what is a CA, what is coaching and so on. Read the forms and that should be the answer."; default off,
+ * same flag in both apps). "What is a ca?", "difference between coaching and ca", "which forms can I create here?" are
+ * answered from this app's own published form templates and role matrix (`lib/forms/forms-guide.ts`), never from
+ * model memory or a knowledge-base miss: on the chat route's own path, and in the agent loop through read_forms_guide
+ * (the tool and its prompt line exist only with the flag on). Off, those turns are answered exactly as before.
+ */
+export function formsGuideEnabled(): boolean {
+  return envFlag("FORMS_GUIDE_ENABLED");
+}
+
+/**
  * A policy or document phrase is not a place (ported from Ask Bubbles,
  * conv_mvmcetjw2i4vtwz). Off, the salon readers are unchanged. On, the
  * "<place>, <state>" reader reads each manager turn on its own and skips a
@@ -1948,6 +1960,18 @@ export function openFormNoSelectionEnabled(): boolean {
 }
 
 /**
+ * NO_SELECTION_ON_OPEN_CARD_ENABLED (coding 6, 10 Nov 2026; default off;
+ * Pau's sf-b6, twin). With a Corrective Action card on screen, a turn adding
+ * a detail ended "Based on what you've described, I can prepare:" above a
+ * choice offering the same form again. On: when the card on screen's form is
+ * among the choices, the choice and its lead are left off. See
+ * `forms/no-selection-on-open-card.ts`. Off, as before.
+ */
+export function noSelectionOnOpenCardEnabled(): boolean {
+  return envFlag("NO_SELECTION_ON_OPEN_CARD_ENABLED");
+}
+
+/**
  * A revised or drafted field never keeps an all-caps angle-bracket token such
  * as "<UNKNOWN>" (Sunny live check, 31 Oct 2026; same flag in both apps). See
  * `forms/drafted-text.ts`. Off, as before.
@@ -2846,6 +2870,15 @@ export function exitTypoWordsEnabled(): boolean {
 }
 
 /**
+ * A misspelled "submitted" before the notice ("she submited her notice on
+ * 9/29/26", QA's October triage, 10 Nov 2026) names the notice date, as
+ * "submitted" does. Without it the notice date stayed blank. Off, as before.
+ */
+export function exitNoticeVerbTyposEnabled(): boolean {
+  return envFlag("EXIT_NOTICE_VERB_TYPOS_ENABLED");
+}
+
+/**
  * ADD_THAT_IS_ACCOUNT_ENABLED (ported from the sibling app: QA's live test there on a saved Corrective Action draft,
  * 10 Nov 2026; coding 5; same flag in both apps; default off). "add that she was reminded of the policy" was read as a
  * policy to add ("I couldn't find a section called …") and nothing reached the Observation. On: an add that introduces a
@@ -2889,6 +2922,30 @@ export function wovenOcrPageBatchesEnabled(): boolean {
  */
 export function wovenFailedRetryEnabled(): boolean {
   return envFlag("WOVEN_FAILED_RETRY_ENABLED");
+}
+
+/**
+ * WOVEN_DOCUMENT_KEEP_OUT_ENABLED (QA, 10 Nov 2026; Pau: "hide the duplicates"; coding 5; same flag in both apps;
+ * default off). An administrator could keep out only a whole Woven audience, not one document: "14K Gold Rush" held the
+ * Nothing But Bronze sheet, and three titles were one wiring schematic. On: the Content view offers "Keep out of Ask
+ * Sunny" per document, stored beside the audience decisions (`document:<ref>`); every sync retires it if live and
+ * never ingests it while the choice stands; "Undo" removes the choice (`knowledge-sync/reconcile.ts`,
+ * `/api/admin/knowledge-sync/woven/documents`). Off, as before (a stored choice is ignored).
+ */
+export function wovenDocumentKeepOutEnabled(): boolean {
+  return envFlag("WOVEN_DOCUMENT_KEEP_OUT_ENABLED");
+}
+
+/**
+ * WOVEN_DUPLICATE_CONTENT_HOLD_ENABLED (QA, 10 Nov 2026; Pau: the sync must never create duplicate live sources;
+ * coding 5; same flag in both apps; default off). Different Woven titles with identical text were all indexed ("14K Gold
+ * Rush" = "Nothing But Bronze"; three schematics, 411 chunks three times over). On: a Woven file whose extracted text
+ * matches another live document with a different title is not indexed; it fails with "Same file as <title>" and the
+ * sync lists it under Needs attention, not retried (`ingestion/pipeline.ts`, `knowledge-sync/sink.ts`, `engine.ts`).
+ * The first one indexed stays. Off, as before.
+ */
+export function wovenDuplicateContentHoldEnabled(): boolean {
+  return envFlag("WOVEN_DUPLICATE_CONTENT_HOLD_ENABLED");
 }
 
 /**
@@ -3912,6 +3969,16 @@ export function unknownNameAskEnabled(): boolean {
 }
 
 /**
+ * NO_NAME_REPLY_WORDING_ENABLED (QA, Sunny round 22 live test, 11 Nov 2026; default off). "create a CA for ima employee"
+ * made no card, but the reply said "for the the employee" twice and "You can create it now" with no Create button. On,
+ * the name's stand-in is never re-replaced and a card with no employee says it can be created once the name is given
+ * (`forms/no-name-reply-wording.ts`). Off, as before.
+ */
+export function noNameReplyWordingEnabled(): boolean {
+  return envFlag("NO_NAME_REPLY_WORDING_ENABLED");
+}
+
+/**
  * DEAD_END_SAYS_WHERE_ENABLED (QA item 25, the production audit, 20 Nov 2026; default off). An Assistant Salon Director
  * (view_daily_stats, no view_reports) asking for the latest Daily Stats was told "I don't have access to view reports";
  * a Regional Manager asking to add to the DM L10 was told it is not one of the forms Sunny prepares. On: the prompt says
@@ -4189,6 +4256,16 @@ export function accountTyposFixedEnabled(): boolean {
 }
 
 /**
+ * SURNAME_PARTICLES_ENABLED (QA's audit item 17b, 10 Nov 2026; default off). "create a ca for marisol de la vega, she
+ * was late on 11/3" put "Marisol De" on the card: the typed-name reader stopped at the particle. On, a first name
+ * followed by particles ("de la", "van der", "von", …) and a surname word reads the whole surname
+ * (`forms/surname-particles.ts`, used by the protected `forms/proposal.ts` reader). Off, as before.
+ */
+export function surnameParticlesEnabled(): boolean {
+  return envFlag("SURNAME_PARTICLES_ENABLED");
+}
+
+/**
  * ANOTHER_REQUEST_LEAD_ENABLED (QA, Sunny round 7c and 9 live, 9 Nov 2026; default off; same flag in both apps). "I need
  * another corrective action for <P>, his cash drawer was short $20 on 11/3" was the card's whole Observation: "another" was
  * not read as the request's own word. With the flag on, "another", "one more" and "a second / separate / different / new"
@@ -4196,6 +4273,16 @@ export function accountTyposFixedEnabled(): boolean {
  */
 export function anotherRequestLeadEnabled(): boolean {
   return envFlag("ANOTHER_REQUEST_LEAD_ENABLED");
+}
+
+/**
+ * BARE_COACHING_REQUEST_LEAD_ENABLED (coding 6, 12 Nov 2026; default off; QA, Sunny round 31 live). "create a coaching
+ * for <A>, she told a client …" put the request words at the head of the card's Observation: "coaching" without "form"
+ * was not read as the form in the request lead. On: it is, only when "for" follows (`ai/remap-incident.ts`). Off, as
+ * before.
+ */
+export function bareCoachingRequestLeadEnabled(): boolean {
+  return envFlag("BARE_COACHING_REQUEST_LEAD_ENABLED");
 }
 
 /**
@@ -4772,6 +4859,18 @@ export function pastedOutlineToOpenDraftEnabled(): boolean {
 }
 
 /**
+ * PASTED_TEMPLATE_FIELDS_TO_OPEN_DRAFT_ENABLED (coding 6, 11 Nov 2026; default off; QA's Sunny round-25 live test of
+ * sf-s21, dpl_E584Q17G): with <A>'s Corrective Action draft open, a pasted labelled template of <B>'s CA ("Observation
+ * of Offense: … Action Plan: …") stayed on the draft (PASTED_OUTLINE_TO_OPEN_DRAFT) but nothing was saved ("Nothing on
+ * the form has changed yet. I couldn't place that …"). On, when the revision writes nothing, each labelled section goes
+ * into the draft's field of that label, with the template's person written as the draft's employee, never a person
+ * switch (`forms/pasted-template-fields.ts`). Off, as before.
+ */
+export function pastedTemplateFieldsToOpenDraftEnabled(): boolean {
+  return envFlag("PASTED_TEMPLATE_FIELDS_TO_OPEN_DRAFT_ENABLED");
+}
+
+/**
  * FAILURE_TO_OPEN_IS_LATE_OPENING_ENABLED (coding 6, 10 Nov 2026; default off;
  * Pau's P16, Sunny production 9 Nov). "Can you make a CA for <name> for
  * failure to open on time?" was answered "You haven't told me what happened
@@ -5160,6 +5259,19 @@ export function terminationRequestIsCaEnabled(): boolean {
  */
 export function terminationTickNoteEnabled(): boolean {
   return envFlag("TERMINATION_TICK_NOTE_ENABLED");
+}
+
+/**
+ * TERMINATION_INTAKE_ENABLED (port of Ask Bubbles, QA's 17k live test, 12 Nov 2026; default off; same flag in both
+ * apps). A pasted termination letter ("Dear <C>, Your employment with … is terminated effective 11/10/26.") is the
+ * manager's record of a separation: it opens the Resignation/Exit Form with the letter's facts, never a refusal or the
+ * general answer. On the chat route's path (`forms/template-intent.ts`) the letter's own sentence names the exit form,
+ * and a leading "term / termination CA for <name>" asks for the Corrective Action Form; in the agent loop, propose_form
+ * takes exit_evidence kind termination_letter (the letter's own sentence, never a question) and the rules book says so.
+ * Off, as before.
+ */
+export function terminationIntakeEnabled(): boolean {
+  return envFlag("TERMINATION_INTAKE_ENABLED");
 }
 
 /**

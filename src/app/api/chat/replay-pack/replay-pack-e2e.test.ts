@@ -208,7 +208,7 @@ vi.mock("@/lib/forms/form-patch-call", () => ({
  * `t.failSavesOf` (QA, 9 Nov 2026): a save of the form's values that includes the named field returns an error, as a
  * failed database write would, so a case can make a turn throw part-way.
  */
-const faults = vi.hoisted(() => ({ field: null as string | null, strayDraftField: null as string | null, deleteTable: null as string | null, formsOnFile: false }));
+const faults = vi.hoisted(() => ({ field: null as string | null, strayDraftField: null as string | null, deleteTable: null as string | null, formsOnFile: false as false | "all" | "history" }));
 
 /*
  * `t.formsOnFileFail` (audit, 28 Nov 2026): a read of one person's forms on file (a forms list read by the person's
@@ -219,8 +219,10 @@ vi.mock("@/lib/forms/instances", async (importOriginal) => {
   return {
     ...actual,
     listInstances: ((...args: Parameters<typeof actual.listInstances>) => {
-      const filter = args[1] as { employeeNameWords?: readonly string[] } | undefined;
-      if (faults.formsOnFile && filter?.employeeNameWords?.length) return Promise.reject(new Error("replay fault: the forms on file could not be read"));
+      const filter = args[1] as { employeeNameWords?: readonly string[]; formDateFrom?: string } | undefined;
+      // "history": only the person's history read fails; the same-incident check (a read for one form date) still works.
+      const hit = faults.formsOnFile === "all" || (faults.formsOnFile === "history" && !filter?.formDateFrom);
+      if (hit && filter?.employeeNameWords?.length) return Promise.reject(new Error("replay fault: the forms on file could not be read"));
       return actual.listInstances(...args);
     }) as typeof actual.listInstances,
   };
@@ -687,7 +689,8 @@ vi.mock("@/lib/forms/employee-roster", async (importOriginal) => {
     readDirectoryFacts: async (scope: AccessScope | null) =>
       // No position on record unless the case gives one: the title is the manager's or asked.
       // Woven's position for each person, as the directory read returns it.
-      actual.scopeRoster(state.directory as never, scope).map((person) => ({
+      // `t.rosterFails()`: an outage, as production's reader has it (it never throws; it gives nothing).
+      (loop.rosterFails ? [] : actual.scopeRoster(state.directory as never, scope)).map((person) => ({
         ...person,
         title: (state.directory as { id: string; positionName?: string | null }[]).find((row) => row.id === person.id)?.positionName ?? null,
         primaryLocationName: "Kearney",
@@ -697,7 +700,12 @@ vi.mock("@/lib/forms/employee-roster", async (importOriginal) => {
           : {}),
       })),
     // The turn's roster limit (`withRosterLimit`), as production's loadScopedRoster applies it.
-    loadScopedRoster: async (scope: AccessScope | null) => actual.withinRosterLimit(actual.scopeRoster(state.directory as never, scope)),
+    /*
+     * `t.rosterFails()`: a directory outage, as production has it (ported from the sibling app's pack, its audit of 29 Nov
+     * 2026, item 5). The never-throwing readers give an empty list, as production's do; this stand-in used to keep
+     * returning the staff, so the outage's "I couldn't find anyone on the directory" reply was never seen here.
+     */
+    loadScopedRoster: async (scope: AccessScope | null) => (loop.rosterFails ? [] : actual.withinRosterLimit(actual.scopeRoster(state.directory as never, scope))),
     // AGENT_LOOP_ENABLED: find_staff's roster read, the same people (`t.rosterFails()` makes it fail, as a directory outage would).
     readScopedRoster: async (scope: AccessScope) => {
       if (loop.rosterFails) throw new Error("The employee directory could not be read.");
@@ -1261,8 +1269,8 @@ function context(): ReplayContext {
     failDeletesOf: (table) => {
       faults.deleteTable = table;
     },
-    formsOnFileFail: () => {
-      faults.formsOnFile = true;
+    formsOnFileFail: (which = "all") => {
+      faults.formsOnFile = which;
     },
     summaryWrites: (summary) => {
       summaries.reply = summary;

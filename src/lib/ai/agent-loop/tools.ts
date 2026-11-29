@@ -16,7 +16,7 @@ import { businessToday, formatBusinessTime } from "@/lib/business-date";
 import { appConfig } from "./app-config";
 import { isoDate, monthDayToIso, readDates, sameDate, withoutDates, type ReadDate } from "./dates";
 import { candidateNameWords, chatFormsActor, formDateRangeFromInput, formKindFromText, ofKind } from "@/lib/forms/chat-form-records";
-import { formsOnFileSameDay, sameDayOnFileQuestion, type SameDayOnFile } from "@/lib/forms/same-incident";
+import { formsOnFileSameDay, sameDayOnFileQuestion, SameIncidentUncheckedError, sameIncidentUncheckedLine, type SameDayOnFile } from "@/lib/forms/same-incident";
 import { CURRENT_MESSAGE_ID, holdsPhrase, identifiedTurns, readEvidence, verifyEvidence, withoutMessageIdTags, type IdentifiedTurn } from "./evidence";
 import { personNamedInRequest, requestStart } from "./person-in-request";
 import { keptFormDate } from "./kept-form-date";
@@ -40,6 +40,7 @@ import {
   cardPersonThisRequestEnabled,
   formDateIsTodayEnabled,
   statedPlanStepsEnabled,
+  terminationIntakeEnabled,
   currentManualScopeEnabled,
   formEditPlainWordsEnabled,
   formEditSingleWriterEnabled,
@@ -60,6 +61,7 @@ import {
 } from "@/lib/config/chat-quality-flags";
 import { correctedText } from "@/lib/forms/typo-match";
 import { typedEmployeeName } from "@/lib/forms/typed-employee-name";
+import { isTerminationLetter } from "@/lib/forms/termination-letter";
 import type { AskResponse } from "@/lib/ai/types";
 import { findManualSection, manualSectionHeadings, withSectionsInForce, type ManualChunk } from "@/lib/forms/official-policy-manual";
 import { sectionWording } from "@/lib/forms/policy-citation";
@@ -188,7 +190,7 @@ export interface TurnReads {
  * once for the turn and shared by every read of the forms on file (a card's prior actions, its forms with HR, its
  * same-day forms, find_past_forms, …), instead of the same reads again before each. The same call with the same input
  * (the signed-in caller), so the same result. A failed read is never kept: the next reader reads again, as it would
- * have. Off, or outside a turn, each reader reads it itself, as before.
+ * have; so is one whose visibility is incomplete. Off, or outside a turn, each reader reads it itself, as before.
  */
 export function turnFormsActor(context: Pick<ToolContext, "actor" | "turn">): Promise<FormsActor | null> {
   const turn = context.turn;
@@ -196,9 +198,16 @@ export function turnFormsActor(context: Pick<ToolContext, "actor" | "turn">): Pr
   if (!turn.formsActor) {
     const read = chatFormsActor(context.actor);
     turn.formsActor = read;
-    read.catch(() => {
+    /*
+     * Not kept for the turn: a failed read, nor one whose visibility came back incomplete (audit, 28 Nov 2026, finding 3:
+     * a lookup behind it failed). The next reader reads again, as each would have with the flag off.
+     */
+    const forget = () => {
       if (turn.formsActor === read) turn.formsActor = undefined;
-    });
+    };
+    read.then((value) => {
+      if (value?.visibilityIncomplete) forget();
+    }, forget);
   }
   return turn.formsActor;
 }
@@ -400,9 +409,11 @@ export function offRosterNameQuestion(name: string): string {
 }
 
 /** What the model says its exit_evidence quote is (fix batch item 1); null when it said nothing or something else. */
-export type ExitEvidenceKind = "asks_for_exit_form" | "yes_to_exit_offer" | "resignation_told";
+/* termination_letter: TERMINATION_INTAKE_ENABLED only (port of Ask Bubbles); off, it is no kind, as before. */
+export type ExitEvidenceKind = "asks_for_exit_form" | "yes_to_exit_offer" | "resignation_told" | "termination_letter";
 export function exitEvidenceKind(value: unknown): ExitEvidenceKind | null {
   const kind = value && typeof value === "object" ? (value as { kind?: unknown }).kind : null;
+  if (kind === "termination_letter") return terminationIntakeEnabled() ? kind : null;
   return kind === "asks_for_exit_form" || kind === "yes_to_exit_offer" || kind === "resignation_told" ? kind : null;
 }
 
@@ -1324,26 +1335,96 @@ export function __setAgentLoopDirectoryForTests(read: (() => Promise<readonly Di
 
 export async function inactiveMatch(scope: AccessScope, typed: string): Promise<string | null> {
   const row = await inactiveMatchRow(scope, typed);
-  return row ? `${row.preferredFirstName?.trim() || row.firstName!.trim()} ${row.lastName!.trim()}` : null;
+  return row ? formerName(row) : null;
 }
 
-/** The one former employee in the login's scope the typed full name is (`inactiveMatch`), with their Woven salons (port from Ask Bubbles #1021, U26). */
-async function inactiveMatchRow(scope: AccessScope, typed: string) {
+/** The one former employee in the login's scope the typed name is (`formerEmployeeMatch`), with their Woven salons. */
+async function inactiveMatchRow(scope: AccessScope, typed: string): Promise<DirectoryRosterRow | null> {
+  const found = await formerEmployeeMatch(scope, typed);
+  return found.kind === "one" ? found.row : null;
+}
+
+/** A former employee's name as the reply says it: preferred first name, else first, and last. */
+function formerName(row: DirectoryRosterRow): string {
+  return `${row.preferredFirstName?.trim() || row.firstName!.trim()} ${row.lastName!.trim()}`;
+}
+
+/** What a typed name is among the former employees in the login's scope (E3): one person, several to ask about, or none. */
+export type FormerMatch =
+  | { readonly kind: "none" }
+  | { readonly kind: "one"; readonly row: DirectoryRosterRow; readonly name: string }
+  | { readonly kind: "ask"; readonly rows: readonly DirectoryRosterRow[]; readonly names: readonly string[]; readonly askExactly: string };
+
+/**
+ * E3 (owner's review, 28 Nov 2026): a former (terminated) employee was found only when the manager typed the exact full
+ * name; an active one gets near-miss, first-name and accent-tolerant matching. A former employee now gets the same
+ * matching the active roster does (`matchEmployeeName`, the app's own name check): an exact full name (any case, accents
+ * and apostrophes typed another way, any word order) is that person; a close spelling, a first name alone or a surname
+ * initial is ASKED ("Did you mean …?"), as it is for the active roster; and when more than one former employee fits, the
+ * manager is asked which. Never picked silently.
+ */
+export function formerMatchIn(rows: readonly DirectoryRosterRow[], typed: string): FormerMatch {
   const wanted = words(typed);
-  if (wanted.length < 2) return null;
+  const people = rows.filter((row) => row.firstName && row.lastName);
+  if (wanted.length === 0 || people.length === 0) return { kind: "none" };
+  // Every typed word a whole word of the name, in any order (the rule before E3, on folded names).
+  const whole = people.filter((row) => {
+    const own = words([row.firstName, row.preferredFirstName ?? "", row.lastName].join(" "));
+    return wanted.every((word) => own.includes(word));
+  });
+  if (wanted.length >= 2 && whole.length === 1) return { kind: "one", row: whole[0]!, name: formerName(whole[0]!) };
+  let candidates: DirectoryRosterRow[] = whole.length > 1 ? whole : [];
+  if (candidates.length === 0) {
+    const roster: RosterEmployee[] = people.map((row) => ({ id: row.id, firstName: row.firstName!, lastName: row.lastName!, preferredFirstName: row.preferredFirstName ?? null, salonIds: row.salonIds }));
+    const match = matchEmployeeName(typed, roster);
+    if (match.kind === "exact") {
+      const row = people.find((entry) => entry.id === match.employee.id)!;
+      return { kind: "one", row, name: formerName(row) };
+    }
+    if (match.kind === "confirm") candidates = match.candidates.map((candidate) => people.find((entry) => entry.id === candidate.employee.id)!).filter(Boolean);
+    if (candidates.length === 0 && whole.length === 1) candidates = whole;
+  }
+  if (candidates.length === 0) return { kind: "none" };
+  /* Two former employees with one name are told apart by their salon, as find_staff tells two active ones apart. */
+  const labelled = candidates.map((row) => {
+    const shared = candidates.filter((other) => formerName(other).toLowerCase() === formerName(row).toLowerCase()).length > 1;
+    const salon = shared && row.salonIds[0] ? salonLabel(row.salonIds[0]) : null;
+    return salon ? `${formerName(row)} at ${salon}` : formerName(row);
+  });
+  const names = [...new Set(labelled)];
+  const bold = names.map((name) => `**${name}**`);
+  const askExactly = names.length === 1
+    ? `Did you mean **${names[0]}**? ${names[0]} shows as no longer active in ${staffSystem()}. Reply "yes" to use **${names[0]}**, or give me the full name.`
+    : `Which former employee is this for: ${bold.length <= 2 ? bold.join(" or ") : `${bold.slice(0, -1).join(", ")} or ${bold.at(-1)}`}? Each shows as no longer active in ${staffSystem()}.`;
+  return { kind: "ask", rows: candidates, names, askExactly };
+}
+
+/**
+ * `formerMatchIn` over the former employees the login could see while they were active (a salon login's salons, the
+ * salons a district or region covers, every salon for a global login); none on a read failure.
+ */
+export async function formerEmployeeMatch(scope: AccessScope, typed: string): Promise<FormerMatch> {
+  if (words(typed).length === 0) return { kind: "none" };
   try {
     /* E2: a district or region login looks at the salons it covers, as a salon login looks at its own. */
     const allowed = scope.level === "global" ? null : new Set((await import("@/lib/forms/location-scope")).authorizedSalonIds(scope));
-    if (allowed && allowed.size === 0) return null;
+    if (allowed && allowed.size === 0) return { kind: "none" };
     const rows = (await (directoryForTests ?? appConfig().roster.readDirectory)()).filter((row) => row.employmentStatus === "terminated" && row.firstName && row.lastName && (!allowed || row.salonIds.some((id) => allowed.has(id))));
-    const hits = rows.filter((row) => {
-      const own = words([row.firstName, row.preferredFirstName ?? "", row.lastName].join(" "));
-      return wanted.every((word) => own.includes(word));
-    });
-    return hits.length === 1 ? hits[0]! : null;
+    return formerMatchIn(rows, typed);
   } catch {
-    return null;
+    return { kind: "none" };
   }
+}
+
+/** find_staff's answer when the typed name fits former employees that must be asked about (E3). */
+function formerEmployeeQuestion(typed: string, found: Extract<FormerMatch, { kind: "ask" }>): ToolResult {
+  return {
+    reason_code: "former_employee_to_confirm",
+    matches: [],
+    former_employees: found.names,
+    ask_exactly: found.askExactly,
+    note: `"${typed}" is nobody on the active staff list, and ${found.names.length === 1 ? "is close to a former employee" : `fits ${found.names.length} former employees`} (no longer active in ${staffSystem()}). Ask the manager, in these words: ${found.askExactly} Never choose one yourself. When the manager answers with one of these names (or "yes"), call find_staff again with that full name.`,
+  };
 }
 
 const ROSTER_FAILED = "The staff roster could not be loaded just now, so nobody could be looked up. Say so to the manager; do not guess a name.";
@@ -1727,6 +1808,9 @@ export async function findStaff(context: ToolContext, input: { name?: unknown; p
       const holdsName = named.ok && !isJobTitlePhrase(typed) && holdsPhrase(String((input.person_evidence as { quote: string }).quote), typed);
       if (holdsName) {
         const shown = typed.replace(/\s+/g, " ").trim();
+        /* E3: a first name alone, or a name the off-roster reading does not take, can still be a former employee: asked. */
+        const former = await formerEmployeeMatch(context.actor.scope, shown);
+        if (former.kind === "ask") return formerEmployeeQuestion(shown, former);
         /*
          * The answer bridge (QA's ruling, 16 Nov 2026; Pau: every answer is used): this offer asks for the full name, so it
          * is recorded like a Did-you-mean, and a full name given in the next message confirms <shown> as that person.
@@ -1756,7 +1840,10 @@ export async function findStaff(context: ToolContext, input: { name?: unknown; p
      * gets the card at once with the typed name, and the reply says it is not on the Woven staff list. A person at a
      * salon outside the manager's scope is read the same way (the roster is scoped): their existence is never shown.
      */
-    const inactive = await inactiveMatch(context.actor.scope, person);
+    /* E3: a former employee is matched as the active roster is; several, or a close spelling, are asked about. */
+    const former = await formerEmployeeMatch(context.actor.scope, person);
+    if (former.kind === "ask") return formerEmployeeQuestion(person, former);
+    const inactive = former.kind === "one" ? former.name : null;
     return { reason_code: "not_on_roster", matches: [], not_on_roster: person, staff_list: context.actor.scope.level === "salon" ? `your ${locationWord()}'s` : "the", ...(inactive ? { inactive_in_woven: inactive } : {}), note: `Not on the ${staffSystem()} staff list${inactive ? ` (no longer active in ${staffSystem()})` : ""}. Propose the card now with employee_name "${person}" as typed, and say so as the rules book's Card replies teach.` };
   }
   /* A first name alone is confirmed before it goes on a form, as today ("Is this for **Rhea Calloway**?"). */
@@ -2056,6 +2143,7 @@ async function findFormsInPeriod(context: ToolContext, input: { form?: unknown; 
   const actor = await turnFormsActor(context).catch(() => undefined);
   if (actor === undefined) return { reason_code: "read_failed", error: `${appConfig().formsPageName} could not be read just now. Say so; do not say there are no forms.` };
   if (actor === null) return { reason_code: "scope", error: `This manager's role cannot view ${appConfig().formsPageName}, so past forms cannot be listed.` };
+  if (actor.visibilityIncomplete) visibilityIncompleteFor.add(context);
   try {
     const read = await listInstances(PERIOD_READ_LIMIT, {
       ...instanceListFilterFor(actor),
@@ -2121,6 +2209,7 @@ async function findFormsByTopic(context: ToolContext, input: { form?: unknown; d
   const actor = await turnFormsActor(context).catch(() => undefined);
   if (actor === undefined) return { reason_code: "read_failed", error: `${appConfig().formsPageName} could not be read just now. Say so; do not say there are no forms.` };
   if (actor === null) return { reason_code: "scope", error: `This manager's role cannot view ${appConfig().formsPageName}, so past forms cannot be searched.` };
+  if (actor.visibilityIncomplete) visibilityIncompleteFor.add(context);
   try {
     const read = await listInstances(PERIOD_READ_LIMIT, {
       ...instanceListFilterFor(actor),
@@ -2171,7 +2260,21 @@ async function findFormsByTopic(context: ToolContext, input: { form?: unknown; d
   }
 }
 
-export async function findPastForms(context: ToolContext, input: { employee_name?: unknown; form?: unknown; date?: unknown; date_from?: unknown; date_to?: unknown; about?: unknown; forms_on_file_evidence?: unknown; open?: unknown }, effects?: ToolEffects): Promise<ToolResult> {
+/** The turns whose forms visibility could not be fully read (audit, 28 Nov 2026, finding 3), for find_past_forms' note. */
+const visibilityIncompleteFor = new WeakSet<ToolContext>();
+
+/**
+ * find_past_forms, and when a lookup behind whose forms this manager reads failed (`visibilityIncomplete`), a plain note
+ * that the list may be missing forms (finding 3). Unchanged when every read worked.
+ */
+export async function findPastForms(context: ToolContext, input: Parameters<typeof findPastFormsRead>[1], effects?: ToolEffects): Promise<ToolResult> {
+  visibilityIncompleteFor.delete(context);
+  const result = await findPastFormsRead(context, input, effects);
+  if (!visibilityIncompleteFor.has(context) || "reason_code" in result) return result;
+  return { ...result, visibility_incomplete: `Some of the ${appConfig().locationWord}s this manager can see could not be checked just now, so these forms may not be all of them. Say so plainly; never say a form does not exist because it is not listed.` };
+}
+
+async function findPastFormsRead(context: ToolContext, input: { employee_name?: unknown; form?: unknown; date?: unknown; date_from?: unknown; date_to?: unknown; about?: unknown; forms_on_file_evidence?: unknown; open?: unknown }, effects?: ToolEffects): Promise<ToolResult> {
   const typed = typeof input.employee_name === "string" ? input.employee_name.trim() : "";
   /* FORM_TOPIC_SEARCH_ENABLED (Pau, 21 Nov 2026): a topic with no employee searches every visible form's saved text. */
   const topicAsked = typed === "" && input.open !== true && typeof input.about === "string" && input.about.trim() !== "";
@@ -2204,6 +2307,7 @@ export async function findPastForms(context: ToolContext, input: { employee_name
   const actor = await turnFormsActor(context).catch(() => undefined);
   if (actor === undefined) return { reason_code: "read_failed", error: `${appConfig().formsPageName} could not be read just now. Say so; do not say there are no forms.` };
   if (actor === null) return { reason_code: "scope", error: `This manager's role cannot view ${appConfig().formsPageName}, so past forms cannot be listed.` };
+  if (actor.visibilityIncomplete) visibilityIncompleteFor.add(context);
   /*
    * Batch G (QA's addition 2): the typed name is one roster person's preferred or legal name, so forms under the other
    * one are theirs too ("Jo Quill" finds the forms filed as "Josephine Quill"). Never another roster person's.
@@ -3318,16 +3422,19 @@ async function finalizedPriorsOnFile(context: ToolContext, person: RosterEmploye
 }
 
 /* Port of Ask Bubbles #1123 (Pau's review, 24 Nov 2026 PHT, via QA): this person's form of this kind on file for one date (`same-incident.ts`), by roster id as find_past_forms reads them. The open form being edited is not another one. */
-async function sameDayFormsOnFile(context: ToolContext, person: RosterEmployee, roster: readonly RosterEmployee[], templateKey: string, formDate: string, createPermission?: string): Promise<SameDayOnFile[]> {
+/* Null when the forms on file could not be read (audit, 28 Nov 2026, finding 5): the card says it could not check. The caller is read once for the turn (`turnFormsActor`); a failed read is not kept, and still means "could not check", never "none on file". */
+async function sameDayFormsOnFile(context: ToolContext, person: RosterEmployee, roster: readonly RosterEmployee[], templateKey: string, formDate: string, createPermission?: string): Promise<SameDayOnFile[] | null> {
+  const read = await turnFormsActor(context).catch(() => "failed" as const);
+  if (read === "failed") return null;
   /*
    * SAME_INCIDENT_CREATOR_READ_ENABLED (QA's silent-failure scan, 29 Nov 2026): a manager whose role may not open Form
    * Monitoring reads, for this check only, as Create's gate does (the form's create permission), so the question Create
-   * would ask on the card is asked here in the chat. Off, as before: no Form Monitoring, nothing read.
+   * would ask on the card is asked here in the chat. A failed read is "could not check", as above. Off, as before: no
+   * Form Monitoring, nothing read.
    */
-  const creatorRead = Boolean(createPermission) && (await import("@/lib/config/chat-quality-flags")).sameIncidentCreatorReadEnabled();
-  const actor =
-    (await turnFormsActor(context).catch(() => undefined)) ??
-    (creatorRead ? await (await import("@/lib/forms/chat-form-records")).chatFormCreatorActor(context.actor, createPermission!).catch(() => undefined) : undefined);
+  const creatorRead = !read && Boolean(createPermission) && (await import("@/lib/config/chat-quality-flags")).sameIncidentCreatorReadEnabled();
+  const actor = read ?? (creatorRead ? await (await import("@/lib/forms/chat-form-records")).chatFormCreatorActor(context.actor, createPermission!).catch(() => "failed" as const) : null);
+  if (actor === "failed") return null;
   if (!actor) return [];
   const names = fullNamesOf(person);
   return formsOnFileSameDay(actor, {
@@ -3336,6 +3443,9 @@ async function sameDayFormsOnFile(context: ToolContext, person: RosterEmployee, 
     templateKey,
     formDate,
     except: [context.openFormId],
+  }).catch((error: unknown) => {
+    if (error instanceof SameIncidentUncheckedError) return null;
+    throw error;
   });
 }
 
@@ -4837,7 +4947,17 @@ export async function proposeForm(
     const offerRecord = context.exitOffered ?? null;
     const offeredThisPerson = Boolean(offerRecord && ((employee.id && offerRecord.employeeKey === personKey(employee.id)) || offerRecord.nameKey === personKey(employee.name)));
     const answersOffer = kind === "yes_to_exit_offer" && check.ok && check.turn.index === turns.length - 1 && turns[turns.length - 2]?.role === "assistant" && offeredThisPerson;
-    if (kind !== "asks_for_exit_form" && !answersOffer) {
+    /*
+     * TERMINATION_INTAKE_ENABLED (port of Ask Bubbles: QA's 17k live test, 12 Nov 2026): a termination letter the manager
+     * pasted, written to the person, is their record of the separation and asks for the exit form. The quote must be the
+     * letter's own sentence that ends the employment, never a question about terminating (`forms/termination-letter.ts`).
+     */
+    const fromLetter = kind === "termination_letter" && check.ok && isTerminationLetter(readEvidence(input.exit_evidence)?.quote ?? "");
+    if (kind === "termination_letter" && !fromLetter) {
+      if (effects) effects.exitOffered = offered;
+      return { exit_not_stated: true, reason_code: "exit_not_stated", evidence: "not_a_termination_letter", ask_exactly: offer, note: "exit_evidence kind termination_letter quotes the pasted letter's own sentence that ends the employment (\"Your employment with … is terminated …\"); these words are not one. Make no card: say what you understood in a few words and end the reply with ask_exactly." };
+    }
+    if (kind !== "asks_for_exit_form" && !answersOffer && !fromLetter) {
       if (effects) effects.exitOffered = offered;
       return { exit_not_stated: true, reason_code: "exit_not_stated", evidence: kind === null ? "exit_kind_missing" : "exit_offer_not_answered", ask_exactly: offer, note: "exit_evidence needs its kind: asks_for_exit_form (the manager's words ask for the exit form or its paperwork), yes_to_exit_offer (this message says yes to your offer of it, right after you asked), or resignation_told (a resignation told, no ask: make no card and end the reply with ask_exactly)." };
     }
@@ -6221,6 +6341,18 @@ export async function proposeForm(
   const sameDayDate = card.formDate ?? null;
   if (sameDayKinds.has(template.key) && sameDayDate && sameDayPerson && !onScreenSameDay && !separateStated) {
     const onFile = await sameDayFormsOnFile(context, sameDayPerson, read.kind === "read" ? read.roster : [], template.key, sameDayDate, template.requiredPermission);
+    /*
+     * THE FORMS ON FILE COULD NOT BE READ (audit, 28 Nov 2026, finding 5): it is not known whether this incident is
+     * already on file, so the card is not made, never silently; the reply says it could not check and to try again.
+     */
+    if (onFile === null) {
+      const ask = sameIncidentUncheckedLine(replyNameFor(card.employeeName ?? employee.name, read.kind === "read" ? read.roster : [], extractEmployeeNames(managerTurns(context)), employee.id ?? null), card.templateName ?? template.name, sameDayDate);
+      effects.replyMustAsk = ask;
+      return {
+        reason_code: "same_incident_unchecked", error: `The forms on file could not be read just now, so it is not known whether ${employee.name} already has this form for ${sameDayDate}. The card was not made. Say so and end your reply with ask_exactly, exactly; never say there is none on file.`,
+        ask_exactly: ask,
+      };
+    }
     if (onFile.length > 0) {
       /* SAME_INCIDENT_CREATOR_READ_ENABLED: a manager who may not open Form Monitoring is never offered to open the form. */
       const creatorRead = (await import("@/lib/config/chat-quality-flags")).sameIncidentCreatorReadEnabled();
@@ -6471,7 +6603,16 @@ export async function proposeForm(
       const followUp = followUpForCard({ corrective, formDate: card.formDate ?? today, managerWords, today });
       return followUp ? { follow_up_on_create: { date: followUp.date, say_exactly: followUp.line } } : {};
     })()),
-    ...(offRosterName ? { off_roster_name: employee.name, staff_list: context.actor.scope.level === "salon" ? `your ${locationWord()}'s` : "the", ...((await inactiveMatch(context.actor.scope, employee.name)) ? { inactive_in_woven: true } : {}) } : {}),
+    ...(offRosterName ? await (async () => {
+      const former = await formerEmployeeMatch(context.actor.scope, employee.name);
+      return {
+        off_roster_name: employee.name,
+        staff_list: context.actor.scope.level === "salon" ? `your ${locationWord()}'s` : "the",
+        ...(former.kind === "one" ? { inactive_in_woven: true } : {}),
+        /* E3: the typed name fits former employees to ask about (several, or a close spelling): the reply asks, never picks. */
+        ...(former.kind === "ask" ? { former_employee_question: { ask_exactly: former.askExactly, note: `${employee.name} is nobody on the active staff list and ${former.names.length === 1 ? "is close to a former employee" : `fits ${former.names.length} former employees`} (no longer active in ${staffSystem()}). End the reply with ask_exactly, once; never choose one yourself.` } } : {}),
+      };
+    })() : {}),
     ...(personId && effects.nameLines?.[personId] ? { name_from_staff_list: employee.name } : {}),
     /* Pau's name ruling (15 Nov 2026): the card uses the preferred name; the reply says the Woven legal name once. */
     ...(employee.id && read.kind === "read" && (() => {

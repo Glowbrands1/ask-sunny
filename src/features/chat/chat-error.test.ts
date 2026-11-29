@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { AiError } from "@/lib/ai/errors";
+import { MODEL_BUSY_MESSAGE } from "@/lib/ai/model-retry";
 import { chatErrorTitle, toChatTurnError } from "./chat-error";
 
 /**
@@ -44,6 +45,13 @@ describe("toChatTurnError", () => {
     expect(turn.kind).toBe("model_failed");
     expect(turn.retryable).toBe(true);
     expect(turn.message).toContain("Nothing was answered from memory");
+  });
+
+  it("MODEL_RETRY: keeps the server's busy message for an overloaded model, so the manager knows to send it again (29 Nov 2026)", () => {
+    const turn = toChatTurnError(new AiError("model_failed", MODEL_BUSY_MESSAGE, 503), QUESTION);
+    expect(turn).toMatchObject({ kind: "model_failed", message: MODEL_BUSY_MESSAGE, retryable: true });
+    // Any other 503 model failure (the browser could not reach the app) keeps the generic line, as before.
+    expect(toChatTurnError(new AiError("model_failed", "Ask Sunny could not be reached. Check your connection and try again.", 503), QUESTION).message).toContain("Nothing was answered from memory");
   });
 
   it("maps a rate limit to its own retryable state, not a generic failure", () => {

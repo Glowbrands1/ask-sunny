@@ -7,7 +7,7 @@ import { Bell } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger, Tooltip } from "@/components/ui/overlays";
-import { followUpFormId, type AppNotification, type BellData } from "@/lib/notifications/types";
+import { BELL_UNAVAILABLE_TEXT, followUpFormId, type AppNotification, type BellData } from "@/lib/notifications/types";
 import { cn } from "@/lib/utils/cn";
 
 import { dismissNotificationsAction, markNotificationsReadAction, markNotificationsUnreadAction } from "./actions";
@@ -213,6 +213,7 @@ export function NotificationBell({
         className="w-[min(22rem,calc(100vw-1.5rem))] p-0"
       >
         <NotificationsPanel
+          {...(data.unavailable ? { emptyText: BELL_UNAVAILABLE_TEXT } : {})}
           rows={items.map((n) => {
             const formId = followUpFormId(n);
             const done = settledHere.get(n.id);

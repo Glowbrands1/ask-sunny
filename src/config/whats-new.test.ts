@@ -118,6 +118,18 @@ describe("What's New", () => {
     }
   });
 
+  it("an admins-and-HR entry is seen by the admin console roles and by HR's notice list, by nobody else", () => {
+    const entries = ENTRIES.filter((entry) => entry.visibleTo === "admins_and_hr");
+    expect(entries.length, "the Woven hire and termination entries are admins-and-HR").toBeGreaterThan(0);
+    for (const entry of entries) {
+      for (const role of ROLES) {
+        const told = whatsNewFor(role, can).some((release) => release.entries.includes(entry));
+        expect(told, `${role}: ${entry.title}`).toBe(canAccessAdminConsole(role));
+        expect(whatsNewFor(role, can, WHATS_NEW, { hr: true }).some((release) => release.entries.includes(entry)), `HR as ${role}: ${entry.title}`).toBe(true);
+      }
+    }
+  });
+
   it("a lead line replaces Before, plain words; Beta marks a feature still being tested (Pau, 28 Nov 2026)", () => {
     for (const entry of ENTRIES) {
       if (entry.lead === undefined) continue;
@@ -125,9 +137,21 @@ describe("What's New", () => {
       expect(entry.lead.trim().length, entry.title).toBeGreaterThan(10);
       expect(entry.lead, entry.title).not.toMatch(CODE_WORDS);
     }
+    // Changed on purpose (Pau, 28 Nov 2026: "lets just remove this in the whats new"): the hand-off entry no longer has
+    // a lead line saying who can take a follow-up; it keeps its Beta badge.
     const handOff = ENTRIES.find((entry) => entry.title === "Hand a follow-up to someone else")!;
-    expect(handOff.lead).toMatch(/^Can't do the follow-up yourself\?/);
+    expect(handOff.lead).toBeUndefined();
     expect(handOff.beta).toBe(true);
+  });
+
+  it("\"add in whats new the log in please for new hires they get log in sent to inbox email connected to woven\" (Pau, 28 Nov 2026): its own entry, said once", () => {
+    const signIn = ENTRIES.filter((entry) => /sign-in link/i.test(entry.now));
+    expect(signIn.map((entry) => entry.title)).toEqual(["New managers get their sign-in link by email"]);
+    const [entry] = signIn;
+    expect(entry.now).toMatch(/email address on their Woven record/);
+    expect(entry.now).toMatch(/One goes out an hour/);
+    expect(entry.now).toMatch(/Tanning Consultants do not get one/);
+    expect(entry.visibleTo).toBe("admins_and_hr");
   });
 
   it("is Ask Sunny's own list: no sibling-app words", () => {

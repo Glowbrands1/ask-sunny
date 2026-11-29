@@ -2,7 +2,7 @@ import "server-only";
 
 import { getSupabaseAdmin } from "@/lib/supabase/server";
 
-import { PINNED_REQUEST_KIND, pinnedIds } from "./pinned";
+import { PINNED_REQUEST_KIND, pinnedIds, readPinnedIds } from "./pinned";
 import { safeNotificationHref, type AppNotification, type BellData, type NewNotification } from "./types";
 
 /**
@@ -84,8 +84,13 @@ async function unpinned(to: string, ids: string[] | null, unreadOnly: boolean): 
   const { data, error } = await query;
   if (error) throw new Error(`Could not read notifications: ${error.message}`);
   const rows = (data ?? []) as { id: string; kind: string; href: string | null }[];
-  const pinned = await pinnedIds(rows);
-  return rows.map((r) => r.id).filter((id) => !pinned.has(id));
+  /*
+   * FAILS CLOSED (audit, 28 Nov 2026, finding 8): if which forms still wait for HR cannot be read, nothing is marked read
+   * or removed, so Mark all as read or Clear all never clears HR's pending requests during a blip.
+   */
+  const pinned = await readPinnedIds(rows);
+  if (!pinned.ok) throw new Error("Could not check which notifications are still waiting for HR, so nothing was changed.");
+  return rows.map((r) => r.id).filter((id) => !pinned.ids.has(id));
 }
 
 /**

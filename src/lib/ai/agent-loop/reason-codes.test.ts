@@ -50,6 +50,8 @@ const KNOWN = new Set([
   // Added on purpose (QA, the live set on #1064, 16 Nov 2026): an answer to the card's name check keeps its form; a close
   // spelling the manager typed is asked even when the model chose the roster person's id.
   "name_answer_keeps_form", "close_spelling_not_confirmed",
+  // Added on purpose (E3, owner's review, 28 Nov 2026): find_staff asks which former employee, or confirms a close one.
+  "former_employee_to_confirm",
   // Added on purpose (QA, 16 Nov 2026; Runner 2's c014 T6): a heading on a non-CA card that the manager never named for it.
   "policy_not_for_this_card",
   // Added on purpose (Pau's job-title rule via QA, 23 Nov 2026): a job_title with no instruction quoted, or said beside the name.
@@ -58,6 +60,8 @@ const KNOWN = new Set([
   "card_account_missing",
   // Added on purpose (QA's item 9, 22 Nov 2026; Ask Bubbles' R21): a bare "Yes" that answers no policy question never sets one.
   "yes_sets_no_policy",
+  // Added on purpose (audit of silent failures, 28 Nov 2026, finding 5): the same-incident check could not read the forms on file.
+  "same_incident_unchecked",
   // QA (16 Nov 2026, live group E): an edit asked for a form type with forms on file and another card on screen.
   "edit_asked_forms_on_file",
   // Added on purpose (QA, 23 Nov 2026, the live duplicate exit form): an exit card for a person who already has an exit form on file.

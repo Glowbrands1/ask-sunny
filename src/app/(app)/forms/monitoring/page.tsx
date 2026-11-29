@@ -25,7 +25,7 @@ import {
   instanceListFilterFor,
   withoutUnreadable,
 } from "@/lib/forms/instance-scope";
-import { pageFormsAccess } from "@/lib/forms/page-scope";
+import { FORMS_VISIBILITY_INCOMPLETE_NOTICE, pageFormsAccess } from "@/lib/forms/page-scope";
 import { mayDeleteFinalizedForm } from "@/lib/forms/finalized-delete";
 import type { Permission } from "@/types";
 import { HrApprovalTabs, HrApprovedList, HrQueueList, MyFormsWithHr, SiblingHrQueueList } from "@/features/forms/hr-approval-lists";
@@ -275,6 +275,15 @@ export default async function FormMonitoringPage({
           />
         ) : null}
         {!hrView ? <MyFormsWithHr rows={myWithHr} /> : null}
+        {/*
+         * A LOOKUP BEHIND WHOSE FORMS FAILED (audit, 28 Nov 2026, finding 3): the list may be missing salons this person
+         * reads, so it says so instead of passing for every form (`resolveFormsVisibility`'s onIncomplete).
+         */}
+        {access.actor.visibilityIncomplete ? (
+          <Notice tone="attention" title="Couldn't load all forms just now">
+            {FORMS_VISIBILITY_INCOMPLETE_NOTICE}
+          </Notice>
+        ) : null}
 
         {approvedView ? (
           <HrApprovedList
