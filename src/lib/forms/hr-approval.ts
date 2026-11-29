@@ -14,7 +14,7 @@ import {
   ringBells,
   withoutUnread,
 } from "./hr-approval-bells";
-import { accountEmail, listHrApprovers, resolveHrApprover } from "./hr-approval-approvers";
+import { accountEmail, listHrApprovers, readHrApprovers, resolveHrApprover } from "./hr-approval-approvers";
 import {
   HR_STATE_LABEL,
   approvableFromSentBack,
@@ -72,6 +72,22 @@ export class HrApprovalError extends Error {
   }
 }
 
+/** What the card shows when Finalize could not check whether the form goes to HR (`HrApprovalUncheckedError`). */
+export const HR_APPROVAL_UNCHECKED_MESSAGE = "I couldn't check HR approval just now, so the form wasn't finalized. Please try again in a moment.";
+export const HR_APPROVAL_UNCHECKED = "hr_approval_unchecked";
+
+/**
+ * FINALIZE COULD NOT CHECK HR APPROVAL (audit, 28 Nov 2026): the approver list could not be read, so whether this form
+ * must go to HR is unknown. It is not finalized, and stays a draft; 503, so the card says to try again.
+ */
+export class HrApprovalUncheckedError extends HrApprovalError {
+  readonly code = HR_APPROVAL_UNCHECKED;
+  constructor() {
+    super(HR_APPROVAL_UNCHECKED_MESSAGE, 503);
+    this.name = "HrApprovalUncheckedError";
+  }
+}
+
 const NOTE_LIMIT = 4000;
 
 function cleanNote(note: unknown): string | null {
@@ -105,10 +121,16 @@ export async function finalizeGoesToHr(actor: FormsActor, instance: InstanceRow)
   if (!hrApprovalEnabled() || !actor.verified || actor.hrApprover === true) return false;
   if (instance.status !== "draft") return false;
   /*
-   * NO APPROVER, NO HOLD. With the flag on and nobody on `form_hr_approvers` (or the list unreadable), a form sent to
-   * HR would wait with nobody able to approve it — so Finalize finalizes as before until an approver exists.
+   * NO APPROVER, NO HOLD. With the flag on and nobody on `form_hr_approvers`, a form sent to HR would wait with nobody
+   * able to approve it — so Finalize finalizes as before until an approver exists.
+   *
+   * AN UNREADABLE LIST IS NOT "NOBODY" (audit, 28 Nov 2026): a failed read used to read as no approvers, so a database
+   * blip finalized a Corrective Action without HR. Now Finalize is refused, the form stays a draft, and the manager is
+   * told to try again (`HrApprovalUncheckedError`).
    */
-  if ((await listHrApprovers()).length === 0) return false;
+  const approvers = await readHrApprovers();
+  if (!approvers.ok) throw new HrApprovalUncheckedError();
+  if (approvers.approvers.length === 0) return false;
   // By the template's id, which every form row carries: the template's own permission decides (`templateRoutesToHr`).
   const { data, error } = await getSupabaseAdmin()
     .from("form_templates")
@@ -466,10 +488,15 @@ export async function hrApprovalViewFor(actor: FormsActor, instance: InstanceRow
   if (error) throw new Error(`Could not read the approval history: ${error.message}`);
   // HR is named "HR"; the creator and anyone who sent it are named by their directory name.
   const rows = (data ?? []) as { action: string; actor: string; note: string | null; created_at: string }[];
-  const approverIds = new Set((await listHrApprovers()).map((approver) => approver.id));
+  const approverRead = await readHrApprovers();
+  const approverIds = new Set(approverRead.ok ? approverRead.approvers.map((approver) => approver.id) : []);
   const names = new Map<string, string>();
   for (const id of new Set(rows.map((row) => row.actor))) {
-    if (id !== actor.id && !approverIds.has(id)) names.set(id, await displayName(id));
+    /*
+     * HR stays "HR" when the approver list could not be read (audit, 28 Nov 2026): only the form's creator is named
+     * then, so an approver is never shown by their own name to the manager.
+     */
+    if (id !== actor.id && !approverIds.has(id) && (approverRead.ok || id === instance.createdBy)) names.set(id, await displayName(id));
   }
   const history = rows.map((row) => ({
     action: row.action,
