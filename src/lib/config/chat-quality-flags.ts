@@ -4816,6 +4816,19 @@ export function adviceAskNotAccountEnabled(): boolean {
 }
 
 /**
+ * GENERAL_ADVICE (the owner, 28 Nov 2026, asked "Should the AI give clearly labelled general advice when company
+ * documents don't cover something? Never for policy, pay or legal.": "yes"; default off): when the company documents
+ * have nothing on a general management question ("how do I run a good team huddle?"), the agent loop and the chat may
+ * give short general advice under "General advice (not from <brand> documents):". Never on company policy, pay, wages,
+ * benefits, scheduling rules, discipline or Corrective Action levels, legal or HR-legal questions (those say it is not
+ * in the documents and point to HR or their manager), never mixed into a cited answer, never on a form card
+ * (`ai/general-advice.ts`). Off, as before: "not in the knowledge base".
+ */
+export function generalAdviceEnabled(): boolean {
+  return envFlag("GENERAL_ADVICE_ENABLED");
+}
+
+/**
  * GROUP_WORDS_NOT_A_NAME_ENABLED (coding 6, 11 Nov 2026; default off; ported from the sibling app's Problem 19, its
  * production, 10 Nov 2026; reproduced here by the replay case): "I want the same form for multiple employees" put
  * "multiple employees" on the coaching card as the employee. On, a group of people ("multiple employees", "my
