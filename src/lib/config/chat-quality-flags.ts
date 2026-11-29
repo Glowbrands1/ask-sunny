@@ -4540,6 +4540,17 @@ export function whatHappenedNoCreateEnabled(): boolean {
 }
 
 /**
+ * WRITE_UP_LEAD_NOT_ACCOUNT_ENABLED (QA's October triage of #167, 10 Nov 2026; default off). "write up <employee> for
+ * cell phone use" gave the Corrective Action card the Observation of Offense "write up <employee> for cell phone use",
+ * the raw message: the request's verb and the employee's name stayed in. On: an Observation sentence that opens "write
+ * up <employee> for …" keeps only the account after "for" ("Cell phone use") (`ai/write-up-observation.ts`). Off, as
+ * before.
+ */
+export function writeUpLeadNotAccountEnabled(): boolean {
+  return envFlag("WRITE_UP_LEAD_NOT_ACCOUNT_ENABLED");
+}
+
+/**
  * CA_PROCEDURE_BASIS_ENABLED (Pau via QA, 5 Nov 2026, sf-b6 in the sibling app; default
  * off; same flag in both apps). A Corrective Action for closing a register
  * early and turning away a customer came back with Standards of Conduct
