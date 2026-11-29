@@ -143,7 +143,7 @@ import {
   suggestedTemplateKeys,
 } from "@/lib/forms/form-opportunity";
 import { type TemplateSummary } from "@/lib/forms/repository";
-import type { PriorFormOnFile, PriorFormsReading } from "@/lib/forms/prior-forms-lines";
+import { priorFormsUncheckedLine, type PriorFormOnFile, type PriorFormsReading } from "@/lib/forms/prior-forms-lines";
 import { signedDate } from "@/lib/forms/prior-actions";
 import { activePermissionMatrix, hasPermission } from "@/lib/permissions";
 import type {
@@ -2438,6 +2438,11 @@ function possibleOnFileNote(
   reading: PriorFormsReading,
   priorActions: readonly string[],
 ): string | null {
+  /*
+   * THE FORMS ON FILE COULD NOT BE READ (audit, 28 Nov 2026): said plainly, never as "nothing on file", and the manager
+   * is asked to check Prior actions (`priorFormsUncheckedLine`; the agent loop's propose_form says the same).
+   */
+  if (reading.unavailable) return priorFormsUncheckedLine(`**${proposal.employeeName}**`);
   const possible = reading.possible.filter(
     (form) => !priorActions.some((line) => line.includes(signedDate(form.formDate))),
   );
