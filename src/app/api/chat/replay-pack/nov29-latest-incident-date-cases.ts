@@ -20,7 +20,7 @@ const REPORT = `QA's silent-failure scan, 29 Nov 2026: "coaching for <P> for clo
 const ODESSA: DirectoryRow = { id: "e-odessa-pellham", firstName: "Odessa", lastName: "Pellham", preferredFirstName: null, employmentStatus: "active", salonIds: ["loc-0309"], positionName: "Tanning Consultant" };
 const OPEN = { open: "the card has no date and the reply asks \"Which date goes on the form?\"" };
 
-type Facts = { dated_latest?: { date?: string; say_exactly?: string }; same_day_on_file?: unknown };
+type Facts = { dated_latest?: { date?: string; say_exactly?: string }; dated_chosen?: { say_exactly?: string }; same_day_on_file?: unknown };
 type Result = { card?: unknown; reason_code?: string; ask_exactly?: string; facts?: Facts } | null;
 const proposeResults = (views: readonly LoopView[]) =>
   views.flatMap((view) => view.results.filter((result) => result.tool === "propose_form")).map((result) => result.output as Result);
@@ -132,6 +132,8 @@ export const NOV29_LATEST_INCIDENT_DATE_CASES: ReplayCase[] = [
       }));
       expect((thread.proposal as { formDate?: string | null } | null)?.formDate ?? null, "the date the account names is lost").toBe("2026-11-07");
       expect(proposeResults(model.views).some((result) => result?.facts?.dated_latest !== undefined), "a chosen date is said to be the latest").toBe(false);
+      // Live check (29 Nov 2026): the reply offered one other date and dropped the rest; the line now names every one.
+      if (process.env[FLAG] === "true") expect(proposeResults(model.views).at(-1)?.facts?.dated_chosen?.say_exactly, "the reply is not given a line offering the other date").toBe("Dated 11/07/2026 (when it happened); say if you want 11/12/2026.");
     },
   },
   {

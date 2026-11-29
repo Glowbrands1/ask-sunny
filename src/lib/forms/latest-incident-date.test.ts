@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { appConfig } from "@/lib/ai/agent-loop/app-config";
 import { rulesBookText } from "@/lib/ai/agent-loop/rules-book";
-import { latestDateLine } from "@/lib/ai/agent-loop/tools";
+import { chosenDateLine, latestDateLine } from "@/lib/ai/agent-loop/tools";
 
 import { latestIncidentDate } from "./incident-dates";
 
@@ -37,6 +37,12 @@ describe("LATEST_INCIDENT_DATE: the latest of several dates", () => {
 
   it("the line the reply says", () => {
     expect(latestDateLine("2026-11-24")).toBe("Dated 11/24/2026, the latest date you gave; say if you want another date.");
+  });
+
+  // Live check (29 Nov 2026): the named incident's day was dated, but the reply offered "11/7" and dropped 11/12.
+  it("the line for the named incident's day offers every other date", () => {
+    expect(chosenDateLine("2026-11-24", ["2026-11-07", "2026-11-12"])).toBe("Dated 11/24/2026 (when it happened); say if you want 11/07/2026 or 11/12/2026.");
+    expect(chosenDateLine("2026-11-07", ["2026-11-12"])).toBe("Dated 11/07/2026 (when it happened); say if you want 11/12/2026.");
   });
 
   it("with the flag on, the rules book never asks which date goes on the form", () => {
