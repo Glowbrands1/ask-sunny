@@ -2836,6 +2836,16 @@ export function wovenTextNulStripEnabled(): boolean {
 }
 
 /**
+ * WOVEN_OCR_PAGE_BATCHES_ENABLED (ported from the sibling app: QA, 10 Nov 2026, a 45-page scan there was refused at the
+ * 40-page OCR cap; coding 5; same flag in both apps; default off). On: a scanned PDF over 40 pages, up to 100 (the
+ * API's PDF page limit), is read in requests of at most 20 pages each, run together, each asked for its own page range
+ * of the same file (`ingestion/extract/pdf-ocr.ts`). The run's page budget is unchanged. Off, as before.
+ */
+export function wovenOcrPageBatchesEnabled(): boolean {
+  return envFlag("WOVEN_OCR_PAGE_BATCHES_ENABLED");
+}
+
+/**
  * WOVEN_FAILED_RETRY_ENABLED (QA, 10 Nov 2026: six scanned Woven PDFs stuck "No text could be extracted ... run OCR"
  * since 4 Nov 2026 although WOVEN_PDF_OCR is on; coding 5; same flag in both apps; default off). They were never
  * re-attempted: "no_text" was a permanent failure (retry count set to the maximum, so a `continue` run skips the item),
@@ -2869,6 +2879,18 @@ export function draftNoInventedPlanEnabled(): boolean {
  */
 export function humanRepliesEnabled(): boolean {
   return envFlag("HUMAN_REPLIES_ENABLED");
+}
+
+/**
+ * INGEST_FAILURE_KEEPS_LAST_GOOD_ENABLED (ported from the sibling app: QA, 10 Nov 2026, a searchable Woven document
+ * there dropped out of search when a newer file failed to read; coding 5; same flag in both apps; default off). A failed
+ * re-ingest marked the whole document "failed", hiding its last good version's chunks. On: when a new version of a
+ * document that was indexed before fails and an earlier version's chunks are stored, the row is put back on that
+ * version (status "indexed"), and the next version number is past every version in its history
+ * (`ingestion/pipeline.ts` `keepLastGoodVersion`). Off, as before.
+ */
+export function ingestFailureKeepsLastGoodEnabled(): boolean {
+  return envFlag("INGEST_FAILURE_KEEPS_LAST_GOOD_ENABLED");
 }
 
 // --- end coding 5 flags ---
@@ -3727,6 +3749,18 @@ export function amountBeforePayrollDeductEnabled(): boolean {
 }
 
 /**
+ * PAYROLL_AMOUNT_AFTER_PAYROLL_ENABLED (coding 6, 12 Nov 2026; default off; same flag in both apps; QA, from the
+ * sibling app's gate NO-GO on INTENT_PAYROLL_MANAGER_ONLY). With INTENT_PAYROLL_MANAGER_ONLY on (live here), "…showed
+ * up late on october 1, 2026. payroll $25." and "…payroll of 25.00 dollars" kept no payroll amount. On: "payroll $N",
+ * "payroll of N dollars", "payroll is $N", "payroll: $N" are the stated amount (`forms/payroll-deduct-answer.ts`
+ * payrollAmountWording, which reads the env itself).
+ * Off, as before.
+ */
+export function payrollAmountAfterPayrollEnabled(): boolean {
+  return envFlag("PAYROLL_AMOUNT_AFTER_PAYROLL_ENABLED");
+}
+
+/**
  * COPY_OWN_SALON_ENABLED (QA's Sunny flip-9 live tester, 8 Nov 2026; default off). "copy this form for <B>" — and
  * "the same draft that we did with <A> by changing the name and position?" → "<B>" (SAME_FORM_COPY_NEW_PERSON) —
  * gave B's card A's salon: the card took the salon the conversation named for A, though the ask says "Their own
@@ -4403,6 +4437,16 @@ export function addNotRepeatedEnabled(): boolean {
 }
 
 /**
+ * MADE_FOR_IS_MADE_ABOUT_ENABLED (QA's live Sunny r20, 10 Nov 2026; default off; same flag in both apps). "can you make it
+ * for missing out monthly meeting" on a saved Coaching draft was refused ("I haven't changed …"): only "make it about
+ * <topic>" was read as a made-about. With the flag on, "make it for <what happened, an -ing account>" is read the same way
+ * (`ai/make-it-about.ts`, `madeAbout`). Off, as before.
+ */
+export function madeForIsMadeAboutEnabled(): boolean {
+  return envFlag("MADE_FOR_IS_MADE_ABOUT_ENABLED");
+}
+
+/**
  * PAYROLL_SPLIT_WORDS_ENABLED (coding 6, 10 Nov 2026; default off; sf-s23,
  * Pau 5 Nov 2026). "not pay roll deductable" was not read as the payroll
  * answer: the card asked again and put it in the Observation. On, the
@@ -4493,6 +4537,17 @@ export function draftWriteNeverSilentEnabled(): boolean {
  */
 export function whatHappenedNoCreateEnabled(): boolean {
   return envFlag("WHAT_HAPPENED_NO_CREATE_ENABLED");
+}
+
+/**
+ * WRITE_UP_LEAD_NOT_ACCOUNT_ENABLED (QA's October triage of #167, 10 Nov 2026; default off). "write up <employee> for
+ * cell phone use" gave the Corrective Action card the Observation of Offense "write up <employee> for cell phone use",
+ * the raw message: the request's verb and the employee's name stayed in. On: an Observation sentence that opens "write
+ * up <employee> for …" keeps only the account after "for" ("Cell phone use") (`ai/write-up-observation.ts`). Off, as
+ * before.
+ */
+export function writeUpLeadNotAccountEnabled(): boolean {
+  return envFlag("WRITE_UP_LEAD_NOT_ACCOUNT_ENABLED");
 }
 
 /**
@@ -4605,6 +4660,22 @@ export function sameRequestKeepsEarlierCardClientEnabled(): boolean {
  */
 export function templateOutlineFieldsEnabled(): boolean {
   return envFlag("TEMPLATE_OUTLINE_FIELDS_ENABLED");
+}
+
+/**
+ * PASTED_REVIEW_NOT_ACCOUNT_ENABLED (coding 6, 10 Nov 2026; default off; Pau via
+ * QA, sf-s22, 5 Nov 2026). "Use this to make it: Please make the following
+ * edits and resubmit: 1. **Kit Coaching Document:** … signed by <C> …" — a
+ * reviewer's notes on another employee's form, pasted to show the format —
+ * turned the Corrective Action card into a Coaching Form, put <C>'s notes in
+ * the Observation and their signing date on the card. On: a pasted review
+ * ("Please make the following edits …", or a numbered list of "**Heading:**"
+ * items) is read only for the manager's own words before it, in this turn and
+ * the earlier ones, and the draft's account leaves it out. The stored
+ * messages keep it. See `ai/pasted-review.ts`. Off, as before.
+ */
+export function pastedReviewNotAccountEnabled(): boolean {
+  return envFlag("PASTED_REVIEW_NOT_ACCOUNT_ENABLED");
 }
 
 /**
@@ -5174,4 +5245,17 @@ export function createFormButtonPicksFormEnabled(): boolean {
  */
 export function answerModeOnLoopEnabled(): boolean {
   return envFlag("ANSWER_MODE_ON_LOOP_ENABLED");
+}
+
+/**
+ * CLEANING_POLICY_IS_CARE_AND_CLEANING_ENABLED (coding 5, 14 Nov 2026; default off; QA, from Gate-Bubbles-5's side note;
+ * same flag in both apps). "for violating the cleaning policy, she did not do the sanitation" ticked no box and the card
+ * said the manual had no section for "cleaning": the named phrase set Pau's cleaning-is-Other rule aside, then matched no
+ * heading. On (QA's ruling): "the cleaning policy", "cleaning duties", "cleaning procedures" name the manual's heading
+ * with "cleaning" in it (Care and Cleaning of Equipment and Facilities, p.21), as "care and cleaning policy" does; "the
+ * sanitation policy" (not the heading's word) keeps the Other line and asks "Did you mean … (page 21)?"
+ * (`forms/named-policy-section.ts`). Off, as before.
+ */
+export function cleaningPolicyIsCareAndCleaningEnabled(): boolean {
+  return envFlag("CLEANING_POLICY_IS_CARE_AND_CLEANING_ENABLED");
 }

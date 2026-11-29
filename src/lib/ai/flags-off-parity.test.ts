@@ -281,6 +281,8 @@ const NEW_FLAGS = [
   "NO_ACCOUNT_NO_APP_POLICY_ENABLED",
   // coding 2: AMOUNT_BEFORE_PAYROLL_DEDUCT (default off): forced off with the others in the child run.
   "AMOUNT_BEFORE_PAYROLL_DEDUCT_ENABLED",
+  // coding 6: PAYROLL_AMOUNT_AFTER_PAYROLL (QA, 12 Nov 2026; default off; both apps).
+  "PAYROLL_AMOUNT_AFTER_PAYROLL_ENABLED",
   // coding 2: COPY_OWN_SALON (default off): forced off with the others in the child run.
   "COPY_OWN_SALON_ENABLED",
   // coding 2: REMOVE_POLICY_NOT_NAMED (A1; default off): forced off with the others in the child run.
@@ -413,6 +415,8 @@ const NEW_FLAGS = [
   "SAME_REQUEST_KEEPS_EARLIER_CARD_ENABLED",
   // coding 6: TEMPLATE_OUTLINE_FIELDS (default off): forced off with the others.
   "TEMPLATE_OUTLINE_FIELDS_ENABLED",
+  // coding 6: PASTED_REVIEW_NOT_ACCOUNT (default off): forced off with the others.
+  "PASTED_REVIEW_NOT_ACCOUNT_ENABLED",
   // coding 6: POLICY_REFERENCE_NOT_ACCOUNT (default off): forced off with the others.
   "POLICY_REFERENCE_NOT_ACCOUNT_ENABLED",
   // coding 6: LEVEL_AFTER_FORM_NAME (default off): forced off with the others.
@@ -626,6 +630,7 @@ const NEW_FLAGS = [
   "SECTION_BREAKS_KEPT_ENABLED",
   "ADD_NOT_REPEATED_ENABLED",
   "ADD_NOT_REPEATED_SENTENCES_ENABLED",
+  "MADE_FOR_IS_MADE_ABOUT_ENABLED",
   // coding 4: MODEL_POLICY_DEFERS_TO_TOPIC (QA, round 7c, 9 Nov 2026; default off): forced off with the others in the child run.
   "MODEL_POLICY_DEFERS_TO_TOPIC_ENABLED",
   // coding 4: WORK_AREA_ABSENCE_CITES_CONDUCT (Pau's decision, 9 Nov 2026; default off): forced off with the others in the child run.
@@ -639,9 +644,12 @@ const NEW_FLAGS = [
   "HUMAN_REPLIES_ENABLED",
   "EXIT_TYPO_WORDS_ENABLED",
   "WOVEN_TEXT_NUL_STRIP_ENABLED",
+  "WOVEN_OCR_PAGE_BATCHES_ENABLED",
   "WOVEN_FAILED_RETRY_ENABLED",
+  "INGEST_FAILURE_KEEPS_LAST_GOOD_ENABLED",
   "ADD_THAT_IS_ACCOUNT_ENABLED",
   "WHAT_HAPPENED_NO_CREATE_ENABLED",
+  "WRITE_UP_LEAD_NOT_ACCOUNT_ENABLED",
   "CREATE_FROM_CONVERSATION_POINTS_TO_CARD_ENABLED",
   "OBSERVATION_OWN_PERSON_ONLY_ENABLED",
   "POLICY_TOPIC_INTO_FIELD_ENABLED",
@@ -702,6 +710,7 @@ const NEW_FLAGS = [
   "CARD_PERSON_THIS_REQUEST_ENABLED",
   // coding G: FORM_TOPIC_SEARCH (Pau, 21 Nov 2026; default off).
   "FORM_TOPIC_SEARCH_ENABLED",
+  "CLEANING_POLICY_IS_CARE_AND_CLEANING_ENABLED",
 ] as const;
 
 const PROTECTED = [
@@ -1442,7 +1451,19 @@ describe("new flags default off and wrappers are inert", () => {
           // Times shown in the business zone (CT) (Pau via QA, 15 Nov 2026: "The whole app and chat should be in CT"):
           // display formatting only, on purpose and not behind a flag; the stored values stay UTC.
           ":(exclude)src/features/admin/analytics/feedback-queue.tsx",
+          // Feedback Status menu closes on pick (owner-approved re-land, 28 Nov 2026, both apps): the shared filter
+          // menu gains the close-on-pick the feedback queue's Status menu needs. Admin and report filters only; no
+          // chat or form behaviour changes.
+          ":(exclude)src/features/reports/filter-menu.tsx",
           ":(exclude)src/features/admin/analytics/usage-shape.tsx",
+          // ANALYTICS BY AREA AND BY PERSON (Pau, 28 Nov 2026, both apps: "add usage for the L10 all meetings and the
+          // form monitoring as well pls, and list all users per name ... not just by title", "also add ai training",
+          // "add google reviews too and calendar"): the admin Analytics page gains "Usage by person" and the area split,
+          // and the Google Reviews page records a day of use after it is sent (as L10, Form Monitoring, AI Training and
+          // Calendar do, already excluded). Nothing rendered changes on Reviews; no chat or form behaviour changes.
+          ":(exclude)src/features/admin/analytics/analytics-screen.tsx",
+          ":(exclude)src/features/admin/analytics/tables.tsx",
+          ":(exclude)src/app/(app)/reviews/page.tsx",
           ":(exclude)src/features/reports/salon-performance/data-source-panel.tsx",
           // Google Reviews L3 / L6 / YTD (a manager's request, 19 Nov 2026; Paulyne asked for it per
           // month, both apps): three more Week filter options and a Month by month table on the
@@ -1574,14 +1595,23 @@ const CHILDREN: readonly { readonly name: string; readonly paths: () => readonly
  * cancelled at 30:11 (ask-sunny#930, no failing test). PARITY_ONLY (CI only) runs ONE child — its index in CHILDREN — so
  * `.github/workflows/ci.yml` runs every child in its own matrix job, side by side; "guards" runs this file's other tests
  * and no child. Unset (npm test, local), everything runs here, as before. The matrix lists every child: checked below.
+ *
+ * SEVERAL CHILDREN PER JOB (28 Nov 2026): 18 jobs a pull request, each paying ~1 min of checkout and npm ci, queued
+ * for hours behind the account's ~20 concurrent jobs on a day of ~50 pull requests. PARITY_ONLY may now name several
+ * entries separated by spaces ("guards 0 1 2"); they run one after another in one job. Each child is still its own
+ * test with its own 540 s limit, so nothing is longer per test, and together the jobs still run every child once.
  */
 const PARITY_ONLY = process.env.PARITY_ONLY;
-const childSkipped = (index: number) => PARITY_ONLY !== undefined && PARITY_ONLY !== String(index);
+const PARITY_ONLY_LIST = PARITY_ONLY?.trim().split(/\s+/);
+const childSkipped = (index: number) => PARITY_ONLY_LIST !== undefined && !PARITY_ONLY_LIST.includes(String(index));
 
 describe("the CI matrix runs every parity child", () => {
   it("ci.yml's flags-off-parity matrix lists guards and each CHILDREN index, once", () => {
     const workflow = readFileSync(".github/workflows/ci.yml", "utf8");
-    const listed = /parity-child:\s*\[([^\]]*)\]/.exec(workflow)?.[1]?.split(",").map((item) => item.trim().replace(/^["']|["']$/g, "")) ?? [];
+    // Each matrix entry is one job and may name several children separated by spaces ("5 6"): flattened, in order,
+    // the entries must be exactly guards and every index once.
+    const entries = /parity-child:\s*\[([^\]]*)\]/.exec(workflow)?.[1]?.split(",").map((item) => item.trim().replace(/^["']|["']$/g, "")) ?? [];
+    const listed = entries.flatMap((entry) => entry.split(/\s+/).filter(Boolean));
     expect(listed).toEqual(["guards", ...CHILDREN.map((_child, index) => String(index))]);
   });
 });
