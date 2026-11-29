@@ -51,12 +51,13 @@ export function applyOutcomeAlert(outcome: ApplyOutcome): OpsAlertEvent | null {
         href: ACCESS_HREF,
       };
     case "completed": {
-      const failed = Object.keys(outcome.failures).length > 0;
+      const failures = outcome.failures ?? {};
+      const failed = Object.keys(failures).length > 0;
       if (!failed && !outcome.closeFailed) return null;
       return {
         kind: failed ? "woven_access_apply_step_failed" : "woven_access_apply_not_closed",
         title: failed ? "Woven access: a sign-in step failed" : "Woven access: the apply run record was not closed",
-        detail: [failed ? `The Woven access apply run finished, but these steps failed: ${counted(outcome.failures)}.` : "", outcome.closeFailed ? NOT_CLOSED : ""]
+        detail: [failed ? `The Woven access apply run finished, but these steps failed: ${counted(failures)}.` : "", outcome.closeFailed ? NOT_CLOSED : ""]
           .filter(Boolean)
           .join(" "),
         href: ACCESS_HREF,
