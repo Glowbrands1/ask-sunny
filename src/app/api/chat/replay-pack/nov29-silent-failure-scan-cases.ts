@@ -32,6 +32,12 @@ import { lastResult, loopStandIn, type LoopDecision, type LoopView } from "./loo
  *
  * Chat A's first turn: "make me a coching document for <P> being late to her shift. …" got "There's no \"coching
  * document\" form in the library", and she had to answer "create". (FORM_NAME_CLOSE_SPELLING_ENABLED.)
+ *
+ * Chat A, later: she created and finalized <P>'s 11/28 lateness form at 16:36; at 16:37 "okay" got "The Coaching Form
+ * for **<P>** above (dated 11/28) is still open — press Create", and at 16:42 "you already have an open Coaching Form
+ * draft … only one draft per person/form can be open at a time". The loop was told the open form's id only.
+ * (OPEN_FORM_STATE_IN_LOOP_ENABLED.) Then "make a seperate incident" rebuilt the closing-duties card ("… on 11/24/26")
+ * with no date: "Dated today — tell me if it was another day." (SEPARATED_CARD_KEEPS_DATE_ENABLED.)
  */
 
 const REPORT_B = "QA's silent-failure scan (29 Nov 2026), production chat of 28 Nov: \"coaching for <P> for closing duties on 11/24 and being late on 11/7 11/12\", \"this is seperate\" — the reply said \"And here's … lateness\", and the closing-duties card was never shown";
@@ -139,7 +145,106 @@ async function withSavedPermissions(run: () => Promise<void>): Promise<void> {
   }
 }
 
+const LATE_TODAY = "today she arrived at 10:06 so you can put today as th date";
+/* The chat's own first turn for the lateness card, so the person is named (her T1 named the person; this is its short form). */
+const LATE_FIRST = "create a coaching form for tamsin being late to her shift, today she arrived at 10:06";
+
+/** Chat A, later: the lateness card for today, created and then finalized on its form; then "okay". */
+async function finalizedThenOkay(t: ReplayContext) {
+  vi.setSystemTime(new Date("2026-11-28T16:35:24Z"));
+  t.directory([...STAFF, TAMSIN]);
+  t.as("salon_director", KEARNEY);
+  const model = loopStandIn((view): LoopDecision => {
+    if (said(view) === LATE_FIRST && !lastResult(view, "propose_form")) return coaching("Tamsin was late to the shift on 11/7/26 and 11/12/26. Today Tamsin arrived at 10:06.", "2026-11-28", { policy: "Attendance" });
+    return { text: "Here's the Coaching Form for **Tamsin**." };
+  });
+  t.loopModel!(model);
+  const thread = t.thread();
+  await thread.say(LATE_FIRST);
+  const id = await thread.create();
+  const row = (t.forms() as Record<string, unknown>[]).find((form) => form.id === id)!;
+  Object.assign(row, { status: "finalized", finalized_at: "2026-11-28T16:36:38Z" });
+  const reply = await thread.say("okay");
+  return { model, reply };
+}
+
+/** Chat A, later: the closing-duties card (11/24), then the lateness card (today), then "make a seperate incident". */
+const SEPARATE_CARD_MODEL = () =>
+  loopStandIn((view): LoopDecision => {
+    if (lastResult(view, "propose_form")) return { text: "Here's the separate Coaching Form for **Tamsin** (closing duties)." };
+    if (said(view) === LATE_FIRST) return coaching("Tamsin was late to the shift. Today Tamsin arrived at 10:06.", "2026-11-28", { policy: "Attendance" });
+    /* As the live card's record shows (its source was this message alone): a new request starts here. */
+    if (said(view) === A2) return coaching(CLOSING, null, { new_form_evidence: { message_id: view.turns.filter((turn) => turn.role === "user").at(-1)?.messageIds?.at(-1) ?? "current", quote: A2 } });
+    if (said(view) === "yes put it all together") return coaching(`Tamsin was late to the shift. Today Tamsin arrived at 10:06. ${CLOSING}`, "2026-11-28", { policy: "Attendance" });
+    if (said(view) === "seperate") return coaching("Tamsin was late to the shift. Today Tamsin arrived at 10:06.", "2026-11-28", { policy: "Attendance" });
+    return coaching(CLOSING, "2026-11-24");
+  });
+
 export const NOV29_SILENT_FAILURE_SCAN_CASES: ReplayCase[] = [
+  {
+    id: "nov29-finalized-form-is-never-still-open",
+    title: "<P>'s 11/28 Coaching Form created and finalized, then \"okay\": the loop is told the open form is FINALIZED (nothing to create) and that there is no one-draft-per-person rule, never only its id",
+    report: "QA's silent-failure scan (29 Nov 2026), production chat of 28 Nov: \"The Coaching Form for **<P>** above (dated 11/28) is still open — press Create\" after it was finalized; then \"only one draft per person/form can be open at a time\"",
+    status: { open: "the line names the open form by its id only, so the reply says the finalized form is still open" },
+    fixFlags: ["OPEN_FORM_STATE_IN_LOOP_ENABLED"],
+    async run(t) {
+      if (skip(t)) return;
+      const { model } = await finalizedThenOkay(t);
+      const system = model.views.at(-1)?.system ?? "";
+      expect(system, "the loop was never told the open form is finalized").toMatch(/the Coaching Form for Tamsin Quillon dated 11\/28\/2026 \(read_form shows it\)\. It is FINALIZED/);
+      expect(system).toContain("The app has no rule of one draft per person or per form");
+    },
+  },
+  {
+    id: "nov29-separated-card-keeps-its-date",
+    title: "The closing-duties card (11/24), the lateness card (today) created and finalized, \"yes put it all together\", \"seperate\", then \"make a seperate incident\" with the closing-duties account and no date: the card is dated 11/24, never today",
+    report: "QA's silent-failure scan (29 Nov 2026), production chat of 28 Nov: \"make a seperate incident\" got the closing-duties card (\"… on 11/24/26\") with \"Dated today — tell me if it was another day.\"",
+    status: { open: "the card is dated today" },
+    fixFlags: ["SEPARATED_CARD_KEEPS_DATE_ENABLED"],
+    async run(t) {
+      if (skip(t)) return;
+      vi.setSystemTime(new Date("2026-11-28T16:39:44Z"));
+      t.directory([...STAFF, TAMSIN]);
+      t.as("salon_director", KEARNEY);
+      t.loopModel!(SEPARATE_CARD_MODEL());
+      const thread = t.thread();
+      await thread.say(A1);
+      expect(thread.proposal?.formDate, "no 11/24 card first (the case proves nothing)").toBe("2026-11-24");
+      await thread.say(LATE_FIRST);
+      expect(thread.proposal?.formDate, "no lateness card for today (the case proves nothing)").toBe("2026-11-28");
+      /* As in the live chat: the lateness form is created and finalized, so it is the form open on her screen. */
+      const id = await thread.create();
+      Object.assign((t.forms() as Record<string, unknown>[]).find((form) => form.id === id)!, { status: "finalized", finalized_at: "2026-11-28T16:43:41Z" });
+      /* Her next turns, word for word: the merge she was steered into, then the split. */
+      await thread.say("yes put it all together");
+      await thread.say("seperate");
+      const reply = await thread.say(A2);
+      expect(thread.proposal?.issue ?? "", reply.content).toMatch(/closing duties/);
+      expect(thread.proposal?.formDate ?? null, `the separated card lost its date:\n${reply.content}`).toBe("2026-11-24");
+    },
+  },
+  {
+    id: "nov29-separated-card-control-date-said-now",
+    title: "Control: \"make a seperate incident, it was on 11/23\": the date said now wins",
+    report: "QA's silent-failure scan (29 Nov 2026): control for SEPARATED_CARD_KEEPS_DATE",
+    status: "fixed",
+    fixFlags: ["SEPARATED_CARD_KEEPS_DATE_ENABLED"],
+    async run(t) {
+      if (skip(t)) return;
+      vi.setSystemTime(new Date("2026-11-28T16:39:44Z"));
+      t.directory([...STAFF, TAMSIN]);
+      t.as("salon_director", KEARNEY);
+      t.loopModel!(loopStandIn((view): LoopDecision => {
+        if (lastResult(view, "propose_form")) return { text: "Here's the Coaching Form for **Tamsin**." };
+        if (said(view) === A1) return coaching(CLOSING, "2026-11-24");
+        return coaching("Tamsin did not do all the closing duties on 11/23/26.", "2026-11-23");
+      }));
+      const thread = t.thread();
+      await thread.say(A1);
+      await thread.say("make a seperate incident, it was on 11/23");
+      expect(thread.proposal?.formDate).toBe("2026-11-23");
+    },
+  },
   {
     id: "nov29-seperate-keeps-the-first-card",
     title: "\"coaching for tamsin for closing duties on 11/24 and being late on 11/7 11/12\", then \"this is seperate\" with two cards proposed in one turn: the closing-duties card stays on screen and the reply offers the lateness card next, never \"And here's …\" with one card",

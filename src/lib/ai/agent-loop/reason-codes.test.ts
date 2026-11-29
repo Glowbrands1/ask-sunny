@@ -98,6 +98,9 @@ const KNOWN = new Set([
   "same_incident_on_file",
   // Added on purpose (the owner, 27 Nov 2026: hand a form's follow-up to someone else): set_follow_up_owner's refusals.
   "owner_not_stated", "owner_not_allowed", "owner_ambiguous", "no_follow_up",
+  // Added on purpose (QA's silent-failure scan, 29 Nov 2026; ONE_CARD_PER_INCIDENT_ENABLED): a second card this turn for the
+  // same person and form, another incident by its dates, is refused and offered next.
+  "one_card_another_incident",
 ]);
 
 /** A line that returns a refusal: `error:` followed by a string, a template or a named message (not `error: Boolean(...)`). */

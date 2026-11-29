@@ -48,3 +48,18 @@ describe("the other incident's card is offered (ONE_CARD_PER_INCIDENT_ENABLED)",
     expect(anotherIncidentOffer("Coaching Form", "Tamsin", ["11/24"])).toBe("Want me to make a separate Coaching Form for Tamsin for 11/24 next?");
   });
 });
+
+describe("the open form as saved (OPEN_FORM_STATE_IN_LOOP_ENABLED)", () => {
+  it("a finalized form is never \"still open\": nothing to create, a change goes on a revising draft, no one-draft rule", async () => {
+    const { openFormStateLine } = await import("./prompt");
+    const line = openFormStateLine("f-1", { form: "Coaching Form", employee: "Tamsin Quillon", formDate: "2026-11-28", status: "finalized", finalizedAt: "2026-11-28T16:36:38Z" });
+    expect(line).toContain("instance_id f-1, the Coaching Form for Tamsin Quillon dated 11/28/2026 (read_form shows it). It is FINALIZED (on 11/28/2026)");
+    expect(line).toContain("never tell the manager to press Create on it");
+    expect(line).toContain("The app has no rule of one draft per person or per form");
+  });
+
+  it("a saved draft is already created", async () => {
+    const { openFormStateLine } = await import("./prompt");
+    expect(openFormStateLine("f-2", { form: "Coaching Form", employee: null, formDate: null, status: "draft", finalizedAt: null })).toContain("It is a saved draft: already created");
+  });
+});

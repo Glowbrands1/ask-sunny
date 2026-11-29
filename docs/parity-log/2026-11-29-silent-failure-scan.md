@@ -31,6 +31,18 @@ Bubbles has the same code at every point below, so each is ported (same flags, d
    library". Fix: `FORM_NAME_CLOSE_SPELLING_ENABLED` (`quoteNamesForm` reads a one-slip word of the form's own name with
    the shared `forms/typo-match.ts` reader).
 
+5. **"The Coaching Form for <P> above (dated 11/28) is still open — press Create"**, a minute after she had created and
+   finalized it, and later "you already have an open Coaching Form draft … only one draft per person/form can be open at
+   a time", which is what steered her into merging two incidents. The loop's line named the open form by its id only.
+   Fix: `OPEN_FORM_STATE_IN_LOOP_ENABLED` (`agent-loop/prompt.ts` openFormStateLine, read in `run.ts` through the same
+   view check as the form itself): the line says the saved form's form, person, date and state (finalized: nothing to
+   create, a change goes on a revising draft; a draft: already created) and that there is no one-draft-per-person rule.
+6. **"make a seperate incident" rebuilt the closing-duties card ("… on 11/24/26") with "Dated today"**: the model left
+   the date out and that turn started a new request with no date in it. Fix: `SEPARATED_CARD_KEEPS_DATE_ENABLED`
+   (`agent-loop/tools.ts`): an undated incident card whose own account states exactly one date, which the manager typed
+   in this chat and this person's earlier card in this chat carried (the card record), keeps it. A date said now, or
+   several dates, are unchanged; with `FORM_DATE_IS_TODAY_ENABLED` on the form is dated today by design.
+
 **Not changed, and why:** the date questions in these chats ("Which date goes on the form?", asked again after "this
 is seperate") are today's rule; `FORM_DATE_IS_TODAY_ENABLED` (Pau, 24 Nov 2026, off in both apps) already dates the form
 the day it is written and never asks. "seperate" was read correctly by the model; no word list changed.

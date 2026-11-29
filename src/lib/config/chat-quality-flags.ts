@@ -5301,3 +5301,29 @@ export function sameIncidentCreatorReadEnabled(): boolean {
 export function formNameCloseSpellingEnabled(): boolean {
   return envFlag("FORM_NAME_CLOSE_SPELLING_ENABLED");
 }
+
+/**
+ * OPEN_FORM_STATE_IN_LOOP_ENABLED (QA's silent-failure scan, 29 Nov 2026; default off; same flag in both apps): the
+ * manager finalized <P>'s 11/28 Coaching Form, and the loop went on saying "The Coaching Form for <P> above (dated
+ * 11/28) is still open — press Create", then "you already have an open Coaching Form draft … only one draft per
+ * person/form can be open at a time", and she merged two incidents onto one form. The loop's line named the open form
+ * only by its id. On: it says the saved form's form, person, date and state (finalized: nothing to create, a change goes
+ * on a revising draft; a draft: already created), read from the form, and that there is no one-draft-per-person rule
+ * (`agent-loop/prompt.ts` openFormStateLine). Off, as before.
+ */
+export function openFormStateInLoopEnabled(): boolean {
+  return envFlag("OPEN_FORM_STATE_IN_LOOP_ENABLED");
+}
+
+/**
+ * SEPARATED_CARD_KEEPS_DATE_ENABLED (QA's silent-failure scan, 29 Nov 2026; default off; same flag in both apps): "make a
+ * seperate incident" rebuilt <P>'s closing-duties card, whose account says 11/24 and whose earlier card in this chat was
+ * dated 11/24, with no date: the turn's own words give none, so it said "Dated today — tell me if it was another day."
+ * On: an incident card the model left undated, whose account states exactly one date that the manager typed in this
+ * chat and that this person's earlier card in this chat carried (the server's card record), keeps that date. A date the
+ * manager gives now, or several dates, are unchanged; with FORM_DATE_IS_TODAY on the form is dated today by design.
+ * Off, as before.
+ */
+export function separatedCardKeepsDateEnabled(): boolean {
+  return envFlag("SEPARATED_CARD_KEEPS_DATE_ENABLED");
+}

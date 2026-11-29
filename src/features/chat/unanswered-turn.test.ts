@@ -9,7 +9,7 @@ import { NO_ANSWER_AFTER_MS, UNANSWERED_TURN_MESSAGE, unansweredTurnNotice } fro
  * (the person invented). The server answered in 26 s; the thread kept only her question, with nothing under it and no
  * way to ask again. She retyped it in a new chat a minute later.
  */
-const QUESTION = "how do I coach Perrin Harrowgate who keeps showing up late";
+const QUESTION = "how do I coach Perrin Thistlecombe who keeps showing up late";
 const SENT = "2026-11-28T13:06:01.338Z";
 const sent = Date.parse(SENT);
 const asked: ChatMessage = { id: "msg-1", role: "user", content: QUESTION, createdAt: SENT };
