@@ -22,6 +22,8 @@ export interface LoopView {
   readonly results: readonly { readonly tool: string; readonly output: Record<string, unknown> }[];
   /** The model call within this turn, from 0. */
   readonly step: number;
+  /** THINKING_HEADROOM_ENABLED: the call's max output tokens, as the loop asked for them (the provider's `maxOutputTokens`). */
+  readonly maxOutputTokens?: number;
 }
 
 export type LoopDecision =
@@ -138,11 +140,11 @@ export function loopStandIn(decide: (view: LoopView) => LoopDecision | Promise<L
       async doGenerate() {
         throw new Error("the stand-in only streams");
       },
-      async doStream(options: { prompt: Message[]; abortSignal?: AbortSignal; providerOptions?: unknown }) {
+      async doStream(options: { prompt: Message[]; abortSignal?: AbortSignal; providerOptions?: unknown; maxOutputTokens?: number }) {
         standIn.calls += 1;
         standIn.prompts.push(options.prompt);
         standIn.providerOptions.push(options.providerOptions ?? null);
-        const view = viewOf(options.prompt);
+        const view = { ...viewOf(options.prompt), ...(typeof options.maxOutputTokens === "number" ? { maxOutputTokens: options.maxOutputTokens } : {}) };
         standIn.views.push(view);
         const decision = followsAttendanceRule(view, await decide(view));
         if ("fail" in decision) throw new Error("the stand-in model failed");

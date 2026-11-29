@@ -5036,6 +5036,19 @@ export function agentLoopEnabled(): boolean {
 }
 
 /**
+ * THINKING_HEADROOM_ENABLED (the owner, 29 Nov 2026, from the chat latency report; default off; same flag in both apps).
+ * The agent loop thinks (adaptive) inside each step's output allowance: 2,048 tokens on a standard turn. A step that
+ * spent all of it thinking ended "length" with nothing written and was asked again (about 25 s lost, most of the 50 s+
+ * tail). On, every loop call (a step, a step asked again, a hand-back) asks for its answer allowance plus
+ * LOOP_THINKING_HEADROOM_TOKENS, so thinking never uses up the room for the answer. How much the model may think is not
+ * changed (no budget, the same effort); only the ceiling is raised. The trace records each step's thinking tokens.
+ * Off, as before (`agent-loop/run.ts`).
+ */
+export function thinkingHeadroomEnabled(): boolean {
+  return envFlag("THINKING_HEADROOM_ENABLED");
+}
+
+/**
  * OTHER_BESIDE_DESCRIBED_ENABLED (Coding-2, 14 Nov 2026; default off; QA's ruling (b) on the sibling app's gate probes,
  * checked here on production's flags). With OTHER_POLICY_AGREES on, "she was on her phone and did not do the 10 minute
  * sanitation" saved Other alone while Direct policy quoted the Cell Phone section, and "she was late on 11/3/26 and did
