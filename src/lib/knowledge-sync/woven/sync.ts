@@ -1,8 +1,11 @@
 import "server-only";
 
+import { notifyOps } from "@/lib/ops/alerts";
+
 import { isDueForContinue, runKnowledgeSync, type EngineDeps, type RunOutcome } from "../engine";
 import { MemoryKnowledgeSyncStore } from "../memory-store";
 import { SinkError, type KnowledgeSink, type KnowledgeSyncStore } from "../ports";
+import { knowledgeRunAlert } from "../run-alerts";
 import { createSupabaseKnowledgeSink } from "../sink";
 import { createSupabaseKnowledgeSyncStore, KnowledgeSyncStoreError } from "../store";
 import { AUTOMATIC_SYNC_INTERVAL_DAYS, CONTENT_TYPES, type ContentType, type KnowledgeSourceConnector, type ManifestItem, type RunMode, type RunTrigger, type SyncSettings } from "../types";
@@ -225,5 +228,9 @@ export async function runScheduledWovenKnowledgeTick(overrides: WovenSyncOverrid
   const now = overrides.now ?? (() => new Date());
   const work = decideScheduledWork(await store.loadSettings("woven"), await store.loadManifest("woven"), now());
   if (work.run === "none") return { status: "skipped", reason: work.reason };
-  return runWovenKnowledgeSync({ mode: work.run, trigger: "schedule", requestedBy: SCHEDULE_REQUESTER }, { ...overrides, config, store });
+  const outcome = await runWovenKnowledgeSync({ mode: work.run, trigger: "schedule", requestedBy: SCHEDULE_REQUESTER }, { ...overrides, config, store });
+  /* Owner, 29 Nov 2026: a list that could not be read, or a failed run, tells the owner (once a day; run-alerts.ts). */
+  const alert = knowledgeRunAlert(outcome);
+  if (alert) await notifyOps(alert, now());
+  return outcome;
 }

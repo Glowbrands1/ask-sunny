@@ -1325,6 +1325,11 @@ describe("new flags default off and wrappers are inert", () => {
           // integrations page only; no chat or form behaviour changes.
           ":(exclude)src/features/admin/woven/directory-table.tsx",
           ":(exclude)src/features/admin/woven/address-button.tsx",
+          // THE LAST APPLY RUN ON THE ACCESS PREVIEW (owner, 29 Nov 2026, both apps: background jobs must stop failing
+          // silently): the preview shows the latest Woven access apply run as it really went (applied, failed and each
+          // failure's code, or the guard that stopped it) and a refused WOVEN_ACCESS_APPLY_ACTIONS. Admin integrations
+          // page only, display only; woven-view-screen.tsx (excluded below) passes the two values down.
+          ":(exclude)src/features/admin/woven/access-preview.tsx",
           // THE CALENDAR (Pau, 26 Nov 2026: one calendar in Ask Sunny, Ask Bubbles and the Leadership Hub, "+ New event"
           // and the chat's reminder card): a new page and its own components, reached only from the new Calendar entry.
           // No existing screen changes; the chat bubble mounts the reminder card only when an answer carries one.
