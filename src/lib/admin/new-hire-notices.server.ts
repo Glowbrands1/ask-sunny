@@ -22,6 +22,9 @@ import {
   salonAreas,
   terminationNoticeText,
   windowStart,
+  findAppAccounts,
+  type AccountRow,
+  type AppAccountFinding,
   type EmployeeEvent,
   type EmployeeEventPayload,
   type HiredEmployee,
@@ -286,27 +289,57 @@ async function withLocations(people: Record<string, unknown>[], activeOnly: bool
   });
 }
 
-/** Woven EmployeeID → the status of the account linked to it here ("then sign in in X app disabled"). */
-async function accountStatusByEmployee(ids: readonly string[]): Promise<Map<string, "active" | "invited" | "disabled">> {
-  const out = new Map<string, "active" | "invited" | "disabled">();
+const ACCOUNT_PAGE = 1000;
+
+/** Every account here, through the access planner's read-only view (its link and override with it). Throws on a failed read. */
+async function readAccountRows(): Promise<AccountRow[]> {
   const db = getSupabaseAdmin();
-  for (let i = 0; i < ids.length; i += IDS_PER_QUERY) {
-    const { data: links, error } = await db
-      .from("employee_account_links")
-      .select("app_user_id, external_employee_id")
-      .eq("management", "woven_linked")
-      .in("external_employee_id", ids.slice(i, i + IDS_PER_QUERY));
-    if (error) throw new Error(`the account links could not be read (${error.code ?? "error"})`);
-    const byUser = new Map(((links ?? []) as Record<string, unknown>[]).map((l) => [String(l.app_user_id), String(l.external_employee_id)]));
-    if (byUser.size === 0) continue;
-    const { data: users, error: userError } = await db.from("app_users").select("id, status").in("id", [...byUser.keys()]);
-    if (userError) throw new Error(`the accounts could not be read (${userError.code ?? "error"})`);
-    for (const u of (users ?? []) as Record<string, unknown>[]) {
-      const status = String(u.status);
-      if (status === "active" || status === "invited" || status === "disabled") out.set(byUser.get(String(u.id))!, status);
-    }
+  const rows: AccountRow[] = [];
+  for (let from = 0; ; from += ACCOUNT_PAGE) {
+    const { data, error } = await db
+      .from("employee_access_accounts")
+      .select("app_user_id, email, status, management, linked_external_employee_id, override_external_employee_id")
+      .order("app_user_id", { ascending: true })
+      .range(from, from + ACCOUNT_PAGE - 1);
+    if (error) throw new Error(`the accounts could not be read (${error.code ?? "error"})`);
+    const page = (data ?? []) as Record<string, unknown>[];
+    rows.push(
+      ...page.map((r) => ({
+        appUserId: String(r.app_user_id),
+        email: str(r.email),
+        status: String(r.status),
+        management: str(r.management),
+        linkedExternalEmployeeId: str(r.linked_external_employee_id),
+        overrideExternalEmployeeId: str(r.override_external_employee_id),
+      })),
+    );
+    if (page.length < ACCOUNT_PAGE) break;
   }
-  return out;
+  return rows;
+}
+
+/**
+ * Woven EmployeeID → this person's account here ("then sign in in X app disabled"): by the Woven link, else by the
+ * exact email match link review proposes (`findAppAccounts`). Null when the accounts could not be read: the notice
+ * then says the account couldn't be checked, never "No account" (the audit of 29 Nov 2026, item 3).
+ */
+export async function appAccountsFor(
+  employees: readonly Pick<HiredEmployee, "externalEmployeeId" | "emailAddress">[],
+  read: () => Promise<AccountRow[]> = readAccountRows,
+): Promise<Map<string, AppAccountFinding> | null> {
+  try {
+    return findAppAccounts(employees, await read());
+  } catch (error) {
+    console.error("[new-hire-notices] the accounts could not be read for a termination notice:", error instanceof Error ? error.message : "unknown error");
+    return null;
+  }
+}
+
+/** A terminated employee with what is known of their account here. */
+export function withAppAccount(employee: HiredEmployee, accounts: Map<string, AppAccountFinding> | null): HiredEmployee {
+  if (accounts === null) return { ...employee, appAccountStatus: "unchecked" };
+  const found = accounts.get(employee.externalEmployeeId);
+  return found ? { ...employee, appAccountStatus: found.status, appAccountLinked: found.linked } : { ...employee, appAccountStatus: null };
 }
 
 const splitKey = (key: string) => {
@@ -362,9 +395,9 @@ export function realNoticeDeps(): NewHireNoticeDeps {
       }
       const dateOf = new Map(people.map((p) => [String(p.external_employee_id), dateOfRow.get(String(p.id))!]));
       const employees = await withLocations(people, false);
-      const accounts = await accountStatusByEmployee(employees.map((e) => e.externalEmployeeId));
+      const accounts = await appAccountsFor(employees);
       return employees.map((employee) => ({
-        employee: { ...employee, appAccountStatus: accounts.get(employee.externalEmployeeId) ?? null },
+        employee: withAppAccount(employee, accounts),
         eventDate: dateOf.get(employee.externalEmployeeId)!,
       }));
     },

@@ -339,6 +339,15 @@ class FakeQuery implements PromiseLike<{ data: unknown; error: null }> {
     onfulfilled?: ((value: { data: unknown; error: null }) => TResult1 | PromiseLike<TResult1>) | null,
     onrejected?: ((reason: unknown) => TResult2 | PromiseLike<TResult2>) | null,
   ): PromiseLike<TResult1 | TResult2> {
+    /*
+     * FAKE_SUPABASE_DELAY_MS (dev, opt-in; unset or 0 changes nothing): each query answers after this many ms, as a
+     * database round trip would, so a timing check (PARALLEL_READS_ENABLED, 29 Nov 2026) sees reads that wait on each
+     * other. The query runs after the wait.
+     */
+    const delayMs = Number(process.env.FAKE_SUPABASE_DELAY_MS ?? 0);
+    if (Number.isFinite(delayMs) && delayMs > 0) {
+      return new Promise<void>((resolve) => setTimeout(resolve, delayMs)).then(() => this.run()).then(onfulfilled, onrejected);
+    }
     return Promise.resolve(this.run()).then(onfulfilled, onrejected);
   }
 }

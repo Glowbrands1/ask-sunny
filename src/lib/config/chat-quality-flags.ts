@@ -1428,6 +1428,17 @@ export function jobTitleCaseEnabled(): boolean {
 }
 
 /**
+ * A job title the manager typed keeps an initialism upper case: "she is an HR
+ * assistant" (or "an hr assistant") is "HR Assistant" on the card, never "Hr
+ * Assistant" (QA, #207; the title casing of `job-title-from-words.ts`). Only
+ * HR, IT, DM and GM; every other word is Capitalized as before. Off, as
+ * before.
+ */
+export function titleInitialismCaseEnabled(): boolean {
+  return envFlag("TITLE_INITIALISM_CASE_ENABLED");
+}
+
+/**
  * A clause that only sets the warning level or only lists a prior step is not
  * the account (QA S12, 27 Oct 2026; same flag in both apps): "this should be a
  * written and note a verbal ca was given on 9-1-26" went into the card's
@@ -1569,6 +1580,16 @@ export function accountOnlyPolicyQueryEnabled(): boolean {
  */
 export function relativeDateReaderEnabled(): boolean {
   return envFlag("RELATIVE_DATE_READER_ENABLED");
+}
+
+/**
+ * RELATIVE_DAY_PART_WORDS (QA's Sunny live check, 13 Nov 2026; default off): "she no-call no-showed tonight" gave a
+ * card with no Date. With the flag "tonight", "this morning", "this afternoon" and "this evening" read as the business
+ * today and "last night" as the business yesterday (`forms/relative-dates.ts`, with RELATIVE_DATE_READER). Off, as
+ * before.
+ */
+export function relativeDayPartWordsEnabled(): boolean {
+  return envFlag("RELATIVE_DAY_PART_WORDS_ENABLED");
 }
 
 /**
@@ -1927,6 +1948,18 @@ export function openFormNoSelectionEnabled(): boolean {
 }
 
 /**
+ * NO_SELECTION_ON_OPEN_CARD_ENABLED (coding 6, 10 Nov 2026; default off;
+ * Pau's sf-b6, twin). With a Corrective Action card on screen, a turn adding
+ * a detail ended "Based on what you've described, I can prepare:" above a
+ * choice offering the same form again. On: when the card on screen's form is
+ * among the choices, the choice and its lead are left off. See
+ * `forms/no-selection-on-open-card.ts`. Off, as before.
+ */
+export function noSelectionOnOpenCardEnabled(): boolean {
+  return envFlag("NO_SELECTION_ON_OPEN_CARD_ENABLED");
+}
+
+/**
  * A revised or drafted field never keeps an all-caps angle-bracket token such
  * as "<UNKNOWN>" (Sunny live check, 31 Oct 2026; same flag in both apps). See
  * `forms/drafted-text.ts`. Off, as before.
@@ -1943,6 +1976,18 @@ export function anglePlaceholderGuardEnabled(): boolean {
  */
 export function revisionSameValueEnabled(): boolean {
   return envFlag("REVISION_SAME_VALUE_ENABLED");
+}
+
+/**
+ * REVISED_FORM_POINTS_TO_NEWER_ENABLED (coding 5, 14 Nov 2026; default off; QA, from a live runtime error; same flag in
+ * both apps). "Edit as new draft" (or the change panel, or the reason dialog) pressed on a card loaded while its form
+ * was finalized, after a revision of it was finalized elsewhere, threw "That form has already been revised." as a 500:
+ * the manager saw "Something went wrong" and a card that still looked editable. On: the refusal is a 409 with
+ * `form_already_revised` and a line pointing to the newer version (`forms/revision-chain.ts`); the card reloads and shows
+ * "Revised" with its link. Nothing is revised automatically. Off, as before.
+ */
+export function revisedFormPointsToNewerEnabled(): boolean {
+  return envFlag("REVISED_FORM_POINTS_TO_NEWER_ENABLED");
 }
 
 /**
@@ -2813,6 +2858,15 @@ export function exitTypoWordsEnabled(): boolean {
 }
 
 /**
+ * A misspelled "submitted" before the notice ("she submited her notice on
+ * 9/29/26", QA's October triage, 10 Nov 2026) names the notice date, as
+ * "submitted" does. Without it the notice date stayed blank. Off, as before.
+ */
+export function exitNoticeVerbTyposEnabled(): boolean {
+  return envFlag("EXIT_NOTICE_VERB_TYPOS_ENABLED");
+}
+
+/**
  * ADD_THAT_IS_ACCOUNT_ENABLED (ported from the sibling app: QA's live test there on a saved Corrective Action draft,
  * 10 Nov 2026; coding 5; same flag in both apps; default off). "add that she was reminded of the policy" was read as a
  * policy to add ("I couldn't find a section called …") and nothing reached the Observation. On: an add that introduces a
@@ -2856,6 +2910,30 @@ export function wovenOcrPageBatchesEnabled(): boolean {
  */
 export function wovenFailedRetryEnabled(): boolean {
   return envFlag("WOVEN_FAILED_RETRY_ENABLED");
+}
+
+/**
+ * WOVEN_DOCUMENT_KEEP_OUT_ENABLED (QA, 10 Nov 2026; Pau: "hide the duplicates"; coding 5; same flag in both apps;
+ * default off). An administrator could keep out only a whole Woven audience, not one document: "14K Gold Rush" held the
+ * Nothing But Bronze sheet, and three titles were one wiring schematic. On: the Content view offers "Keep out of Ask
+ * Sunny" per document, stored beside the audience decisions (`document:<ref>`); every sync retires it if live and
+ * never ingests it while the choice stands; "Undo" removes the choice (`knowledge-sync/reconcile.ts`,
+ * `/api/admin/knowledge-sync/woven/documents`). Off, as before (a stored choice is ignored).
+ */
+export function wovenDocumentKeepOutEnabled(): boolean {
+  return envFlag("WOVEN_DOCUMENT_KEEP_OUT_ENABLED");
+}
+
+/**
+ * WOVEN_DUPLICATE_CONTENT_HOLD_ENABLED (QA, 10 Nov 2026; Pau: the sync must never create duplicate live sources;
+ * coding 5; same flag in both apps; default off). Different Woven titles with identical text were all indexed ("14K Gold
+ * Rush" = "Nothing But Bronze"; three schematics, 411 chunks three times over). On: a Woven file whose extracted text
+ * matches another live document with a different title is not indexed; it fails with "Same file as <title>" and the
+ * sync lists it under Needs attention, not retried (`ingestion/pipeline.ts`, `knowledge-sync/sink.ts`, `engine.ts`).
+ * The first one indexed stays. Off, as before.
+ */
+export function wovenDuplicateContentHoldEnabled(): boolean {
+  return envFlag("WOVEN_DUPLICATE_CONTENT_HOLD_ENABLED");
 }
 
 /**
@@ -3127,6 +3205,16 @@ export function rosterNameInCandidateEnabled(): boolean {
  */
 export function titleOfTheEmployeeEnabled(): boolean {
   return envFlag("TITLE_OF_THE_EMPLOYEE_ENABLED");
+}
+
+/**
+ * APPROVER_TITLE_NOT_EMPLOYEE_ENABLED (QA's r37 live check, 12 Nov 2026; default off). "CA for <A>, probably termination
+ * once the DM approves" put "Job title: District Manager" on the card: "DM" there names who approves. On: a title the
+ * manager wrote only in a clause about who approves, signs off or is waited on is not the employee's; the card has none
+ * and its "Job title:" line goes (`forms/approver-title.ts`, `ai/title-of-the-employee.ts`). Off, as before.
+ */
+export function approverTitleNotEmployeeEnabled(): boolean {
+  return envFlag("APPROVER_TITLE_NOT_EMPLOYEE_ENABLED");
 }
 
 /**
@@ -3869,6 +3957,16 @@ export function unknownNameAskEnabled(): boolean {
 }
 
 /**
+ * NO_NAME_REPLY_WORDING_ENABLED (QA, Sunny round 22 live test, 11 Nov 2026; default off). "create a CA for ima employee"
+ * made no card, but the reply said "for the the employee" twice and "You can create it now" with no Create button. On,
+ * the name's stand-in is never re-replaced and a card with no employee says it can be created once the name is given
+ * (`forms/no-name-reply-wording.ts`). Off, as before.
+ */
+export function noNameReplyWordingEnabled(): boolean {
+  return envFlag("NO_NAME_REPLY_WORDING_ENABLED");
+}
+
+/**
  * DEAD_END_SAYS_WHERE_ENABLED (QA item 25, the production audit, 20 Nov 2026; default off). An Assistant Salon Director
  * (view_daily_stats, no view_reports) asking for the latest Daily Stats was told "I don't have access to view reports";
  * a Regional Manager asking to add to the DM L10 was told it is not one of the forms Sunny prepares. On: the prompt says
@@ -4146,6 +4244,16 @@ export function accountTyposFixedEnabled(): boolean {
 }
 
 /**
+ * SURNAME_PARTICLES_ENABLED (QA's audit item 17b, 10 Nov 2026; default off). "create a ca for marisol de la vega, she
+ * was late on 11/3" put "Marisol De" on the card: the typed-name reader stopped at the particle. On, a first name
+ * followed by particles ("de la", "van der", "von", …) and a surname word reads the whole surname
+ * (`forms/surname-particles.ts`, used by the protected `forms/proposal.ts` reader). Off, as before.
+ */
+export function surnameParticlesEnabled(): boolean {
+  return envFlag("SURNAME_PARTICLES_ENABLED");
+}
+
+/**
  * ANOTHER_REQUEST_LEAD_ENABLED (QA, Sunny round 7c and 9 live, 9 Nov 2026; default off; same flag in both apps). "I need
  * another corrective action for <P>, his cash drawer was short $20 on 11/3" was the card's whole Observation: "another" was
  * not read as the request's own word. With the flag on, "another", "one more" and "a second / separate / different / new"
@@ -4153,6 +4261,16 @@ export function accountTyposFixedEnabled(): boolean {
  */
 export function anotherRequestLeadEnabled(): boolean {
   return envFlag("ANOTHER_REQUEST_LEAD_ENABLED");
+}
+
+/**
+ * BARE_COACHING_REQUEST_LEAD_ENABLED (coding 6, 12 Nov 2026; default off; QA, Sunny round 31 live). "create a coaching
+ * for <A>, she told a client …" put the request words at the head of the card's Observation: "coaching" without "form"
+ * was not read as the form in the request lead. On: it is, only when "for" follows (`ai/remap-incident.ts`). Off, as
+ * before.
+ */
+export function bareCoachingRequestLeadEnabled(): boolean {
+  return envFlag("BARE_COACHING_REQUEST_LEAD_ENABLED");
 }
 
 /**
@@ -4311,6 +4429,20 @@ export function chatParallelLoadsEnabled(): boolean {
  */
 export function chatParallelRewriteEnabled(): boolean {
   return envFlag("CHAT_PARALLEL_REWRITE_ENABLED");
+}
+
+/**
+ * PARALLEL_READS_ENABLED (the owner, 29 Nov 2026, from the chat latency report; default off; same flag in both apps).
+ * Independent reads on the agent-loop path run side by side instead of one after another: the turn's setup reads before
+ * the first model call (the chat's loop records, the open form as saved, the form library, the attached files; the
+ * policy manual already ran beside them), and the forms-on-file reader's two independent reads of the caller (forms
+ * visibility, HR approver). The card's on-file reads (prior actions, forms with HR, same-day forms, …) read that caller
+ * once per turn instead of once each (a failed read is never kept). The same reads with the same inputs, awaited where
+ * they were, so a failed read fails as before and the results are the same. Off, as before (the agent loop's `run.ts`
+ * and `tools.ts`, `forms/chat-form-records.ts`).
+ */
+export function parallelReadsEnabled(): boolean {
+  return envFlag("PARALLEL_READS_ENABLED");
 }
 
 /**
@@ -4715,6 +4847,18 @@ export function pastedOutlineToOpenDraftEnabled(): boolean {
 }
 
 /**
+ * PASTED_TEMPLATE_FIELDS_TO_OPEN_DRAFT_ENABLED (coding 6, 11 Nov 2026; default off; QA's Sunny round-25 live test of
+ * sf-s21, dpl_E584Q17G): with <A>'s Corrective Action draft open, a pasted labelled template of <B>'s CA ("Observation
+ * of Offense: … Action Plan: …") stayed on the draft (PASTED_OUTLINE_TO_OPEN_DRAFT) but nothing was saved ("Nothing on
+ * the form has changed yet. I couldn't place that …"). On, when the revision writes nothing, each labelled section goes
+ * into the draft's field of that label, with the template's person written as the draft's employee, never a person
+ * switch (`forms/pasted-template-fields.ts`). Off, as before.
+ */
+export function pastedTemplateFieldsToOpenDraftEnabled(): boolean {
+  return envFlag("PASTED_TEMPLATE_FIELDS_TO_OPEN_DRAFT_ENABLED");
+}
+
+/**
  * FAILURE_TO_OPEN_IS_LATE_OPENING_ENABLED (coding 6, 10 Nov 2026; default off;
  * Pau's P16, Sunny production 9 Nov). "Can you make a CA for <name> for
  * failure to open on time?" was answered "You haven't told me what happened
@@ -5046,6 +5190,19 @@ export function reasonPlaceNotSalonEnabled(): boolean {
  */
 export function agentLoopEnabled(): boolean {
   return envFlag("AGENT_LOOP_ENABLED");
+}
+
+/**
+ * THINKING_HEADROOM_ENABLED (the owner, 29 Nov 2026, from the chat latency report; default off; same flag in both apps).
+ * The agent loop thinks (adaptive) inside each step's output allowance: 2,048 tokens on a standard turn. A step that
+ * spent all of it thinking ended "length" with nothing written and was asked again (about 25 s lost, most of the 50 s+
+ * tail). On, every loop call (a step, a step asked again, a hand-back) asks for its answer allowance plus
+ * LOOP_THINKING_HEADROOM_TOKENS, so thinking never uses up the room for the answer. How much the model may think is not
+ * changed (no budget, the same effort); only the ceiling is raised. The trace records each step's thinking tokens.
+ * Off, as before (the agent loop's `run.ts`).
+ */
+export function thinkingHeadroomEnabled(): boolean {
+  return envFlag("THINKING_HEADROOM_ENABLED");
 }
 
 /**

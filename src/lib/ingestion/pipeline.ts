@@ -5,6 +5,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { ingestFailureKeepsLastGoodEnabled } from "@/lib/config/chat-quality-flags";
 import { EMBEDDING_DIMENSIONS } from "@/lib/config/models";
 import { MissingConfigurationError } from "@/lib/config/server-env";
+import { wovenDuplicateContentHoldEnabled } from "@/lib/config/chat-quality-flags";
 import { getEmbeddingProvider } from "@/lib/embeddings";
 import { KNOWLEDGE_BUCKET, getSupabaseAdmin } from "@/lib/supabase/server";
 import { escapeLike } from "@/lib/supabase/like";
@@ -230,6 +231,17 @@ export async function ingestDocument(input: IngestInput): Promise<IngestResult> 
 
     const contentHash = hashChunks(chunks);
 
+    /*
+     * WOVEN_DUPLICATE_CONTENT_HOLD_ENABLED (QA, 10 Nov 2026): a Woven file whose text is the same as another live
+     * document with a different title is not indexed a second time ("14K Gold Rush" held the Nothing But Bronze sheet;
+     * three schematic titles were one file). The first one indexed stays; this one fails, naming it, and the sync lists
+     * it under Needs attention for a person to resolve in Woven.
+     */
+    if (input.source === "woven" && wovenDuplicateContentHoldEnabled()) {
+      const same = await liveDocumentWithSameContent(input.scopeId, documentId, contentHash, title);
+      if (same) throw new IngestionError("duplicate_content", `Same file as "${same}"; not indexed a second time.`, 409);
+    }
+
     /* 7. Embed. Skipped entirely when the content is identical to the version
           already indexed, so re-uploading the same file costs nothing. */
     let reused = false;
@@ -431,6 +443,21 @@ async function findByTitle(
   const wanted = title.toLowerCase();
   const rows = (data ?? []) as KnowledgeDocumentRow[];
   return rows.find((row) => String(row.title ?? "").toLowerCase() === wanted) ?? null;
+}
+
+/** WOVEN_DUPLICATE_CONTENT_HOLD_ENABLED: the title of another live document with this content and a different title. */
+async function liveDocumentWithSameContent(scopeId: string, documentId: string, contentHash: string, title: string): Promise<string | null> {
+  const { data, error } = await getSupabaseAdmin()
+    .from("knowledge_documents")
+    .select("id, title")
+    .eq("knowledge_scope_id", scopeId)
+    .eq("content_hash", contentHash)
+    .eq("status", "indexed")
+    .neq("id", documentId)
+    .limit(5);
+  if (error || !Array.isArray(data)) return null;
+  const other = (data as { id: string; title: string }[]).find((row) => String(row.title ?? "").trim().toLowerCase() !== title.trim().toLowerCase());
+  return other ? String(other.title) : null;
 }
 
 async function findById(
