@@ -276,7 +276,7 @@ async function postChat(request: Request, progress?: ProgressChannel) {
       } else try {
         const parsedForLoop = parseAskRequest(body);
         let loopTools: readonly string[] = [];
-        let loopStopped: "reply" | "step_limit" | "timeout" | "error" | null = null;
+        let loopStopped = "";
         /* PR 6 item 5: the loop's tool steps as screen statuses (display only: never the reply, history or a trace). */
         progress?.enable();
         const looped = await (await import("@/lib/ai/agent-loop/run")).runAgentTurn({
