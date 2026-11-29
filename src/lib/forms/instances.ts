@@ -1301,16 +1301,7 @@ export async function fillNoPriorActionsFound(before: LoadedInstance, actor: str
   return (await loadInstance(before.instance.id)) ?? before;
 }
 
-/**
- * THE FORMS ON FILE COULD NOT BE READ WHEN THIS FORM WAS DRAFTED (audit, 28 Nov 2026): recorded on a drafted event of
- * its own (`priorFormsUnavailable`), so Finalize and "Finalize and send for approval" never write "N/A" into its blank
- * Prior actions box (`fillNoPriorActionsFound`). Only ever written after a failed read.
- */
-export async function recordPriorFormsUnavailable(instanceId: string, actor: string): Promise<void> {
-  await recordEvent(instanceId, "drafted", actor, { priorFormsUnavailable: [PRIOR_ACTIONS_KEY] });
-}
-
-/** Whether a draft of this form could not read the forms on file (`recordPriorFormsUnavailable`). */
+/** Whether a draft of this form could not read the forms on file (`prior-forms-unavailable.ts`). */
 export function priorFormsWereUnavailable(loaded: Pick<LoadedInstance, "events">): boolean {
   return loaded.events.some((event) => event.kind === "drafted" && Array.isArray(event.detail?.priorFormsUnavailable));
 }

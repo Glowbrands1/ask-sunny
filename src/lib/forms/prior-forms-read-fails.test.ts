@@ -122,7 +122,7 @@ describe("Finalize after a draft that could not read the forms on file (ALL_FIEL
     const instance = await correctiveAction();
     await saveInstanceValues(instance.id, filledButHistory, CREATOR);
     // What the draft route records when its read of the forms on file failed.
-    await instances.recordPriorFormsUnavailable(instance.id, CREATOR);
+    await (await import("./prior-forms-unavailable")).recordPriorFormsUnavailable(instance.id, CREATOR);
     const refused = await finalizeInstance(instance.id, CREATOR, null, ACK).catch((error: unknown) => error);
     expect(refused).toBeInstanceOf(RequiredFieldsBlankError);
     expect((refused as InstanceType<typeof RequiredFieldsBlankError>).fields.map((field) => field.key)).toEqual(["prior_actions"]);

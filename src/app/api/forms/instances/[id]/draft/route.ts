@@ -75,7 +75,8 @@ import {
   objectiveRowFields,
   type FormField,
 } from "@/lib/forms/document";
-import { applyAssistantDraft, applyStatedFacts, recordPriorFormsUnavailable } from "@/lib/forms/instances";
+import { applyAssistantDraft, applyStatedFacts } from "@/lib/forms/instances";
+import { recordPriorFormsUnavailable } from "@/lib/forms/prior-forms-unavailable";
 import {
   employmentChangeKind,
   readEmploymentChange,
@@ -3233,7 +3234,12 @@ async function postFormsDraft(request: Request, context: { params: Promise<{ id:
     // The old writer only in the single writer's flag-off branch (form-write-one-writer.test.ts reads this shape).
     const guarded = formEditSingleWriterEnabled() && written ? written : await applyAssistantDraft(id, reduced ? reduced.write : kept, actor.id, draftProvenanceWritten);
     // The forms on file could not be read: recorded on the form, so Finalize does not write "N/A" into a blank box either.
-    if (priorFormsUnavailable && hasPriorActions) await recordPriorFormsUnavailable(id, actor.id);
+    // A failed record of it is logged and never fails the draft, which is already saved.
+    if (priorFormsUnavailable && hasPriorActions) {
+      await recordPriorFormsUnavailable(id, actor.id).catch((error: unknown) =>
+        console.warn(JSON.stringify({ event: "prior_forms.unavailable_mark_failed", error: error instanceof Error ? error.message : String(error) })),
+      );
+    }
     /*
      * DRAFT_WROTE_NOTHING_NOTICE_ENABLED (QA's r21 live check, 10 Nov 2026): a name-only Coaching card's Create saved
      * the Name and Date and no Details, and said nothing: there was no account to draft from, so the drafting model
