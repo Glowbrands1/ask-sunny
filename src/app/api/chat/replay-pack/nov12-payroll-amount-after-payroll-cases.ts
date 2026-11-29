@@ -23,7 +23,8 @@ export const NOV12_PAYROLL_AMOUNT_AFTER_PAYROLL_CASES: ReplayCase[] = [
     id: "nov12-payroll-amount-after-payroll",
     title: `"…showed up late on november 1, 2026. payroll $25." then "yes": the $25 is the card's amount, not asked again`,
     report: "QA, 12 Nov 2026 (from the sibling app's gate NO-GO on INTENT_PAYROLL_MANAGER_ONLY): \"payroll $25.\" gave payrollAmount null",
-    status: { open: "\"payroll $25.\" is not read as the deduction amount; the card asks for it" },
+    // Fixed in production 29 Nov 2026: PAYROLL_AMOUNT_AFTER_PAYROLL_ENABLED is ON in Vercel production.
+    status: "fixed",
     fixFlags: ["PAYROLL_AMOUNT_AFTER_PAYROLL_ENABLED"],
     async run(t) {
       vi.setSystemTime(new Date("2026-11-03T15:00:00Z"));
