@@ -20,7 +20,7 @@ import {
   loadInstance,
   saveInstanceValues,
 } from "@/lib/forms/instances";
-import { reviseFinalizedForm, RevisionReasonRequiredError } from "@/lib/forms/revision-chain";
+import { FormAlreadyRevisedError, reviseFinalizedForm, RevisionReasonRequiredError } from "@/lib/forms/revision-chain";
 import {
   commentOnHrApproval,
   decideHrApproval,
@@ -35,6 +35,7 @@ import {
 import {
   awaitingHr,
   FormNotEditableNowError,
+  hiddenWhileAwaitingHr,
   isCreatorOrSender,
   isHeldForHr,
   redactHrApproval,
@@ -109,6 +110,8 @@ export async function PATCH(request: Request, context: { params: Promise<{ id: s
       checked?: Record<string, string[]>;
       /** "card-change": the finalized form's Change something panel (`finalized-change-panel.tsx`). */
       source?: unknown;
+      /** The values as the card loaded them: only what the person changed from these is written (`touchedSinceLoad`). */
+      base?: { values?: Record<string, string>; checked?: Record<string, string[]> };
     } | null;
 
     /*
@@ -126,7 +129,7 @@ export async function PATCH(request: Request, context: { params: Promise<{ id: s
       id,
       { values: body?.values ?? {}, checked: body?.checked ?? {} },
       actor.id,
-      { pastHrHold, hrHistoryOnly },
+      { pastHrHold, hrHistoryOnly, ...(sentBase(body?.base) ? { base: sentBase(body?.base)! } : {}) },
     );
     if (pastHrHold || hrHistoryOnly) await recordHrEdit(id, actor);
     /*
@@ -229,9 +232,10 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
       );
       /*
        * AN OPEN REVISION THIS READER MAY NOT SEE (owner, 23 Nov 2026: no leaks). "Edit as new draft" returns the
-       * revision already open, which may be someone else's waiting for HR. It is not handed back, nor is why.
+       * revision already open, which may be someone else's waiting for HR. It is not handed back, nor is why. An
+       * administrator may open such a form by its link (owner, 27 Nov 2026: "yes admin"), but is not steered into it here.
        */
-      if (instance.id !== id && !actorMaySeeInstance(actor, instance)) throw new FormNotEditableNowError();
+      if (instance.id !== id && (!actorMaySeeInstance(actor, instance) || hiddenWhileAwaitingHr(actor, instance))) throw new FormNotEditableNowError();
       return NextResponse.json({ instance: redactHrApproval(actor, instance) });
     }
 
@@ -251,8 +255,13 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
      * The message tells the manager why, and that the new printout is signed
      * again; the code is what the reason dialog keys off.
      */
+    /*
+     * 503 WITH A CODE when Finalize could not check HR approval (`HrApprovalUncheckedError`, audit 28 Nov 2026): the form
+     * stays a draft and the card shows the message, which says to try again. Every other HR refusal has no code.
+     */
     if (error instanceof HrApprovalError) {
-      return NextResponse.json({ error: error.message }, { status: error.status });
+      const code = (error as { code?: unknown }).code;
+      return NextResponse.json({ error: error.message, ...(typeof code === "string" ? { code } : {}) }, { status: error.status });
     }
     if (isHeldForHr(error)) {
       return NextResponse.json({ error: error.message, code: error.code }, { status: 409 });
@@ -269,6 +278,13 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
         { error: error.message, code: REQUIRED_FIELDS_BLANK, fields: error.fields.map((field) => field.key), missing: error.fields },
         { status: 422 },
       );
+    }
+    /*
+     * 409 WITH A CODE (REVISED_FORM_POINTS_TO_NEWER_ENABLED): a newer version already replaced this form. Thrown only
+     * with the flag on; the card reloads on the code and shows the newer version's link.
+     */
+    if (error instanceof FormAlreadyRevisedError) {
+      return NextResponse.json({ error: error.message, code: error.code, newerId: error.newerId }, { status: 409 });
     }
     if (error instanceof UnverifiedPolicyError) {
       return NextResponse.json(
@@ -324,4 +340,15 @@ export async function DELETE(request: Request, context: { params: Promise<{ id: 
     }
     return errorResponse(error, "forms/instance/delete");
   }
+}
+
+/** The card's `base`, when it is the shape the card sends: string values and string-array ticks. Anything else is ignored. */
+function sentBase(base: unknown): { values: Record<string, string>; checked: Record<string, string[]> } | null {
+  if (!base || typeof base !== "object") return null;
+  const { values, checked } = base as { values?: unknown; checked?: unknown };
+  const isRecord = (value: unknown): value is Record<string, unknown> => Boolean(value) && typeof value === "object" && !Array.isArray(value);
+  if (!isRecord(values) || !isRecord(checked)) return null;
+  if (!Object.values(values).every((value) => typeof value === "string")) return null;
+  if (!Object.values(checked).every((ticks) => Array.isArray(ticks) && ticks.every((tick) => typeof tick === "string"))) return null;
+  return { values: values as Record<string, string>, checked: checked as Record<string, string[]> };
 }

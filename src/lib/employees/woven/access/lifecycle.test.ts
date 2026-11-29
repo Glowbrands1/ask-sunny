@@ -102,6 +102,27 @@ describe("account creation", () => {
     expect(rows.filter((r) => r.lifecycle === "CREATE_USER")).toEqual([]);
   });
 
+  /*
+   * Pau, 28 Nov 2026: "Ok duplicate check". A District Manager had an account under her personal email; Woven has her
+   * work email, so the sync would have created a second one. Invented people.
+   */
+  it("an unlinked account with the same name, under another email → REVIEW_REQUIRED, nothing created", () => {
+    const dm = employee({ name: "Marisol Quenby", emailAddress: "marisol.quenby@work.example", positionId: "P-SD" });
+    const accent = employee({ name: "José Arland", emailAddress: "jose.arland@work.example" });
+    const rows = plan([dm, accent], [account({ email: "marisolq@personal.example", displayName: "  marisol  QUENBY " }), account({ email: "ja@personal.example", displayName: "Jose Arland" })]);
+    expect(outcome(rows, dm)).toEqual(["REVIEW_REQUIRED", "account_with_same_name_exists"]);
+    expect(of(rows, dm).actions).toEqual(["FLAG_SAME_NAME_ACCOUNT"]);
+    expect(outcome(rows, accent)[1]).toBe("account_with_same_name_exists");
+    expect(rows.filter((r) => r.lifecycle === "CREATE_USER")).toEqual([]);
+  });
+
+  it("a same-name account that is linked to someone else, or disabled, does not hold the create", () => {
+    const other = employee({ name: "Taryn Welde" });
+    const e = employee({ name: "Taryn Welde", emailAddress: "taryn.new@work.example" });
+    const rows = plan([other, e], [linked(other, { displayName: "Taryn Welde" }), account({ displayName: "Taryn Welde", status: "disabled" })]);
+    expect(outcome(rows, e)[0]).toBe("CREATE_USER");
+  });
+
   it("duplicate email between Woven employees → REVIEW_REQUIRED, nothing created", () => {
     const a = employee({ emailAddress: "shared@gmail.com" });
     const b = employee({ emailAddress: "shared@gmail.com" });

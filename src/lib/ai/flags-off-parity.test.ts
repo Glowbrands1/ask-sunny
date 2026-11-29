@@ -195,8 +195,12 @@ const NEW_FLAGS = [
   "REASON_PLACE_NOT_SALON_ENABLED",
   // coding 7: AGENT_LOOP (QA, 14 Nov 2026: the HR chat's tool loop; default off; AGENT_LOOP_USERS limits it to listed users).
   "AGENT_LOOP_ENABLED",
+  // THINKING_HEADROOM (the owner, 29 Nov 2026, the chat latency report; default off): the loop's thinking never uses up a step's answer room.
+  "THINKING_HEADROOM_ENABLED",
   // coding 4: PLACE_STRIP_WHOLE_PHRASE_ONLY (QA, Gate-Sunny #933 probes, 13 Nov 2026; default off).
   "PLACE_STRIP_WHOLE_PHRASE_ONLY_ENABLED",
+  // coding 4: RELATIVE_DAY_PART_WORDS (QA's Sunny live check, 13 Nov 2026; default off).
+  "RELATIVE_DAY_PART_WORDS_ENABLED",
   // coding 4: SHARED_CITY_ASKS_SALON (QA, Sunny 38c live, 13 Nov 2026; default off).
   "SHARED_CITY_ASKS_SALON_ENABLED",
   // coding 2: OFF_ROSTER_PLACE_ANSWER (QA's Sunny 37b live bug, 12 Nov 2026; default off).
@@ -259,6 +263,8 @@ const NEW_FLAGS = [
   "LATE_OPEN_DATE_ENABLED",
   "CA_TEMPLATE_MAP_ENABLED",
   "FORM_CHOICE_STATED_ENABLED",
+  // FORMS_GUIDE (port of Ask Bubbles' forms guide; default off): forced off with the others.
+  "FORMS_GUIDE_ENABLED",
   "REMAP_INCIDENT_FIX_ENABLED",
   "PLACE_SPAN_GUARD_ENABLED",
   "PRIOR_ACTIONS_PARSE_ENABLED",
@@ -281,6 +287,8 @@ const NEW_FLAGS = [
   "NO_ACCOUNT_NO_APP_POLICY_ENABLED",
   // coding 2: AMOUNT_BEFORE_PAYROLL_DEDUCT (default off): forced off with the others in the child run.
   "AMOUNT_BEFORE_PAYROLL_DEDUCT_ENABLED",
+  // coding 6: PAYROLL_AMOUNT_AFTER_PAYROLL (QA, 12 Nov 2026; default off; both apps).
+  "PAYROLL_AMOUNT_AFTER_PAYROLL_ENABLED",
   // coding 2: COPY_OWN_SALON (default off): forced off with the others in the child run.
   "COPY_OWN_SALON_ENABLED",
   // coding 2: REMOVE_POLICY_NOT_NAMED (A1; default off): forced off with the others in the child run.
@@ -302,6 +310,7 @@ const NEW_FLAGS = [
   "REOPEN_NOT_OPEN_FORM_ENABLED",
   "FORM_REVISIONS_ENABLED",
   "NEXT_PUBLIC_FORM_REVISIONS_ENABLED",
+  "REVISED_FORM_POINTS_TO_NEWER_ENABLED",
   "SENSITIVE_DEFAULTS_REDACT_ENABLED",
   "APP_PASSWORD_HELP_ENABLED",
   "POLICY_CLEANING_INCIDENT_ENABLED",
@@ -388,6 +397,8 @@ const NEW_FLAGS = [
   "FORM_NAME_OFF_ROSTER_ASK_ENABLED",
   "POLICY_CHANGE_REST_OF_TURN_ENABLED",
   "OPEN_FORM_NO_SELECTION_ENABLED",
+  // coding 6: NO_SELECTION_ON_OPEN_CARD (default off): forced off with the others.
+  "NO_SELECTION_ON_OPEN_CARD_ENABLED",
   "PERSON_GUARD_ENABLED",
   "REFUSAL_NO_REPEAT_ENABLED",
   "TITLE_NOT_SPEAKERS_MANAGER_ENABLED",
@@ -413,6 +424,8 @@ const NEW_FLAGS = [
   "SAME_REQUEST_KEEPS_EARLIER_CARD_ENABLED",
   // coding 6: TEMPLATE_OUTLINE_FIELDS (default off): forced off with the others.
   "TEMPLATE_OUTLINE_FIELDS_ENABLED",
+  // coding 6: PASTED_REVIEW_NOT_ACCOUNT (default off): forced off with the others.
+  "PASTED_REVIEW_NOT_ACCOUNT_ENABLED",
   // coding 6: POLICY_REFERENCE_NOT_ACCOUNT (default off): forced off with the others.
   "POLICY_REFERENCE_NOT_ACCOUNT_ENABLED",
   // coding 6: LEVEL_AFTER_FORM_NAME (default off): forced off with the others.
@@ -431,12 +444,16 @@ const NEW_FLAGS = [
   "SAME_REQUEST_OFF_ROSTER_ENABLED",
   // coding 6: PASTED_OUTLINE_TO_OPEN_DRAFT (default off; QA's r23 live test of sf-s21): forced off with the others.
   "PASTED_OUTLINE_TO_OPEN_DRAFT_ENABLED",
+  // coding 6: PASTED_TEMPLATE_FIELDS_TO_OPEN_DRAFT (default off; QA's round-25 live test of sf-s21): forced off with the others.
+  "PASTED_TEMPLATE_FIELDS_TO_OPEN_DRAFT_ENABLED",
   // coding 6: COACHING_OBSERVED_SAVED (default off): forced off with the others.
   "COACHING_OBSERVED_SAVED_ENABLED",
   // coding 6: APP_INSTRUCTIONS_NOT_ACCOUNT (default off): forced off with the others.
   "APP_INSTRUCTIONS_NOT_ACCOUNT_ENABLED",
   // coding 5: SPELLING_CLEANUP (default off; Pau via QA, 13 Nov 2026): forced off with the others.
   "SPELLING_CLEANUP_ENABLED",
+  // coding 5: TITLE_INITIALISM_CASE (default off; QA, #207 "she is an HR assistant" read as "Hr Assistant"): forced off with the others.
+  "TITLE_INITIALISM_CASE_ENABLED",
   // coding 6: FAILURE_TO_OPEN_IS_LATE_OPENING (default off): forced off with the others.
   "FAILURE_TO_OPEN_IS_LATE_OPENING_ENABLED",
   // coding 6: TERMINATION_STATED_TICKS (default off): forced off with the others.
@@ -447,6 +464,8 @@ const NEW_FLAGS = [
   "ADVICE_ASK_NOT_ACCOUNT_ENABLED",
   // coding 6: DRAFT_WROTE_NOTHING_NOTICE (default off): forced off with the others.
   "DRAFT_WROTE_NOTHING_NOTICE_ENABLED",
+  // coding 5: EXIT_NOTICE_VERB_TYPOS (default off; QA's October triage, "she submited her notice on 9/29/26"): forced off with the others.
+  "EXIT_NOTICE_VERB_TYPOS_ENABLED",
   "STAFF_PICKER_ENABLED",
   "STAFF_PICKER_STORE_TITLES_ENABLED",
   "STAFF_PICKER_BARE_ANSWER_ENABLED",
@@ -531,6 +550,8 @@ const NEW_FLAGS = [
   "NEXT_PUBLIC_CARD_CHANGE_FINALIZED_ENABLED",
   "TERMINATION_REQUEST_IS_CA_ENABLED",
   "TERMINATION_TICK_NOTE_ENABLED",
+  // TERMINATION_INTAKE (port of Ask Bubbles, QA 12 Nov 2026; default off): forced off with the others.
+  "TERMINATION_INTAKE_ENABLED",
   "ACCOUNT_ONLY_POLICY_QUERY_ENABLED",
   "RELATIVE_DATE_READER_ENABLED",
   "UNREAD_DATE_ASK_ENABLED",
@@ -554,6 +575,8 @@ const NEW_FLAGS = [
   "KEEP_ROSTER_EXACT_NAME_ENABLED",
   "ROSTER_NAME_IN_CANDIDATE_ENABLED",
   "TITLE_OF_THE_EMPLOYEE_ENABLED",
+  // APPROVER_TITLE_NOT_EMPLOYEE (QA r37 live, 12 Nov 2026; default off): forced off with the others.
+  "APPROVER_TITLE_NOT_EMPLOYEE_ENABLED",
   "ROSTER_NEAR_MISS_ENABLED",
   "REPLY_MATCHES_CARD_ENABLED",
   "METRIC_GUARD_ENABLED",
@@ -573,6 +596,8 @@ const NEW_FLAGS = [
   // #571 (default off): forced off with the others in the child run.
   "SOURCE_NOTE_GUARD_ENABLED",
   "ROSTER_COMPOUND_SURNAME_ENABLED",
+  // coding 2: SURNAME_PARTICLES (QA's audit item 17b, 10 Nov 2026; default off): forced off with the others.
+  "SURNAME_PARTICLES_ENABLED",
   "ROSTER_NOT_FOUND_ANY_PHRASING_ENABLED",
   "EXIT_STATED_ONLY_ENABLED",
   // Ported from the sibling app's flip-3 gate (6 Nov 2026).
@@ -597,6 +622,8 @@ const NEW_FLAGS = [
   "CARD_COMPLAINT_NOT_ACCOUNT_ENABLED",
   // coding 5: UNKNOWN_NAME_ASK (port of the sibling app's flag, default off): forced off with the others in the child run.
   "UNKNOWN_NAME_ASK_ENABLED",
+  // coding 2: NO_NAME_REPLY_WORDING (11 Nov 2026; default off).
+  "NO_NAME_REPLY_WORDING_ENABLED",
   // coding 5: CORRECTED_DATE_KEPT (default off): forced off with the others in the child run.
   "CORRECTED_DATE_KEPT_ENABLED",
   "DATE_QUESTION_KEPT_ENABLED",
@@ -605,6 +632,7 @@ const NEW_FLAGS = [
   // coding 4: ONE_CARD_ONE_PAGE (QA, Sunny round 9, 9 Nov 2026; default off): forced off with the others in the child run.
   "ONE_CARD_ONE_PAGE_ENABLED",
   "ANOTHER_REQUEST_LEAD_ENABLED",
+  "BARE_COACHING_REQUEST_LEAD_ENABLED",
   // coding 4: the make-it-about chain, ported from the sibling app (9 Nov 2026; default off): forced off with the others.
   "STEP_B_MAKE_IT_ABOUT_ACCOUNT_ENABLED",
   "STEP_B_DATE_SAID_ENABLED",
@@ -618,6 +646,8 @@ const NEW_FLAGS = [
   "CHAT_STAGE_TIMINGS_ENABLED",
   "CHAT_PARALLEL_LOADS_ENABLED",
   "CHAT_PARALLEL_REWRITE_ENABLED",
+  // PARALLEL_READS (the owner, 29 Nov 2026, the chat latency report; default off): the loop's independent reads side by side.
+  "PARALLEL_READS_ENABLED",
   // coding 4: QA's live Bubbles round 13 (9 Nov 2026; default off): forced off with the others in the child run.
   "MADE_ABOUT_TOPIC_EVIDENCE_ENABLED",
   "FORM_DATE_SAID_ALONE_ENABLED",
@@ -626,6 +656,7 @@ const NEW_FLAGS = [
   "SECTION_BREAKS_KEPT_ENABLED",
   "ADD_NOT_REPEATED_ENABLED",
   "ADD_NOT_REPEATED_SENTENCES_ENABLED",
+  "MADE_FOR_IS_MADE_ABOUT_ENABLED",
   // coding 4: MODEL_POLICY_DEFERS_TO_TOPIC (QA, round 7c, 9 Nov 2026; default off): forced off with the others in the child run.
   "MODEL_POLICY_DEFERS_TO_TOPIC_ENABLED",
   // coding 4: WORK_AREA_ABSENCE_CITES_CONDUCT (Pau's decision, 9 Nov 2026; default off): forced off with the others in the child run.
@@ -636,12 +667,17 @@ const NEW_FLAGS = [
   // coding 5: UNDATED_ACCOUNT_BRIEF (default off): forced off with the others in the child run.
   "UNDATED_ACCOUNT_BRIEF_ENABLED",
   "EXCERPT_BRAND_FILTER_ENABLED",
+  "WOVEN_DOCUMENT_KEEP_OUT_ENABLED",
+  "WOVEN_DUPLICATE_CONTENT_HOLD_ENABLED",
   "HUMAN_REPLIES_ENABLED",
   "EXIT_TYPO_WORDS_ENABLED",
   "WOVEN_TEXT_NUL_STRIP_ENABLED",
+  "WOVEN_OCR_PAGE_BATCHES_ENABLED",
   "WOVEN_FAILED_RETRY_ENABLED",
+  "INGEST_FAILURE_KEEPS_LAST_GOOD_ENABLED",
   "ADD_THAT_IS_ACCOUNT_ENABLED",
   "WHAT_HAPPENED_NO_CREATE_ENABLED",
+  "WRITE_UP_LEAD_NOT_ACCOUNT_ENABLED",
   "CREATE_FROM_CONVERSATION_POINTS_TO_CARD_ENABLED",
   "OBSERVATION_OWN_PERSON_ONLY_ENABLED",
   "POLICY_TOPIC_INTO_FIELD_ENABLED",
@@ -702,6 +738,14 @@ const NEW_FLAGS = [
   "CARD_PERSON_THIS_REQUEST_ENABLED",
   // coding G: FORM_TOPIC_SEARCH (Pau, 21 Nov 2026; default off).
   "FORM_TOPIC_SEARCH_ENABLED",
+  "CLEANING_POLICY_IS_CARE_AND_CLEANING_ENABLED",
+  // QA's silent-failure scan (29 Nov 2026; default off): ONE_CARD_PER_INCIDENT, SAME_INCIDENT_CREATOR_READ, FORM_NAME_CLOSE_SPELLING, OPEN_FORM_STATE_IN_LOOP, SEPARATED_CARD_KEEPS_DATE, UNANSWERED_TURN_ASK_AGAIN.
+  "ONE_CARD_PER_INCIDENT_ENABLED",
+  "SAME_INCIDENT_CREATOR_READ_ENABLED",
+  "FORM_NAME_CLOSE_SPELLING_ENABLED",
+  "OPEN_FORM_STATE_IN_LOOP_ENABLED",
+  "SEPARATED_CARD_KEEPS_DATE_ENABLED",
+  "NEXT_PUBLIC_UNANSWERED_TURN_ASK_AGAIN_ENABLED",
 ] as const;
 
 const PROTECTED = [
@@ -875,6 +919,15 @@ const PROTECTED = [
  * `client.messages.create` wrapped in `withAiTimeLimit("chat_revision", helperTimeoutMs(), …)`, so the revision ends
  * by the helper limit with a reply and a log line, never an empty answer; docs/patches/ai-time-limits-chat-revision.patch.
  * A call that finishes in time returns exactly what it did before. chat-revision.ts is already excluded below.
+ *
+ * The user (Pau) approved on 10 Nov 2026, via QA ("ok surname particles"), in
+ * src/lib/forms/proposal.ts, both apps, exactly the lines of
+ * docs/patches/surname-particles.patch: the import of `particleSurname`
+ * ("./surname-particles"), and in readTypedName a particle surname after a
+ * first name ("de la vega") taken as one part, its extra words skipped and
+ * counted in the middle-name and whole-reply checks. Behind
+ * SURNAME_PARTICLES_ENABLED, default off; off, particleSurname is null and
+ * the reader is as before. proposal.ts is already excluded.
  */
 const APPROVED_PROTECTED_EDITS = [
   ":(exclude)src/lib/forms/salon-mention.ts",
@@ -1298,6 +1351,39 @@ describe("new flags default off and wrappers are inert", () => {
           // integrations page only; no chat or form behaviour changes.
           ":(exclude)src/features/admin/woven/directory-table.tsx",
           ":(exclude)src/features/admin/woven/address-button.tsx",
+          // THE LAST APPLY RUN ON THE ACCESS PREVIEW (owner, 29 Nov 2026, both apps: background jobs must stop failing
+          // silently): the preview shows the latest Woven access apply run as it really went (applied, failed and each
+          // failure's code, or the guard that stopped it) and a refused WOVEN_ACCESS_APPLY_ACTIONS. Admin integrations
+          // page only, display only; woven-view-screen.tsx (excluded below) passes the two values down.
+          ":(exclude)src/features/admin/woven/access-preview.tsx",
+          // THE CALENDAR (Pau, 26 Nov 2026: one calendar in Ask Sunny, Ask Bubbles and the Leadership Hub, "+ New event"
+          // and the chat's reminder card): a new page and its own components, reached only from the new Calendar entry.
+          // No existing screen changes; the chat bubble mounts the reminder card only when an answer carries one.
+          ":(exclude)src/app/(app)/calendar/page.tsx",
+          ":(exclude)src/features/calendar/calendar-view.tsx",
+          ":(exclude)src/features/calendar/new-event.tsx",
+          ":(exclude)src/features/calendar/reminder-card.tsx",
+          // WHO OWNS A FORM'S FOLLOW-UP (the owner, 27 Nov 2026, approved "ok to all", both apps): the owner control under a
+          // follow-up date in Form Monitoring's row and on the form (both files excluded above). Shown only on a form with
+          // an open follow-up; it reads and writes through its own route, whose checks decide. No chat behaviour changes.
+          ":(exclude)src/features/forms/follow-up-owner-picker.tsx",
+          // THE FLOATING CALENDAR (the owner, 27 Nov 2026: "can we make the calendar pop up and be resizable so anytime we
+          // go in other tabs it stays there"): a launcher button and a window over the app, mounted in the layout, showing
+          // the Calendar page's own view. No chat or form behaviour changes.
+          ":(exclude)src/features/calendar/calendar-popup.tsx",
+          // VOICE INPUT IN EVERY AI CHAT BOX (the owner, 27 Nov 2026, Ask Sunny; behind VOICE_INPUT_ENABLED and the
+          // server-only VOICE_INPUT_USERS): one shared mic (`features/voice/`) mounted in the chat composer (above), the
+          // Overview band, the report and reviews ask bars and the L10 assistant, plus the layout's VoiceAccessProvider
+          // (above). Off, or for anybody not on the list, `VoiceButton` renders nothing and each box renders as before.
+          ":(exclude)src/features/voice/*.tsx",
+          ":(exclude)src/features/dashboard/ask-band.tsx",
+          ":(exclude)src/features/reports/ask-sunny-about-report.tsx",
+          ":(exclude)src/features/reviews/reviews-ask-bar.tsx",
+          ":(exclude)src/features/l10/assistant/AssistantPanel.tsx",
+          // The named account sees every address without clicking (Pau, 26 Nov 2026: "for my access only";
+          // WOVEN_ADDRESS_LIST_EMAILS): the Woven page passes the yes/no down to the directory. Admin page only.
+          ":(exclude)src/app/(app)/admin/integrations/woven/[view]/page.tsx",
+          ":(exclude)src/features/admin/woven/woven-view-screen.tsx",
           ":(exclude)src/features/forms/hr-approval-panel.tsx",
           ":(exclude)src/features/forms/hr-approval-lists.tsx",
           ":(exclude)src/features/forms/hr-approval-screen.tsx",
@@ -1322,7 +1408,23 @@ describe("new flags default off and wrappers are inert", () => {
           // apps): a dialog on desktop and a banner on phones, dismissed per user per business day.
           // Shell only; no chat or form behaviour changes. Its mount line is in app-shell.tsx, above.
           ":(exclude)src/components/shell/update-notice.tsx",
+          // WHAT'S NEW BADGES AND RED NOTES (Pau, 28 Nov 2026, both apps: "add a bubble HR ONLY in red", "make a note and
+          // highlight in red"): the page draws an entry's optional audience badge and note, and hides Before when an entry
+          // has none. What's New page only; no chat or form behaviour changes.
+          // A PAGE THE ANSWER NAMES IS A LINK (Pau, 28 Nov 2026, both apps: "make sure if sunny or bubble direct them to a
+          // page, make sure its clickable"): RichText links a page's name, or a [label](/path) to it, only when the page is
+          // one this person's own sidebar shows (`src/lib/navigation/page-links.ts`; the rail's rule moved to
+          // navigation.ts's visibleNavSections so both read it). The answer views pass the person's pages; without them
+          // RichText renders exactly as before. Display only: what Sunny answers does not change.
+          ":(exclude)src/components/rich-text.tsx",
+          ":(exclude)src/components/shell/navigation.ts",
+          ":(exclude)src/features/dashboard/answer-sheet.tsx",
+          ":(exclude)src/features/reports/sales-totals/ask-sunny-panel.tsx",
+          ":(exclude)src/features/whats-new/whats-new-screen.tsx",
           `:(exclude)${SIGN_IN_FORM}`,
+          // WOVEN_DOCUMENT_KEEP_OUT_ENABLED (QA, 10 Nov 2026): the admin Content tab's per-document "Keep out" button,
+          // rendered only when the content route says the flag is on. Off, the tab renders exactly as before.
+          ":(exclude)src/features/admin/woven-knowledge/woven-knowledge-content.tsx",
           // THE CLAY RESTYLE (requested by Paulyne, 9 Nov 2026, from the approved
           // "Ask Sunny Clay Web" mockup; QA to confirm before merge). Unlike the
           // entries above it is NOT behind a flag: it is a deliberate visual change
@@ -1377,6 +1479,14 @@ describe("new flags default off and wrappers are inert", () => {
           ":(exclude)src/components/shell/navigation.test.ts",
           ":(exclude)src/app/(app)/ai-training",
           ":(exclude)src/features/ai-training",
+          // WHAT'S NEW and the AI-READABLE PAGES list (Paulyne, 26 Nov 2026, both apps; QA, 24 Nov 2026, could not find
+          // the list of pages the AI can read): two new pages and their screens only, with one rail entry each
+          // (navigation.ts, excluded above). Read-only lists from typed config; no existing page, chat or form behaviour
+          // changes, no flag involved.
+          ":(exclude)src/app/(app)/whats-new",
+          ":(exclude)src/features/whats-new",
+          ":(exclude)src/app/(app)/admin/ai-readable-pages",
+          ":(exclude)src/features/admin/ai-readable-pages-screen.tsx",
           // AI Training submission bell (requested by Paulyne, 20 Nov 2026, Ask Sunny only for now): a new
           // bell component and its mark-read action. It renders only for someone on AI_TRAINING_NOTIFY_EMAILS
           // or with a notification; its mount line is in app-shell.tsx and its read in layout.tsx, both
@@ -1393,7 +1503,19 @@ describe("new flags default off and wrappers are inert", () => {
           // Times shown in the business zone (CT) (Pau via QA, 15 Nov 2026: "The whole app and chat should be in CT"):
           // display formatting only, on purpose and not behind a flag; the stored values stay UTC.
           ":(exclude)src/features/admin/analytics/feedback-queue.tsx",
+          // Feedback Status menu closes on pick (owner-approved re-land, 28 Nov 2026, both apps): the shared filter
+          // menu gains the close-on-pick the feedback queue's Status menu needs. Admin and report filters only; no
+          // chat or form behaviour changes.
+          ":(exclude)src/features/reports/filter-menu.tsx",
           ":(exclude)src/features/admin/analytics/usage-shape.tsx",
+          // ANALYTICS BY AREA AND BY PERSON (Pau, 28 Nov 2026, both apps: "add usage for the L10 all meetings and the
+          // form monitoring as well pls, and list all users per name ... not just by title", "also add ai training",
+          // "add google reviews too and calendar"): the admin Analytics page gains "Usage by person" and the area split,
+          // and the Google Reviews page records a day of use after it is sent (as L10, Form Monitoring, AI Training and
+          // Calendar do, already excluded). Nothing rendered changes on Reviews; no chat or form behaviour changes.
+          ":(exclude)src/features/admin/analytics/analytics-screen.tsx",
+          ":(exclude)src/features/admin/analytics/tables.tsx",
+          ":(exclude)src/app/(app)/reviews/page.tsx",
           ":(exclude)src/features/reports/salon-performance/data-source-panel.tsx",
           // Google Reviews L3 / L6 / YTD (a manager's request, 19 Nov 2026; Paulyne asked for it per
           // month, both apps): three more Week filter options and a Month by month table on the
@@ -1411,6 +1533,14 @@ describe("new flags default off and wrappers are inert", () => {
           // greys the two dates out with a note until that box is ticked. Exit form only (`exit-submission-rules.ts`);
           // every other field renders as before.
           ":(exclude)src/features/forms/document/responsive-form.tsx",
+          // The Woven access preview's duplicate-account flag (Pau, 28 Nov 2026: "Ok duplicate check"): one label and one
+          // reason line for FLAG_SAME_NAME_ACCOUNT on the admin-only Woven Employee Sync page. No chat or form behaviour
+          // changes, no flag involved.
+          ":(exclude)src/features/admin/woven/access-preview.tsx",
+          // Manager Resources hidden from everyone (the owner, 28 Nov 2026: "hide this to everyone since i think all
+          // inside are placeholders"): the page calls notFound() while MANAGER_RESOURCES_ENABLED is off
+          // (`src/config/manager-resources.ts`). That page only; no chat or form behaviour changes.
+          ":(exclude)src/app/(app)/resources/page.tsx",
         ]),
       ).toBe("");
       // CHANGED ON PURPOSE (Pau, 23 Nov 2026, archiving removed): forms are Draft or Finalized only, so
@@ -1521,14 +1651,23 @@ const CHILDREN: readonly { readonly name: string; readonly paths: () => readonly
  * cancelled at 30:11 (ask-sunny#930, no failing test). PARITY_ONLY (CI only) runs ONE child — its index in CHILDREN — so
  * `.github/workflows/ci.yml` runs every child in its own matrix job, side by side; "guards" runs this file's other tests
  * and no child. Unset (npm test, local), everything runs here, as before. The matrix lists every child: checked below.
+ *
+ * SEVERAL CHILDREN PER JOB (28 Nov 2026): 18 jobs a pull request, each paying ~1 min of checkout and npm ci, queued
+ * for hours behind the account's ~20 concurrent jobs on a day of ~50 pull requests. PARITY_ONLY may now name several
+ * entries separated by spaces ("guards 0 1 2"); they run one after another in one job. Each child is still its own
+ * test with its own 540 s limit, so nothing is longer per test, and together the jobs still run every child once.
  */
 const PARITY_ONLY = process.env.PARITY_ONLY;
-const childSkipped = (index: number) => PARITY_ONLY !== undefined && PARITY_ONLY !== String(index);
+const PARITY_ONLY_LIST = PARITY_ONLY?.trim().split(/\s+/);
+const childSkipped = (index: number) => PARITY_ONLY_LIST !== undefined && !PARITY_ONLY_LIST.includes(String(index));
 
 describe("the CI matrix runs every parity child", () => {
   it("ci.yml's flags-off-parity matrix lists guards and each CHILDREN index, once", () => {
     const workflow = readFileSync(".github/workflows/ci.yml", "utf8");
-    const listed = /parity-child:\s*\[([^\]]*)\]/.exec(workflow)?.[1]?.split(",").map((item) => item.trim().replace(/^["']|["']$/g, "")) ?? [];
+    // Each matrix entry is one job and may name several children separated by spaces ("5 6"): flattened, in order,
+    // the entries must be exactly guards and every index once.
+    const entries = /parity-child:\s*\[([^\]]*)\]/.exec(workflow)?.[1]?.split(",").map((item) => item.trim().replace(/^["']|["']$/g, "")) ?? [];
+    const listed = entries.flatMap((entry) => entry.split(/\s+/).filter(Boolean));
     expect(listed).toEqual(["guards", ...CHILDREN.map((_child, index) => String(index))]);
   });
 });

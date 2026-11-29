@@ -7,6 +7,7 @@ import type { AccessScope } from "@/types";
 
 import { rosterStoreScopedEnabled } from "@/lib/config/chat-quality-flags";
 
+import { noteAccountNames } from "./account-names";
 import { isServiceAccountName, type RosterEmployee } from "./employee-match";
 import { authorizedSalonIds } from "./location-scope";
 import { isNonPersonWovenId } from "./roster-non-person";
@@ -22,6 +23,9 @@ const rosterLimit = new AsyncLocalStorage<ReadonlySet<string>>();
  * the same limit production's `loadScopedRoster` does (a choice between two same-named people is carried this way).
  */
 export function withinRosterLimit<T extends { readonly id: string }>(roster: readonly T[]): T[] {
+  // ACCOUNT_TYPOS_FIXED_ENABLED / SPELLING_CLEANUP_ENABLED (QA's bar, 14 Nov 2026): every roster name is kept from a
+  // spelling fix (`account-names.ts`).
+  noteAccountNames(roster as readonly { readonly firstName?: string | null; readonly lastName?: string | null }[]);
   const limit = rosterLimit.getStore();
   if (!limit || limit.size === 0) return [...roster];
   return roster.filter((person) => limit.has(person.id));
@@ -81,10 +85,12 @@ function oncePerReply<T>(kind: string, scope: AccessScope | null | "all", read: 
  *   salon     employees with an active, person-mapped affiliation at one of the
  *             actor's own salons. Nobody else is ever a candidate.
  *   global    every active employee — a global scope excludes no salon.
- *   district  NOBODY, for the same reason form creation fails closed for these
- *   region    scopes (`location-scope.ts`): the forms path cannot yet verify
- *             which salons an area contains. An empty roster means the typed
- *             name is used as typed, exactly as before.
+ *   district  employees at the salons the area contains (`authorizedSalonIds`,
+ *   region    the same salons a DM or RM files forms at since #1333). E2 (owner's
+ *             review, 28 Nov 2026): these scopes read NOBODY before, so a district
+ *             or regional manager's names were never checked. An area that
+ *             resolves to no salon still reads nobody: the typed name is used as
+ *             typed, exactly as before.
  *   demo      NOBODY. A demo actor has no verified scope.
  *
  * FAILS TO "UNCHECKED", NEVER TO "EVERYONE". Any read error returns an empty
@@ -116,8 +122,8 @@ export function scopeRoster(
   scope: AccessScope | null,
 ): RosterEmployee[] {
   if (!scope) return [];
-  if (scope.level === "district" || scope.level === "region") return [];
-  const allowed = scope.level === "salon" ? new Set(authorizedSalonIds(scope)) : null;
+  /* E2: a district or region reads the salons it contains, as a salon login reads its own. */
+  const allowed = scope.level === "global" ? null : new Set(authorizedSalonIds(scope));
   if (allowed && allowed.size === 0) return [];
 
   const roster: RosterEmployee[] = [];
@@ -209,7 +215,7 @@ async function readDirectoryRosterFromStore(): Promise<DirectoryRosterRow[]> {
  * Never throws: a directory outage must not stop a manager filing a form.
  */
 export async function loadScopedRoster(scope: AccessScope | null): Promise<RosterEmployee[]> {
-  if (!scope || scope.level === "district" || scope.level === "region") return [];
+  if (!scope) return [];
   try {
     return await readScopedRoster(scope);
   } catch {
@@ -221,8 +227,8 @@ export async function loadScopedRoster(scope: AccessScope | null): Promise<Roste
  * The same scoped roster, but a read failure THROWS instead of becoming an
  * empty list. `loadScopedRoster` is this inside a catch. The tool loop's
  * find_staff (AGENT_LOOP_ENABLED) reads it, so "the roster could not be read"
- * is said as that, never as "nobody by that name". A district, region or
- * missing scope is not read here either: the caller decides what that means.
+ * is said as that, never as "nobody by that name". A district or region reads
+ * the salons it contains (E2); one that contains none reads nobody.
  */
 export async function readScopedRoster(scope: AccessScope): Promise<RosterEmployee[]> {
   const roster = rosterStoreScopedEnabled()
@@ -247,7 +253,7 @@ export interface DirectoryFact extends RosterEmployee {
  * read returns an empty list; the caller then uses `loadScopedRoster`.
  */
 export async function readDirectoryFacts(scope: AccessScope | null): Promise<DirectoryFact[]> {
-  if (!scope || scope.level === "district" || scope.level === "region") return [];
+  if (!scope) return [];
   if (rosterStoreScopedEnabled()) {
     try {
       return await readStoreRoster(scope);
@@ -304,7 +310,7 @@ async function readDirectoryFactsFromStore(scope: AccessScope): Promise<Director
       salonsByEmployee.get(key)!.add(location);
     }
 
-    const allowed = scope.level === "salon" ? new Set(authorizedSalonIds(scope)) : null;
+    const allowed = scope.level === "global" ? null : new Set(authorizedSalonIds(scope));
     if (allowed && allowed.size === 0) return [];
 
     const facts: DirectoryFact[] = [];
@@ -357,8 +363,8 @@ async function readDirectoryFactsFromStore(scope: AccessScope): Promise<Director
  *   4. minus shared or service accounts by name (`isServiceAccountName`, as
  *      before) and reviewed shared logins by Woven id (`roster-non-person.ts`)
  *
- * A district or region scope stays unchecked, exactly as the flag-off read
- * (callers return before this). Every read is paged with `.range()` and
+ * A district or region scope reads the salons it contains (E2), as the flag-off
+ * read does; one that contains none reads nobody. Every read is paged with `.range()` and
  * ordered. Throws on a read error; the callers return an empty roster, which
  * is "unchecked" (the typed name is used as typed), never "everyone".
  */
@@ -394,8 +400,8 @@ export async function readStoreRoster(scope: AccessScope | null): Promise<Direct
 }
 
 async function readStoreRosterFromStore(scope: AccessScope | null): Promise<DirectoryFact[]> {
-  if (!scope || (scope.level !== "salon" && scope.level !== "global")) return [];
-  const wanted = scope.level === "salon" ? authorizedSalonIds(scope) : null;
+  if (!scope) return [];
+  const wanted = scope.level === "global" ? null : authorizedSalonIds(scope);
   if (wanted && wanted.length === 0) return [];
   const supabase = getSupabaseAdmin();
 

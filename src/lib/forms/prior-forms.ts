@@ -28,6 +28,20 @@ const READ_LIMIT = 200;
 const NOTHING: PriorFormsReading = { attach: [], possible: [], identity: "none" };
 
 /**
+ * THE FORMS ON FILE COULD NOT BE READ (audit, 28 Nov 2026). A failed read used to answer NOTHING, the same as "no
+ * prior forms", so during a database blip a Corrective Action was drafted as the first, with Prior actions "N/A". Now
+ * it is its own reading, `unavailable`, and logged; nothing is attached and nothing may say there is no history.
+ */
+const UNAVAILABLE: PriorFormsReading = { attach: [], possible: [], identity: "none", unavailable: true };
+
+function readFailed(where: string, error: unknown): "failed" {
+  console.warn(
+    JSON.stringify({ event: "prior_forms.read_failed", where, error: error instanceof Error ? error.message : String(error) }),
+  );
+  return "failed";
+}
+
+/**
  * ============================================================================
  * THE COACHING AND CORRECTIVE ACTION FORMS ALREADY ON FILE FOR THIS EMPLOYEE
  * ============================================================================
@@ -51,7 +65,8 @@ const NOTHING: PriorFormsReading = { attach: [], possible: [], identity: "none" 
  * by `classifyPriorForms`: `attach` only when the name can mean one person at
  * the form's own salon; everything else is `possible`, for the manager to
  * confirm, and is never written onto a form. Never throws: a failed read lists
- * nothing, and the manager's own account stands. Nothing on file is changed.
+ * nothing and says so (`unavailable`), and the manager's own account stands.
+ * Nothing on file is changed.
  */
 export async function readPriorFormsOnFile(input: {
   actor: FormsActor;
@@ -64,6 +79,7 @@ export async function readPriorFormsOnFile(input: {
   before?: string;
 }): Promise<PriorFormsReading> {
   const found = await readOnFile(input);
+  if (found === "failed") return UNAVAILABLE;
   return found ? classifyPriorForms({ ...found, employeeName: input.employeeName, locationId: input.locationId }) : NOTHING;
 }
 
@@ -73,13 +89,13 @@ interface OnFile {
   complete: boolean;
 }
 
-/** One bounded read under the actor's visibility; null when there is nothing to read or it failed. */
+/** One bounded read under the actor's visibility; null when there is nothing to read, "failed" when the read failed. */
 async function readOnFile(input: {
   actor: FormsActor;
   employeeName: string;
   excludeInstanceId?: string;
   before?: string;
-}): Promise<OnFile | null> {
+}): Promise<OnFile | null | "failed"> {
   const words = input.employeeName
     .toLowerCase()
     .split(/[^a-z]+/)
@@ -168,15 +184,16 @@ async function readOnFile(input: {
        */
       complete: visible.length <= READ_LIMIT && read.length < privateAwareLimit(READ_LIMIT),
     };
-  } catch {
-    return null;
+  } catch (error) {
+    return readFailed("on_file", error);
   }
 }
 
 /**
  * The same reading for a chat turn, under the caller's Form Monitoring
- * visibility. Nothing when they may not read it or the read fails — the
- * manager's own account then stands alone.
+ * visibility. Nothing when they may not read it; `unavailable` when the read
+ * fails, so the reply says it could not check — the manager's own account
+ * then stands alone.
  *
  * `locationId` is the salon on the proposal — the same input the draft route
  * classifies with, so the chat promises exactly the lines the draft will write
@@ -192,10 +209,12 @@ export async function priorFormsReadingForChat(
     const formsActor = await chatFormsActor(actor);
     if (!formsActor) return NOTHING;
     const found = await readOnFile({ actor: formsActor, employeeName });
+    if (found === "failed") return UNAVAILABLE;
     if (!found) return NOTHING;
     return classifyPriorForms({ ...found, employeeName, locationId: locationId ?? null });
-  } catch {
-    return NOTHING;
+  } catch (error) {
+    readFailed("chat", error);
+    return UNAVAILABLE;
   }
 }
 

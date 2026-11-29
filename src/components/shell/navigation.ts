@@ -1,5 +1,7 @@
 import {
   BarChart3,
+  BookOpenCheck,
+  CalendarCheck,
   FileStack,
   Gauge,
   GraduationCap,
@@ -21,6 +23,7 @@ import {
   REPORTS_DEFAULT_PATH,
   REPORTS_SECTION_PATH,
 } from "@/features/reports/reports-routes";
+import { MANAGER_RESOURCES_ENABLED } from "@/config/manager-resources";
 import type { Permission } from "@/types";
 
 export interface NavItem {
@@ -60,6 +63,11 @@ export interface NavItem {
    * Matched as a prefix, exactly as `href` is.
    */
   activePrefix?: string;
+  /**
+   * What's New's entry: shown only to the people the server says see it (`whatsNewVisibleFor`, handed down by the
+   * layout as `useWhatsNewVisible()`): everyone once NEXT_PUBLIC_WHATS_NEW_ENABLED is on, else WHATS_NEW_USERS only.
+   */
+  whatsNew?: true;
 }
 
 export interface NavSection {
@@ -88,6 +96,20 @@ export const NAV_SECTIONS: NavSection[] = [
          */
         permission: "view_overview",
       },
+      {
+        /* Pau, 26 Nov 2026: one calendar with the Leadership Hub and Ask Bubbles (follow-ups, HR approvals, reviews, L10s, reminders). */
+        label: "Calendar",
+        href: "/calendar",
+        icon: CalendarCheck,
+        permission: "view_overview",
+      },
+      /*
+       * WHAT'S NEW (Pau, 26 Nov 2026): recent updates to Sunny, from `src/config/whats-new.ts`. The managers' home, so
+       * the Overview's permission; each entry about a page is shown only to a role that may open that page. Hidden for
+       * everyone until rolled out (Pau, 27 Nov 2026), except the people on WHATS_NEW_USERS (the owner, 27 Nov 2026: "live
+       * but on my own page only"): `whatsNew` below, decided on the server.
+       */
+      { label: "What's New", href: "/whats-new", icon: Sparkles, permission: "view_overview", whatsNew: true },
     ],
   },
   {
@@ -198,14 +220,21 @@ export const NAV_SECTIONS: NavSection[] = [
   {
     id: "tools",
     label: "Tools",
-    items: [
-      {
-        label: "Manager Resources",
-        href: "/resources",
-        icon: Wrench,
-        permission: "view_manager_resources",
-      },
-    ],
+    /*
+     * HIDDEN FROM EVERYONE (the owner, 28 Nov 2026: "hide this to everyone since i think all inside are placeholders").
+     * Its only entry is Manager Resources; with it off the section has no items, and the rail drops an empty section.
+     * Turned back on by MANAGER_RESOURCES_ENABLED (`src/config/manager-resources.ts`).
+     */
+    items: MANAGER_RESOURCES_ENABLED
+      ? [
+          {
+            label: "Manager Resources",
+            href: "/resources",
+            icon: Wrench,
+            permission: "view_manager_resources",
+          },
+        ]
+      : [],
   },
   {
     id: "admin",
@@ -231,6 +260,14 @@ export const NAV_SECTIONS: NavSection[] = [
         permission: "view_ai_usage",
       },
       {
+        /* QA, 24 Nov 2026: the list of every page the AI can read, from the page registry. */
+        label: "AI-readable pages",
+        href: "/admin/ai-readable-pages",
+        icon: BookOpenCheck,
+        permission: "view_ai_usage",
+        adminOnly: true,
+      },
+      {
         label: "User Management",
         href: "/admin/users",
         icon: Users,
@@ -247,6 +284,40 @@ export const NAV_SECTIONS: NavSection[] = [
 ];
 
 export const ICONS = { Sparkles };
+
+/** What decides which sidebar entries a person sees (the session's, and the server's yes/no for What's New). */
+export interface NavVisibility {
+  readonly can: (permission: Permission) => boolean;
+  readonly isAdmin: boolean;
+  readonly demoMode: boolean;
+  readonly whatsNewVisible: boolean;
+}
+
+/**
+ * The sidebar sections and entries this person sees. ONE RULE for the rail and for the pages Sunny's answers link to
+ * (`src/lib/navigation/page-links.ts`), so an answer never links a page the person's own sidebar does not show.
+ */
+export function visibleNavSections({ can, isAdmin, demoMode, whatsNewVisible }: NavVisibility, sections: readonly NavSection[] = NAV_SECTIONS): NavSection[] {
+  return sections
+    .map((section) => ({
+      ...section,
+      items: section.items.filter((item) => {
+        if (section.admin && !isAdmin) return false;
+        // What's New: only for whom the server says (the owner, 27 Nov 2026: "live but on my own page only").
+        if (item.whatsNew && !whatsNewVisible) return false;
+        /*
+         * Checked ALONGSIDE the section flag and BEFORE the demo bypass, for the
+         * same reason: who administers the platform is a fixed decision rather
+         * than a guess the preview is standing down on.
+         */
+        if (item.adminOnly && !isAdmin) return false;
+        if (!item.permission) return true;
+        if (demoMode) return true;
+        return can(item.permission);
+      }),
+    }))
+    .filter((section) => section.items.length > 0);
+}
 
 /**
  * Whether a sidebar item is the one the current route belongs to.

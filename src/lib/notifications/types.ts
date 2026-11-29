@@ -39,6 +39,26 @@ export interface BellData {
    * with the sibling's own name. Pau, 24 Nov 2026: "fix", of the bar counting only this app's forms. Added to the badge.
    */
   waitingSiblingHr?: { app: string; count: number };
+  /**
+   * The notifications could not be read (audit, 28 Nov 2026, finding 12): the bell still shows, and says so, instead of
+   * disappearing from every page. Absent when the read worked.
+   */
+  unavailable?: true;
+}
+
+/** What the bell says when its notifications could not be read (`BellData.unavailable`). */
+export const BELL_UNAVAILABLE_TEXT = "Couldn't load your notifications just now. Reload the page in a moment to try again.";
+
+/**
+ * The form a follow-up notice is about (Pau, 26 Nov 2026: "ability to click from notification that they have completed
+ * it like COmpleted or extend"). The daily notice (`follow-up-notices.ts`) links to `...&form=<id>`; the bell offers
+ * Completed and Extend on that form. Null for every other notification.
+ */
+export const FOLLOW_UP_NOTICE_KINDS: readonly string[] = ["form_follow_up_due", "form_follow_up_overdue"];
+export function followUpFormId(notification: Pick<AppNotification, "kind" | "href">): string | null {
+  if (!FOLLOW_UP_NOTICE_KINDS.includes(notification.kind) || !notification.href) return null;
+  const match = /[?&]form=([0-9a-f-]{36})(?:&|$)/i.exec(notification.href);
+  return match ? match[1] : null;
 }
 
 /** Only an in-app path ("/x", not "//host" or "https:") is kept as a link. */

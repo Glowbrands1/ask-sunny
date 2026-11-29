@@ -114,3 +114,26 @@ export const NOV10_P12_EDIT_SAVED_CASES: ReplayCase[] = [
     run: (t) => play(t, MEETING_SCENARIO),
   },
 ];
+
+/*
+ * The sibling app's gate (R678) and QA, 14 Nov 2026 (port from the sibling app): a drafting model that writes its heading
+ * in bold or with a dash ("**Observed:** …", "Observed - …") was given a second, plain "Observed:" over it. The saved
+ * Details keep the one heading the model wrote.
+ */
+const HEADED: readonly [string, string][] = [
+  ["bold", "**Observed:** Brisa Talvenor did not hit her October sales numbers.\n\n**Expectation:** Brisa is expected to meet her monthly sales goals."],
+  ["dash", "Observed - Brisa Talvenor did not hit her October sales numbers.\n\nExpectation - Brisa is expected to meet her monthly sales goals."],
+];
+
+export const NOV14_R678_OBSERVED_HEADING_CASES: ReplayCase[] = HEADED.map(([key, written]) => ({
+  id: `nov14-r678-observed-heading-${key}`,
+  title: `R678 (${key}): "${SAID}" → Create, the model's Details already headed "Observed" (${key}): saved with that one heading, never a second plain "Observed:"`,
+  report: `The sibling app's gate, R678 (14 Nov 2026): "${SAID.replace("Brisa Talvenor", "<name>")}" with the model's own "**Observed:**" / "Observed -" heading saved a second "Observed:" over it`,
+  status: "fixed",
+  fixFlags: [FIX],
+  async run(t: T) {
+    const details = await saved(t, { coaching_details: written });
+    expect(details.match(/Observed\b/g)?.length ?? 0, `the saved Details have more than one "Observed" heading:\n${details}`).toBe(1);
+    expect(details, `the saved Details lost the October account:\n${details}`).toMatch(/october/i);
+  },
+}));

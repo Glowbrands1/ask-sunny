@@ -1,11 +1,12 @@
 import "server-only";
 
 import { foldName } from "./fold-name";
-import { formRecordsNoJudgementEnabled, formsOnFileCountsEnabled, formsOnFileOrderMatchPossibleEnabled } from "@/lib/config/chat-quality-flags";
+import { formRecordsNoJudgementEnabled, formsOnFileCountsEnabled, formsOnFileOrderMatchPossibleEnabled, parallelReadsEnabled } from "@/lib/config/chat-quality-flags";
+import { held } from "@/lib/ai/held-promise";
 import { countFormsOnFile, type FormCounts } from "./forms-on-file-counts";
 import { activePermissionMatrix, hasPermission } from "@/lib/permissions";
 import { businessToday } from "@/lib/business-date";
-import type { AccessScope, Role } from "@/types";
+import type { AccessScope, Permission, Role } from "@/types";
 
 import type { FormsActor } from "./access";
 import { FOLLOW_UP_LABEL, followUpState } from "./follow-up";
@@ -413,6 +414,8 @@ function describeRow(row: InstanceRow, today: string, viewerId?: string | null):
   ];
   if (row.followUpDate) parts.push(`follow-up date: ${row.followUpDate}`);
   if (state !== "drafted" && state !== "untracked") parts.push(`follow-up: ${FOLLOW_UP_LABEL[state]}`);
+  // FOLLOW-UP OWNER (the owner, 27 Nov 2026): the creator handed the follow-up to someone else.
+  if (row.followUpOwner) parts.push(row.followUpOwner === viewerId ? "follow-up owner: this user" : "follow-up owner: another user (the creator handed it to them)");
   /*
    * HR APPROVAL. A form HR has not approved reaches this list only for its creator, its sender and HR
    * (`hiddenWhileAwaitingHr`), so its state is said here. "Approved by HR" is said only to its creator and sender: everybody else reads an
@@ -597,6 +600,10 @@ export const FORM_RECORDS_UNAVAILABLE_BLOCK = `${FORM_RECORDS_HEADING}
 
 Form Monitoring could not be read for this question. Say you could not check Form Monitoring just now and that the manager can look in Forms → Form Monitoring directly. Never guess whether any form exists.`;
 
+/** Added to the block when a lookup behind whose forms failed (audit, 28 Nov 2026, finding 3). */
+export const FORM_RECORDS_VISIBILITY_INCOMPLETE =
+  "Some of the salons this manager can see could not be checked just now, so the forms above may not be all of them. Say so plainly; never say a form does not exist or that there are none because it is not listed.";
+
 /* ---------------------------------------------------------------- loader --- */
 
 /** The authenticated caller, as this lookup needs it. */
@@ -618,6 +625,44 @@ export const FORM_RECORDS_PERMISSION = "view_form_monitoring" as const;
 export async function chatFormsActor(actor: FormRecordsActor): Promise<FormsActor | null> {
   if (!actor.verified || !actor.subject || !actor.role || !actor.scope) return null;
   if (!hasPermission(activePermissionMatrix(), actor.role, FORM_RECORDS_PERMISSION)) return null;
+  /*
+   * PARALLEL_READS_ENABLED (the owner, 29 Nov 2026; default off): the HR-approver read needs only the caller's id, so it
+   * starts beside the visibility read instead of after it. Each is awaited where it was (the visibility first), so a
+   * failed read fails as before: a visibility that cannot be resolved throws first, and the approver's rejection is held
+   * until its own await (`held-promise.ts`). Off, null: the approver is read after the visibility, as before.
+   */
+  const approver = parallelReadsEnabled() ? held(resolveHrApprover(actor.subject)) : null;
+  let incomplete = false;
+  const visibility = await resolveFormsVisibility(
+    {
+      subject: actor.subject,
+      role: actor.role,
+      scope: actor.scope,
+    },
+    { onIncomplete: () => (incomplete = true) },
+  );
+  return {
+    id: actor.subject,
+    role: actor.role,
+    verified: true,
+    scope: actor.scope,
+    visibility,
+    // A lookup behind the visibility failed (audit, 28 Nov 2026, finding 3): the AI says it could not load all forms.
+    ...(incomplete ? { visibilityIncomplete: true as const } : {}),
+    hrApprover: await (approver ?? resolveHrApprover(actor.subject)),
+  };
+}
+
+/**
+ * SAME_INCIDENT_CREATOR_READ_ENABLED (QA's silent-failure scan, 29 Nov 2026): the chat caller as Create's own gate reads
+ * the forms on file under them (`authorizeForms` with the form's create permission, the same visibility), or null when
+ * they may not create that form. Only the same-incident check reads with it: a manager who may create a Coaching Form
+ * but not open Form Monitoring is asked in the chat what Create would otherwise ask on the card. Fails closed as
+ * `chatFormsActor` does.
+ */
+export async function chatFormCreatorActor(actor: FormRecordsActor, createPermission: string): Promise<FormsActor | null> {
+  if (!actor.verified || !actor.subject || !actor.role || !actor.scope) return null;
+  if (!hasPermission(activePermissionMatrix(), actor.role, createPermission as Permission)) return null;
   const visibility = await resolveFormsVisibility({
     subject: actor.subject,
     role: actor.role,
@@ -631,6 +676,11 @@ export async function chatFormsActor(actor: FormRecordsActor): Promise<FormsActo
     visibility,
     hrApprover: await resolveHrApprover(actor.subject),
   };
+}
+
+/** Whether this role may open Form Monitoring, so a form on file can be offered to open (`sameDayOnFileQuestion`). */
+export function mayOpenFormsOnFile(role: Role | null | undefined): boolean {
+  return Boolean(role) && hasPermission(activePermissionMatrix(), role as Role, FORM_RECORDS_PERMISSION);
 }
 
 const MATCH_LIMIT = 50;
@@ -678,6 +728,8 @@ export async function loadFormRecords(input: {
   try {
     const formsActor = (await chatFormsActor(actor))!;
     const visibility = formsActor.visibility!;
+    // A lookup behind whose forms failed (audit, 28 Nov 2026, finding 3): the block says the list may be missing forms.
+    const noted = (block: string) => (formsActor.visibilityIncomplete ? `${block}\n\n${FORM_RECORDS_VISIBILITY_INCOMPLETE}` : block);
     const filter = instanceListFilterFor(formsActor);
 
     const narrowing = input.narrowFromQuestion === true || input.range != null || input.kind != null;
@@ -714,7 +766,7 @@ export async function loadFormRecords(input: {
         const counted = allMatches
           ? { counts: countFormsOnFile([...allMatches.named, ...allMatches.possible]), listed: matches.named.length + matches.possible.length, of: allMatches.named.length + allMatches.possible.length, complete: found.length < COUNTED_READ_LIMIT }
           : null;
-        return { block: renderFormRecordsBlock({ visibility, words, matches, recent: [], today, viewerId, narrowed: counting && narrowed ? { ...narrowed, limit: NARROWED_LIMIT } : narrowed, counted }) };
+        return { block: noted(renderFormRecordsBlock({ visibility, words, matches, recent: [], today, viewerId, narrowed: counting && narrowed ? { ...narrowed, limit: NARROWED_LIMIT } : narrowed, counted })) };
       }
     }
 
@@ -726,7 +778,7 @@ export async function loadFormRecords(input: {
         ? [...found].sort((a, b) => (b.formDate ?? "").localeCompare(a.formDate ?? "") || a.employeeName.localeCompare(b.employeeName)).slice(0, NARROWED_LIMIT)
         : found.slice(0, NARROWED_LIMIT);
       const counted = counting ? { counts: countFormsOnFile(found), listed: rows.length, of: found.length, complete: read.length < COUNTED_READ_LIMIT } : null;
-      return { block: renderFormRecordsBlock({ viewerId, visibility, words, matches: null, recent: rows, today, narrowed: counting ? { ...narrowed, limit: counted!.complete ? Number.POSITIVE_INFINITY : NARROWED_LIMIT } : narrowed, counted }) };
+      return { block: noted(renderFormRecordsBlock({ viewerId, visibility, words, matches: null, recent: rows, today, narrowed: counting ? { ...narrowed, limit: counted!.complete ? Number.POSITIVE_INFINITY : NARROWED_LIMIT } : narrowed, counted })) };
     }
 
     const recent = visibleInstances(formsActor, await listInstances(privateAwareLimit(RECENT_LIMIT), filter)).slice(0, RECENT_LIMIT);
@@ -737,7 +789,7 @@ export async function loadFormRecords(input: {
      */
     const named = words.length > 0 && looksLikeItNamesSomebody(nameSource);
     return {
-      block: renderFormRecordsBlock({
+      block: noted(renderFormRecordsBlock({
         viewerId,
         visibility,
         words,
@@ -745,7 +797,7 @@ export async function loadFormRecords(input: {
         recent,
         today,
         narrowed: named ? narrowed : null,
-      }),
+      })),
     };
   } catch {
     return { block: FORM_RECORDS_UNAVAILABLE_BLOCK };

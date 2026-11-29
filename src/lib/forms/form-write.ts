@@ -145,6 +145,12 @@ export interface FormEditOp {
 
 export interface FormEditRules {
   readonly path: FormEditPath;
+  /**
+   * PASTED_TEMPLATE_FIELDS_TO_OPEN_DRAFT_ENABLED (QA's round-25 live 5c): the write only puts back the line breaks the
+   * manager pasted with, on a value the revision just wrote with the same words on one line (`withPastedLineBreaks`).
+   * The open-draft path's "already says this" rule (`noRepeat`) would refuse it as the same sentences again.
+   */
+  readonly lineBreaksOnly?: boolean;
   readonly actorId: string;
   /** The latest message. */
   readonly latest?: string;
@@ -305,6 +311,7 @@ function withReaderFoundNothing(
 ): { patchRules: PatchRules; writable: ReadonlySet<string> } {
   if (!formPatchReaderFixesEnabled()) return preset;
   // QA's 2x run: what the field already says is never written again, on any path that writes her edit.
+  if (rules.path === "open_draft" && rules.lineBreaksOnly) return preset;
   if (rules.path === "open_draft" || rules.path === "tool") return { ...preset, patchRules: { ...preset.patchRules, noRepeat: true } };
   if (rules.path !== "revision" && rules.path !== "patch") return preset;
   // The instruction written back as content is refused on both paths (QA's stability run: "Details about the towel.").
@@ -852,6 +859,25 @@ export async function dictatedPlanWrite(instanceId: string, plan: string, actorI
   const result = await saveInstanceValues(instanceId, { values: { action_plan: plan }, checked: {} }, actorId, { via: "chat" });
   /* Batch G2 (QA's live run C20): the dictated plan moves updated_at through saveInstanceValues itself (FORM_EDIT_TOUCHES_UPDATED_AT). */
   return { saved: result.rejected.some((row) => row.key === "action_plan") ? null : (result.values.action_plan ?? plan) };
+}
+
+/**
+ * Pau, 24 Nov brief, item 4 (QA's ruling, 23 Nov 2026): edits the manager states in this message ("Remove dates for
+ * notice given and notice fulfilled", "How Employee Resigned should state: …"), saved as the manager's own edit (as the
+ * form page saves their typing: the manager as actor, via chat). The caller (the agent loop's edit_form) has checked each
+ * new text, or each clear, against this message's own words; this takes only those fields. Drafts only: the manager's
+ * save refuses a finalized form, so the finalized original is never written.
+ */
+export async function statedFieldsWrite(instanceId: string, values: Record<string, string>, actorId: string): Promise<{ saved: string[]; rejected: { key: string; reason: string }[] }> {
+  const keys = Object.keys(values);
+  if (keys.length === 0) return { saved: [], rejected: [] };
+  try {
+    const result = await saveInstanceValues(instanceId, { values, checked: {} }, actorId, { via: "chat" });
+    const rejected = result.rejected.filter((row) => keys.includes(row.key));
+    return { saved: keys.filter((key) => !rejected.some((row) => row.key === key)), rejected };
+  } catch {
+    return { saved: [], rejected: keys.map((key) => ({ key, reason: "not_draft" })) };
+  }
 }
 
 /**

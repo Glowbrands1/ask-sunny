@@ -1,11 +1,13 @@
 import "server-only";
 
+import { createNotifications } from "@/lib/notifications/repository";
+import { notifyOps } from "@/lib/ops/alerts";
 import { getSupabaseAdmin } from "@/lib/supabase/server";
 
 import type { FormsActor } from "./access";
-import { HR_PENDING_TAB_HREF, HR_REMINDER_KIND, ringBells } from "./hr-approval-bells";
+import { HR_PENDING_TAB_HREF, HR_REMINDER_KIND } from "./hr-approval-bells";
 import { listHrApprovers } from "./hr-approval-approvers";
-import { hrQueueSummary } from "./hr-approval";
+import { readHrQueueSummary } from "./hr-approval";
 import { hrApprovalEnabled, reminderDueAt } from "./hr-approval-rules";
 
 /**
@@ -22,7 +24,20 @@ export function hrReminderBody(overdue: number): string {
 export type ReminderOutcome =
   | { status: "disabled" }
   | { status: "not_due"; localDate: string }
-  | { status: "sent"; localDate: string; reminded: number; alreadySent: number; nothingPending: number };
+  | { status: "sent"; localDate: string; reminded: number; alreadySent: number; nothingPending: number; failed: 0 }
+  /*
+   * Owner, 29 Nov 2026: a reminder that did not go out is a failure, not "sent". `failures` counts each by its code
+   * (approvers_unreadable, queue_unreadable, sent_unreadable, bell_not_saved, send_not_recorded); counts only.
+   */
+  | {
+      status: "failed";
+      localDate: string;
+      reminded: number;
+      alreadySent: number;
+      nothingPending: number;
+      failed: number;
+      failures: Record<string, number>;
+    };
 
 /**
  * THE 6 AM REMINDER (owner, 23 Nov 2026: "keep sending reminders to her CT only
@@ -34,45 +49,91 @@ export type ReminderOutcome =
  * of the two is 6 AM Central in either season (`reminderDueAt`), and a retry or
  * a second run the same morning finds its `(approver, local date)` row already
  * in `form_hr_reminder_sends` and sends nothing.
+ *
+ * NEVER LOST SILENTLY (owner, 29 Nov 2026). The send is recorded only AFTER the
+ * bell is saved, and the bell's error is checked, so a bell that could not be
+ * saved is tried again by the next run that morning instead of being counted as
+ * sent. A read that failed (the approvers, an approver's queue, the sends) is a
+ * failure, never "nothing pending". Any failure makes the run `failed` (the cron
+ * answers 500) and tells the owner (`notifyOps`: a log line, and OPS_ALERT_EMAILS'
+ * bell only, once a day).
  */
 export async function runHrReminders(now: Date = new Date()): Promise<ReminderOutcome> {
   if (!hrApprovalEnabled()) return { status: "disabled" };
   const { due, localDate } = reminderDueAt(now);
   if (!due) return { status: "not_due", localDate };
 
-  const approvers = await listHrApprovers();
   let reminded = 0;
   let alreadySent = 0;
   let nothingPending = 0;
+  const failures: Record<string, number> = {};
+  const fail = (code: string) => (failures[code] = (failures[code] ?? 0) + 1);
+
+  let approvers: Awaited<ReturnType<typeof listHrApprovers>> = [];
+  try {
+    approvers = await listHrApprovers();
+  } catch {
+    fail("approvers_unreadable");
+  }
+  const sends = () => getSupabaseAdmin().from("form_hr_reminder_sends");
   for (const approver of approvers) {
     const actor: FormsActor = { id: approver.id, role: null, verified: true, scope: null, visibility: null, hrApprover: true };
-    const summary = await hrQueueSummary(actor, now);
+    let summary: Awaited<ReturnType<typeof readHrQueueSummary>>;
+    try {
+      summary = await readHrQueueSummary(actor, now);
+    } catch {
+      fail("queue_unreadable");
+      continue;
+    }
     if (!summary || summary.pending === 0) {
       nothingPending += 1;
       continue;
     }
-    const { data, error } = await getSupabaseAdmin()
-      .from("form_hr_reminder_sends")
-      .upsert(
-        { approver_id: approver.id, local_date: localDate, pending_count: summary.pending },
-        { onConflict: "approver_id,local_date", ignoreDuplicates: true },
-      )
-      .select("approver_id");
-    if (error) throw new Error(`Could not record the reminder: ${error.message}`);
-    if (!data || data.length === 0) {
+    const earlier = await sends().select("approver_id").eq("approver_id", approver.id).eq("local_date", localDate).limit(1);
+    if (earlier.error) {
+      fail("sent_unreadable");
+      continue;
+    }
+    if ((earlier.data ?? []).length > 0) {
       alreadySent += 1;
       continue;
     }
-    await ringBells([
-      {
-        recipientEmail: approver.email,
-        kind: HR_REMINDER_KIND,
-        title: `${summary.pending} form${summary.pending === 1 ? " is" : "s are"} waiting for your approval`,
-        body: hrReminderBody(summary.overdue),
-        href: HR_PENDING_TAB_HREF,
-      },
-    ]);
+    try {
+      await createNotifications([
+        {
+          recipientEmail: approver.email,
+          kind: HR_REMINDER_KIND,
+          title: `${summary.pending} form${summary.pending === 1 ? " is" : "s are"} waiting for your approval`,
+          body: hrReminderBody(summary.overdue),
+          href: HR_PENDING_TAB_HREF,
+        },
+      ]);
+    } catch {
+      fail("bell_not_saved");
+      continue;
+    }
     reminded += 1;
+    const { error } = await sends().upsert(
+      { approver_id: approver.id, local_date: localDate, pending_count: summary.pending },
+      { onConflict: "approver_id,local_date", ignoreDuplicates: true },
+    );
+    // The bell went out; only the record is missing, so a re-run this morning may ring it once more.
+    if (error) fail("send_not_recorded");
   }
-  return { status: "sent", localDate, reminded, alreadySent, nothingPending };
+
+  const failed = Object.values(failures).reduce((sum, n) => sum + n, 0);
+  if (failed === 0) return { status: "sent", localDate, reminded, alreadySent, nothingPending, failed: 0 };
+  await notifyOps(
+    {
+      kind: "hr_approval_reminder_failed",
+      title: "HR approval reminder: not every approver was reminded",
+      detail: `The 6 AM HR approval reminder of ${localDate} had failures: ${Object.entries(failures)
+        .sort(([a], [b]) => a.localeCompare(b))
+        .map(([code, n]) => `${code} x${n}`)
+        .join(", ")}.`,
+      href: HR_PENDING_TAB_HREF,
+    },
+    now,
+  );
+  return { status: "failed", localDate, reminded, alreadySent, nothingPending, failed, failures };
 }

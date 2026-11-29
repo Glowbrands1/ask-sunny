@@ -61,6 +61,8 @@ const {
   buildDiscoveryInput,
   completeApifyRun,
   incrementalCutoff,
+  LIVE_REVIEW_DAYS,
+  withLiveLatest,
   startApifySync,
 } = await import("./sync");
 
@@ -180,6 +182,35 @@ describe("what the Actor is asked for", () => {
       reviewsSince: "2026-09-01T00:00:00.000Z",
     });
     expect(input.reviewsStartDate).toBe("2026-09-01T00:00:00.000Z");
+  });
+});
+
+describe("the cutoff counts only reviews Google still shows (audit, 29 Nov 2026)", () => {
+  const now = Date.parse("2026-11-29T12:00:00.000Z");
+
+  it("a salon whose newest held review Google removed is measured from its newest review still seen", () => {
+    /*
+     * Salons 147 and 148 held reviews from 20 Nov 04:02 that Google removed (last seen 21 Nov). Their newest LIVE review
+     * is older, so the cutoff moves back to it and the next run re-reads them, instead of every run since 22 Nov
+     * ending "partial" with them missing.
+     */
+    const locations = [
+      mapping({ storeCode: "147", latestPublishedAt: "2026-11-20T04:20:00.000Z" }),
+      mapping({ storeCode: "143", latestPublishedAt: "2026-11-19T23:42:00.000Z" }),
+    ];
+    const live = new Map([["147", "2026-11-18T15:00:00.000Z"], ["143", "2026-11-19T23:42:00.000Z"]]);
+    expect(incrementalCutoff(locations, 6, now)).toBe("2026-11-19T17:42:00.000Z");
+    expect(incrementalCutoff(withLiveLatest(locations, live), 6, now)).toBe("2026-11-18T09:00:00.000Z");
+  });
+
+  it("a salon with no review seen lately sends no cutoff, so one run re-reads it", () => {
+    const locations = [mapping({ storeCode: "231", latestPublishedAt: "2026-11-20T04:08:16.000Z" })];
+    expect(incrementalCutoff(withLiveLatest(locations, new Map([["231", null]])), 6, now)).toBeNull();
+    expect(incrementalCutoff(withLiveLatest(locations, new Map()), 6, now)).toBeNull();
+  });
+
+  it("the window is three days", () => {
+    expect(LIVE_REVIEW_DAYS).toBe(3);
   });
 });
 

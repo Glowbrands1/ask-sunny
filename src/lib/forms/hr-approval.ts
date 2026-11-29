@@ -1,11 +1,13 @@
 import "server-only";
 
+import { notifyOps } from "@/lib/ops/alerts";
 import { getSupabaseAdmin } from "@/lib/supabase/server";
 
 import type { FormsActor } from "./access";
 import {
   HR_COMMENT_KIND,
   HR_DECISION_KIND,
+  HR_PENDING_TAB_HREF,
   HR_REQUEST_KIND,
   HR_SENT_KIND,
   HR_UPDATED_KIND,
@@ -14,7 +16,7 @@ import {
   ringBells,
   withoutUnread,
 } from "./hr-approval-bells";
-import { accountEmail, listHrApprovers, resolveHrApprover } from "./hr-approval-approvers";
+import { accountEmail, listHrApprovers, readHrApprovers, resolveHrApprover } from "./hr-approval-approvers";
 import {
   HR_STATE_LABEL,
   approvableFromSentBack,
@@ -72,6 +74,22 @@ export class HrApprovalError extends Error {
   }
 }
 
+/** What the card shows when Finalize could not check whether the form goes to HR (`HrApprovalUncheckedError`). */
+export const HR_APPROVAL_UNCHECKED_MESSAGE = "I couldn't check HR approval just now, so the form wasn't finalized. Please try again in a moment.";
+export const HR_APPROVAL_UNCHECKED = "hr_approval_unchecked";
+
+/**
+ * FINALIZE COULD NOT CHECK HR APPROVAL (audit, 28 Nov 2026): the approver list could not be read, so whether this form
+ * must go to HR is unknown. It is not finalized, and stays a draft; 503, so the card says to try again.
+ */
+export class HrApprovalUncheckedError extends HrApprovalError {
+  readonly code = HR_APPROVAL_UNCHECKED;
+  constructor() {
+    super(HR_APPROVAL_UNCHECKED_MESSAGE, 503);
+    this.name = "HrApprovalUncheckedError";
+  }
+}
+
 const NOTE_LIMIT = 4000;
 
 function cleanNote(note: unknown): string | null {
@@ -105,10 +123,16 @@ export async function finalizeGoesToHr(actor: FormsActor, instance: InstanceRow)
   if (!hrApprovalEnabled() || !actor.verified || actor.hrApprover === true) return false;
   if (instance.status !== "draft") return false;
   /*
-   * NO APPROVER, NO HOLD. With the flag on and nobody on `form_hr_approvers` (or the list unreadable), a form sent to
-   * HR would wait with nobody able to approve it — so Finalize finalizes as before until an approver exists.
+   * NO APPROVER, NO HOLD. With the flag on and nobody on `form_hr_approvers`, a form sent to HR would wait with nobody
+   * able to approve it — so Finalize finalizes as before until an approver exists.
+   *
+   * AN UNREADABLE LIST IS NOT "NOBODY" (audit, 28 Nov 2026): a failed read used to read as no approvers, so a database
+   * blip finalized a Corrective Action without HR. Now Finalize is refused, the form stays a draft, and the manager is
+   * told to try again (`HrApprovalUncheckedError`).
    */
-  if ((await listHrApprovers()).length === 0) return false;
+  const approvers = await readHrApprovers();
+  if (!approvers.ok) throw new HrApprovalUncheckedError();
+  if (approvers.approvers.length === 0) return false;
   // By the template's id, which every form row carries: the template's own permission decides (`templateRoutesToHr`).
   const { data, error } = await getSupabaseAdmin()
     .from("form_templates")
@@ -197,7 +221,20 @@ export async function sendForHrApproval(
   // The sender's note is its own entry, so the history reads "sent it for approval", then "added a note" with the text.
   if (senderNote) await recordHrEvent(instanceId, "commented", actor.id, senderNote);
 
-  const [approvers, creator] = await Promise.all([listHrApprovers(), displayName(actor.id)]);
+  const [approversRead, creator] = await Promise.all([readHrApprovers(), displayName(actor.id)]);
+  const approvers = approversRead.ok ? approversRead.approvers : [];
+  /*
+   * Audit, 29 Nov 2026: the manager is told "Sent for HR approval" whatever happens here. When HR could not be read, or
+   * no other active approver exists, nobody's bell rings for this form: the owner is told, codes only.
+   */
+  if (!approversRead.ok || approvers.every((approver) => approver.id === actor.id)) {
+    await notifyOps({
+      kind: "hr_approval_request_not_rung",
+      title: "HR approval: a form was sent but no approver was told",
+      detail: !approversRead.ok ? "A form was sent for HR approval, but the approvers could not be read, so no bell rang (approvers_read_failed)." : "A form was sent for HR approval, but there is no other active HR approver to ring (no_approver).",
+      href: HR_PENDING_TAB_HREF,
+    });
+  }
   await ringBells(
     approvers
       .filter((approver) => approver.id !== actor.id)
@@ -466,10 +503,15 @@ export async function hrApprovalViewFor(actor: FormsActor, instance: InstanceRow
   if (error) throw new Error(`Could not read the approval history: ${error.message}`);
   // HR is named "HR"; the creator and anyone who sent it are named by their directory name.
   const rows = (data ?? []) as { action: string; actor: string; note: string | null; created_at: string }[];
-  const approverIds = new Set((await listHrApprovers()).map((approver) => approver.id));
+  const approverRead = await readHrApprovers();
+  const approverIds = new Set(approverRead.ok ? approverRead.approvers.map((approver) => approver.id) : []);
   const names = new Map<string, string>();
   for (const id of new Set(rows.map((row) => row.actor))) {
-    if (id !== actor.id && !approverIds.has(id)) names.set(id, await displayName(id));
+    /*
+     * HR stays "HR" when the approver list could not be read (audit, 28 Nov 2026): only the form's creator is named
+     * then, so an approver is never shown by their own name to the manager.
+     */
+    if (id !== actor.id && !approverIds.has(id) && (approverRead.ok || id === instance.createdBy)) names.set(id, await displayName(id));
   }
   const history = rows.map((row) => ({
     action: row.action,
@@ -657,25 +699,38 @@ export async function listHrQueue(actor: FormsActor, now: Date = new Date()): Pr
     .sort((a, b) => order(a) - order(b));
 }
 
-/** HR's count for the Overview card and the tab badge. */
+/** HR's count for the Overview card and the tab badge. A read that failed is null here (see `readHrQueueSummary`). */
 export async function hrQueueSummary(actor: FormsActor, now: Date = new Date()): Promise<{ pending: number; overdue: number } | null> {
-  if (!hrApprovalEnabled() || actor.hrApprover !== true) return null;
   try {
-    const rows = await listHrQueue(actor, now);
-    /*
-     * Pau (via QA, 23 Nov 2026): the tab read "Pending HR approval (0)" with a sent-back form the manager had replied to
-     * listed under it. The number is every row that needs HR's decision now: waiting for them, or replied to.
-     */
-    const pending = rows.filter(needsHrDecision);
-    return { pending: pending.length, overdue: pending.filter((row) => row.overdue).length };
+    return await readHrQueueSummary(actor, now);
   } catch {
     return null;
   }
 }
 
+/**
+ * The same count, but a failed read THROWS instead of reading as nothing (owner, 29 Nov 2026): the 6 AM reminder must
+ * not count "the queue could not be read" as "nothing pending" (`hr-approval-reminders.ts`). Null only when the flag
+ * is off or the reader is not an approver.
+ */
+export async function readHrQueueSummary(actor: FormsActor, now: Date = new Date()): Promise<{ pending: number; overdue: number } | null> {
+  if (!hrApprovalEnabled() || actor.hrApprover !== true) return null;
+  const rows = await listHrQueue(actor, now);
+  /*
+   * Pau (via QA, 23 Nov 2026): the tab read "Pending HR approval (0)" with a sent-back form the manager had replied to
+   * listed under it. The number is every row that needs HR's decision now: waiting for them, or replied to.
+   */
+  const pending = rows.filter(needsHrDecision);
+  return { pending: pending.length, overdue: pending.filter((row) => row.overdue).length };
+}
+
 export interface MyHrFormRow {
   id: string;
   line: string;
+  /** The same line without the employee's name, for someone who may not see it (the calendar). */
+  bareLine?: string;
+  /** Who created the form (an account id). */
+  createdBy?: string | null;
   state: HrApprovalState;
   label: string;
   requestedAt: string | null;
@@ -689,7 +744,7 @@ export async function listMyFormsWithHr(actor: FormsActor): Promise<MyHrFormRow[
   if (!hrApprovalEnabled() || !actor.verified || !SAFE_ID.test(actor.id)) return [];
   const { data, error } = await getSupabaseAdmin()
     .from("form_instance_overview")
-    .select("id, template_name, employee_name, location_name, hr_approval_state, hr_approval_requested_at")
+    .select("id, template_name, employee_name, location_name, hr_approval_state, hr_approval_requested_at, created_by")
     .or(`created_by.eq."${actor.id}",hr_approval_senders.cs.{"${actor.id}"}`)
     .in("hr_approval_state", ["pending", "changes_requested", "rejected"])
     .eq("status", "draft")
@@ -703,9 +758,12 @@ export async function listMyFormsWithHr(actor: FormsActor): Promise<MyHrFormRow[
     location_name: string | null;
     hr_approval_state: HrApprovalState;
     hr_approval_requested_at: string | null;
+    created_by?: string | null;
   }[]).map((row) => ({
     id: row.id,
     line: formLine({ templateName: row.template_name ?? "", employeeName: row.employee_name, locationName: row.location_name }),
+    bareLine: [row.template_name ?? "Form", row.location_name].filter(Boolean).join(" · "),
+    createdBy: row.created_by ?? null,
     state: row.hr_approval_state,
     label: HR_STATE_LABEL[row.hr_approval_state],
     requestedAt: row.hr_approval_requested_at,
@@ -777,7 +835,7 @@ export async function readHrApprovalsFor(subject: string, verified: boolean, now
   const since = new Date(now.getTime() - 30 * 86_400_000).toISOString();
   const approved = await supabase
     .from("form_instance_overview")
-    .select("id, template_name, employee_name, location_name, hr_approval_state, hr_approval_requested_at")
+    .select("id, template_name, employee_name, location_name, hr_approval_state, hr_approval_requested_at, created_by")
     .or(`created_by.eq."${subject}",hr_approval_senders.cs.{"${subject}"}`)
     .eq("hr_approval_state", "approved")
     .gte("updated_at", since)

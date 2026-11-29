@@ -48,6 +48,7 @@ import {
   cardPolicyOwnRequestEnabled,
   pastFormsBeforeLibraryEnabled,
   outOfDateIsTheProposalEnabled,
+  generalAdviceEnabled,
 } from "@/lib/config/chat-quality-flags";
 import { CLAUDE_MAX_TOKENS, RETRIEVAL } from "@/lib/config/models";
 import { approvedManualConfirmed, manualDisplayTitle } from "@/lib/forms/official-policy-manual";
@@ -83,6 +84,8 @@ import { detectTemplateIntent } from "@/lib/forms/template-intent";
 import { buildFormInventory, publishedEntries } from "@/lib/forms/inventory";
 import { listTemplateSummaries, type TemplateSummary } from "@/lib/forms/repository";
 import { isFormListQuestion, isFormRangeQuestion, isFormRecordsQuestion, loadFormRecords } from "@/lib/forms/chat-form-records";
+import { extractEmployeeNames } from "@/lib/forms/proposal";
+import { asksHistoryFirstAdvice } from "@/lib/ai/coaching-how-to";
 import { namesAPerson } from "@/lib/forms/names-a-person";
 import { withRosterOnlyNames } from "@/lib/forms/roster-only-names";
 import { priorFormsReadingForChat } from "@/lib/forms/prior-forms";
@@ -99,6 +102,7 @@ import {
   topicPinPolicyNote,
 } from "@/lib/knowledge/policy-retrieval";
 import { matchHybridKnowledge } from "@/lib/knowledge/hybrid-match";
+import { readRowsForBrand } from "@/lib/knowledge/brand-rows";
 import { matchRecallKnowledge } from "@/lib/knowledge/recall-match";
 import { SupabaseKnowledgeProvider } from "@/lib/knowledge/providers/supabase";
 import {
@@ -206,8 +210,10 @@ import {
   extractUsedMarkers,
   stripMarkers,
   isCoachingFrameworkTitle,
+  withGeneralAdviceRule,
   type GroundingChunk,
 } from "./prompts";
+import { ASKS_FOR_WRITING, generalAdviceVerdict, restrictedTopic, settledGeneralAdvice, settledGeneralPractice } from "./general-advice";
 import { retrievalQueryFor } from "./retrieval-query";
 import { slotOnlyRetrievalTopic } from "./slot-only-turn";
 import { carriedPolicyTopic } from "./policy-carry-retrieval";
@@ -1455,6 +1461,11 @@ async function answerQuestionUntraced(
   const readsFormRecords =
     listsForms ||
     pastFormsFirst ||
+    /*
+     * The owner, 28 Nov 2026: coaching or corrective-action advice that names an employee starts from their forms on
+     * file (`coaching-how-to.ts`, HISTORY_FIRST_LINE), so it reads them as a question about them does.
+     */
+    (asksHistoryFirstAdvice(request.question, request.history) && extractEmployeeNames(request.question).length > 0) ||
     ((isFormRecordsQuestion(request.question) ||
       (formsOnFileDateRangeEnabled() && isFormRangeQuestion(request.question, request.context.todayIso))) &&
       (!crossChatGuard || asksAboutRecords(request.question) || refersBack(request.question, request.history)));
@@ -1557,7 +1568,8 @@ async function answerQuestionUntraced(
     rows = [];
   } else {
     try {
-      const search = async (searchedQuery: string) =>
+      /* K1 (owner's review, 28 Nov 2026): the shared manual's rows reach the answer as this company reads them (`brand-rows.ts`). */
+      const search = async (searchedQuery: string) => readRowsForBrand(
         retrievalRecallEnabled()
         ? await matchRecallKnowledge({
             query: searchedQuery,
@@ -1587,10 +1599,10 @@ async function answerQuestionUntraced(
              * that would leave no evidence at all for policy to outrank it with.
              */
             limit: fetchLimit,
-          });
+          }));
       markStage("retrieval");
       // FULL_MANUAL_KEEPS_RETRIEVAL_ENABLED: the search started with the normalizer, when it did.
-      rows = keepsRetrieval && earlyBeside ? await earlyBeside : await search(searched);
+      rows = keepsRetrieval && earlyBeside ? await readRowsForBrand(await earlyBeside) : await search(searched);
       /*
        * A REFORMAT TURN KEEPS THE SOURCES OF THE ANSWER IT REFORMATS
        * (REFORMAT_KEEPS_SOURCES_ENABLED). "Make this a downloadable document"
@@ -1978,7 +1990,14 @@ async function answerQuestionUntraced(
     ...(fewShot !== null ? { fewShot } : {}),
   });
   // MANAGER_NAME_NOT_EMPLOYEE_ENABLED: the manager's name is only for addressing them. See `manager-name-guard.ts`.
-  const system = withManagerNameRule(builtSystem);
+  const managerNamed = withManagerNameRule(builtSystem);
+  /*
+   * GENERAL_ADVICE_ENABLED (the owner, 28 Nov 2026): labelled general advice when the documents have nothing, never on a
+   * restricted topic (read from the manager's words this turn and the message before). Off, the prompt is unchanged.
+   */
+  const generalAdvice = generalAdviceEnabled();
+  const adviceWords = [[...request.history].reverse().find((turn) => turn.role === "user")?.content ?? "", request.question].map((part) => String(part)).join("\n");
+  const system = generalAdvice ? withGeneralAdviceRule(managerNamed, ACTIVE_BRAND.brandName, restrictedTopic(adviceWords, ACTIVE_BRAND.brandName)) : managerNamed;
 
   markStage("long_context");
   const longContext = longContextEnabled()
@@ -2046,8 +2065,14 @@ async function answerQuestionUntraced(
   let written: string;
   try {
     markStage("answer_model");
+    // The files attached to this question (the composer's attach button), read for the model: `lib/chat/attachments.server.ts`.
+    const attachedFiles = request.attachments && request.attachments.length > 0 ? await import("@/lib/chat/attachments.server") : null;
+    const attachedRead = attachedFiles ? await attachedFiles.readAttachments(request.attachments) : [];
     written = await callClaude({
       system,
+      ...(attachedFiles && attachedRead.length > 0
+        ? { attachments: [...attachedFiles.attachmentAnthropicBlocks(attachedRead), { type: "text" as const, text: attachedFiles.attachmentsLead(attachedRead) }] }
+        : {}),
       grounding: dataAddition.help ? `${groundingText}\n\n${dataAddition.help}` : groundingText,
       reportData: reviewBlock
         ? [reportText, reviewBlock.text, dataAddition.data].filter((part) => part && part.length > 0).join("\n\n")
@@ -2131,7 +2156,39 @@ async function answerQuestionUntraced(
           ...(keepsRetrieval ? { keptMarkers: grounding.slice(assembled.mandatoryCount).map((chunk) => chunk.marker) } : {}),
         })
       : null;
-  const spoken = checked?.content ?? answer;
+  const checkedSpoken = checked?.content ?? answer;
+  /*
+   * GENERAL_ADVICE_ENABLED: the answer's general advice settled by code, as the agent loop's after its hand-back
+   * (`general-advice.ts`): a label on a restricted topic or beside a citation is cut (a restricted topic says "not in the
+   * documents" and HR or their manager), and uncited general advice on a turn with no other data gets the label.
+   */
+  const adviceVerdict = generalAdvice
+    ? generalAdviceVerdict({
+        reply: checkedSpoken,
+        words: adviceWords,
+        brand: ACTIVE_BRAND.brandName,
+        formTurn: Boolean(request.openForm),
+        sourceTitles: [...grounding.map((chunk) => chunk.documentTitle), ...(checked?.citations ?? []).map((citation) => citation.documentTitle)],
+        searchedOnly: (briefing?.present.length ?? 0) === 0 && formRecords === null && !employeeFacts?.block && reviewBlock?.figures !== true && !dataAddition.data && !(request.attachments?.length),
+        drafting: ASKS_FOR_WRITING.test(request.question),
+      })
+    : null;
+  const advised = adviceVerdict ? settledGeneralAdvice(checkedSpoken, adviceVerdict, ACTIVE_BRAND.brandName) : checkedSpoken;
+  /*
+   * GENERAL_ADVICE_ENABLED (the owner, 28 Nov 2026: "ok good" to the same rule for the older chat's unlabelled "as a
+   * general approach…" lines): unlabelled general practice is cut from a cited answer, a restricted topic or a form turn
+   * (the cited text and the closing form offer stay), and labelled in an answer that cites nothing (`general-advice.ts`).
+   */
+  const spoken = generalAdvice
+    ? settledGeneralPractice({
+        reply: advised,
+        words: adviceWords,
+        brand: ACTIVE_BRAND.brandName,
+        formTurn: Boolean(request.openForm),
+        sourceTitles: [...grounding.map((chunk) => chunk.documentTitle), ...(checked?.citations ?? []).map((citation) => citation.documentTitle)],
+        drafting: ASKS_FOR_WRITING.test(request.question),
+      })
+    : advised;
   const markers = extractUsedMarkers(spoken, grounding.map((chunk) => chunk.marker));
   // EXCERPT_EMPTY_CARD_DROP_ENABLED: no empty card, none labelled with the sibling company (`empty-card-drop.ts`).
   /*
@@ -2187,6 +2244,7 @@ async function answerQuestionUntraced(
     question: request.question,
     history: request.history,
     attachedDocumentIds: request.attachedDocumentIds,
+    attachments: request.attachments,
   }).content;
 
   // SOURCE_NOTE_GUARD_ENABLED: a bracketed note about a source ("[S1 doesn't actually cover …]") is removed (`source-note.ts`). Off, as before.

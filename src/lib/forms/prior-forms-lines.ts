@@ -42,6 +42,8 @@ interface HistoryRow {
   readonly status: string;
   /** HR approval: a draft "pending" or "changes_requested" (sent back) still counts as history (`withHr`). */
   readonly hrApprovalState?: string | null;
+  /** A revision's original ("Edit as new draft"), when this row is one. */
+  readonly revisesInstanceId?: string | null;
   readonly formDate: string;
   readonly locationId?: string | null;
   readonly locationName?: string | null;
@@ -84,11 +86,21 @@ export function priorFormsFromRows(input: {
   const who = nameKey(input.employeeName);
   if (who === "") return [];
   const before = input.before && /^\d{4}-\d{2}-\d{2}$/.test(input.before) ? input.before : null;
+  /*
+   * ONE ENTRY PER ACTION (audit, 28 Nov 2026). Since forms with HR count as history (26 Nov), a revision draft of a
+   * finalized Corrective Action, sent to HR, was listed beside its own original: the same warning twice, "signed" and
+   * "waiting for HR approval", which also counted toward the next level. The signed original is the one on file; its
+   * revision still waiting is not a second action.
+   */
+  const finalizedIds = new Set(input.rows.filter((row) => row.status === "finalized").map((row) => row.id));
+  const isPendingRevisionOfFinalized = (row: HistoryRow) =>
+    row.status !== "finalized" && typeof row.revisesInstanceId === "string" && finalizedIds.has(row.revisesInstanceId);
 
   return input.rows
     .filter(
       (row) =>
         row.id !== input.excludeInstanceId &&
+        !isPendingRevisionOfFinalized(row) &&
         (row.status === "finalized" || withHr(row) !== null) &&
         HISTORY_TEMPLATES.has(row.templateKey) &&
         nameKey(row.employeeName) === who &&
@@ -135,8 +147,9 @@ export function priorFormsFromRows(input: {
  */
 export function withHr(row: { status: string; hrApprovalState?: string | null }): string | null {
   if (row.status !== "draft") return null;
-  if (row.hrApprovalState === "pending") return "waiting for HR approval";
-  if (row.hrApprovalState === "changes_requested") return "sent back by HR";
+  // Pau, 26 Nov 2026: "also say if its a draft and finalized".
+  if (row.hrApprovalState === "pending") return "draft, waiting for HR approval";
+  if (row.hrApprovalState === "changes_requested") return "draft, sent back by HR";
   return null;
 }
 
@@ -180,6 +193,11 @@ export interface PriorFormsReading {
   /** Same name, identity not established: for the manager to confirm. Never written. */
   readonly possible: readonly PriorFormOnFile[];
   readonly identity: PriorFormsIdentity;
+  /**
+   * The forms on file could not be read (audit, 28 Nov 2026): nothing is known about this person's history, so nothing
+   * may say there is none. Absent whenever the read succeeded, whatever it found.
+   */
+  readonly unavailable?: true;
 }
 
 export function classifyPriorForms(input: {
@@ -214,4 +232,13 @@ export function classifyPriorForms(input: {
 export function sameName(rowName: string, employeeName: string): boolean {
   const who = nameKey(employeeName);
   return who !== "" && nameKey(rowName) === who;
+}
+
+/**
+ * THE REPLY'S LINE WHEN THE FORMS ON FILE COULD NOT BE READ (audit, 28 Nov 2026): it could not check, so it cannot say
+ * whether there are prior actions, and the manager checks Prior actions before finalizing. The agent loop's propose_form
+ * and the older chat path say the same. Pure and browser-safe.
+ */
+export function priorFormsUncheckedLine(name: string): string {
+  return `I couldn't check ${name}'s forms on file just now, so I can't say whether there are prior coaching or corrective actions. Please check Prior actions before you finalize.`;
 }

@@ -12,6 +12,8 @@ import {
 import { buildSecurityWarnings } from "@/lib/config/security-warnings";
 import { liveReadiness } from "@/lib/config/server-env";
 import { EMBEDDING_FUNCTION_NAME } from "@/lib/embeddings";
+import { CRON_SECRET_ENV } from "@/lib/api/cron-auth";
+import { OPS_ALERT_EMAILS_ENV, opsAlertEmails } from "@/lib/ops/alerts";
 
 /**
  * GET /api/health
@@ -164,6 +166,15 @@ export async function GET() {
             ? "Answers come from Claude and are grounded on the reporting tables. Assistant QA is valid here."
             : "Answers come from the mock provider, which INVENTS figures. Assistant QA on this deployment is worthless — set NEXT_PUBLIC_DEMO_MODE=false for this environment and redeploy.",
       },
+    },
+    /*
+     * WHO HEARS OF A FAILED SCHEDULED JOB (audit, 29 Nov 2026). Without CRON_SECRET every scheduled job answers 503 and
+     * does nothing; without OPS_ALERT_EMAILS every ops alert is a log line only, so a manager notices a failure first.
+     * Presence and a count only, never an address.
+     */
+    alerts: {
+      cronSecret: { variable: CRON_SECRET_ENV, configured: Boolean(process.env[CRON_SECRET_ENV]) },
+      opsAlertEmails: { variable: OPS_ALERT_EMAILS_ENV, configured: opsAlertEmails().length > 0, addresses: opsAlertEmails().length },
     },
     rateLimit: {
       name: getRateLimiter().name,

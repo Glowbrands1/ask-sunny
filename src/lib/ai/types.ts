@@ -92,6 +92,13 @@ export interface AskRequest {
   scopeId: string;
   attachedDocumentIds?: string[];
   /**
+   * FILES ATTACHED TO THIS QUESTION (the composer's attach button): images, PDFs, Word and text, as data URLs.
+   *
+   * This turn's only; checked again by `/api/chat` (`lib/chat/attachments.server.ts`: types, count, size, inline data
+   * only) and read by the model on both paths. Never stored, never logged.
+   */
+  attachments?: ChatFileAttachment[];
+  /**
    * Browser-local id of the message carrying `question`.
    *
    * PROVENANCE, NOT AUTHORITY — the same status as the ids on `history`. It
@@ -190,6 +197,16 @@ export interface AskRequest {
    * failing the insert and losing the whole event.
    */
   surface?: ActivitySurface | null;
+  /**
+   * VOICE_INPUT_ENABLED: the question's text came from the mic (the voice route's transcript, checked and sent by the
+   * person). REPORTING ONLY, like `surface`: it reaches the chat trace (`slots.voice_input`) and changes no decision,
+   * and it is never a reason for the agent loop to skip a turn.
+   */
+  inputMode?: "voice";
+  /** The voice route's trace id for the transcript this text came from. */
+  voiceTraceId?: string;
+  /** Whether the sent text differs from the transcript. */
+  voiceEdited?: boolean;
   context: AskContext;
 }
 
@@ -284,6 +301,11 @@ export interface AskResponse {
    * changed. The chat attaches it to this answer as a form card. An id, never
    * values. See `lib/forms/editable-draft.ts`.
    */
+  /**
+   * A calendar reminder the agent loop proposed this turn (propose_reminder): shown as a card; saved only when the
+   * manager presses Add to calendar (the Calendar's own server action, as that manager).
+   */
+  reminderProposal?: { title: string; date: string; time: string | null; visibility: "only_me" | "my_team" };
   formOpened?: {
     instanceId: string;
     /** Presentation only, until the card's own fetch lands. */
@@ -354,3 +376,11 @@ export interface AIProvider {
  * `enforceResponsibilities` and `AI_WRITABLE` in `lib/forms/responsibility.ts`,
  * which work over the stored document model and are what the live path runs.
  */
+
+/** One attached file as the browser sends it (the AI SDK's file part, without its `type`). */
+export interface ChatFileAttachment {
+  readonly filename: string;
+  readonly mediaType: string;
+  /** `data:<mediaType>;base64,…` — never a remote address. */
+  readonly url: string;
+}

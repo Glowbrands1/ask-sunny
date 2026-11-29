@@ -1,5 +1,12 @@
 import { businessToday } from "@/lib/business-date";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+
+/* Pau 15 Nov: both apps are Central. The app's default zone is now America/Chicago; this suite's fixtures are written
+ * against Eastern edges and test the MECHANISM, so it pins the zone to Eastern on purpose (the env var is how a
+ * deployment picks its zone). */
+vi.hoisted(() => {
+  process.env.NEXT_PUBLIC_BUSINESS_TIMEZONE = "America/New_York";
+});
 import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 
@@ -52,12 +59,13 @@ describe("the taxonomy matches the database", () => {
   function enumValues(typeName: string): string[] {
     const created = migrations.split(`create type public.${typeName} as enum`)[1];
     const body = created?.split(");")[0] ?? "";
-    const initial = [...body.matchAll(/'([a-z_]+)'/g)].map((match) => match[1]);
+    /* Digits allowed since 28 Nov 2026: 'l10' and 'l10_meeting' are values, and `[a-z_]+` could not read them. */
+    const initial = [...body.matchAll(/'([a-z0-9_]+)'/g)].map((match) => match[1]);
 
     const added = [
       ...migrations.matchAll(
         new RegExp(
-          `alter type public\\.${typeName} add value(?: if not exists)? '([a-z_]+)'`,
+          `alter type public\\.${typeName} add value(?: if not exists)? '([a-z0-9_]+)'`,
           "g",
         ),
       ),

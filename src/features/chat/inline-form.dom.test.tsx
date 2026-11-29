@@ -12,6 +12,7 @@ import {
 } from "./inline-form";
 import { parseFormDocument } from "@/lib/forms/document";
 import { TEMPLATE_SEEDS } from "@/lib/forms/library";
+import { FORM_ALREADY_REVISED, FORM_ALREADY_REVISED_MESSAGE } from "@/lib/forms/revision-history";
 import type { ChatFormInstanceRef, ChatFormProposal, ChatMessage } from "@/types";
 
 /**
@@ -34,6 +35,10 @@ vi.mock("@/lib/session/session-context", () => ({
     user: { avatarInitials: "PC", name: "Rosalyn" },
     role: "salon_director",
     isAdmin: false,
+    // The card production shows (NEXT_PUBLIC_CARD_CHANGE_FINALIZED on) asks the session what the viewer may do
+    // (Gate-Bubbles, B887): without these it renders nothing under test.
+    can: () => true,
+    demoMode: false,
   }),
 }));
 
@@ -459,6 +464,10 @@ describe("38-41. editing and saving", () => {
     expect((patch.body.values as Record<string, string>).coaching_details).toBe(
       "Late twice, not three times.",
     );
+    // And what the card loaded (audit, 28 Nov 2026), so the server writes only what the manager changed from it.
+    const base = patch.body.base as { values: Record<string, string>; checked: Record<string, string[]> };
+    expect(base.values.coaching_details).toBe("Arrived late on three shifts this week.");
+    expect(base.checked).toBeTypeOf("object");
   });
 
   it("does not say Saved before the server confirms", async () => {
@@ -1554,6 +1563,129 @@ describe("a finalized form is edited as a new draft of it", () => {
   });
 });
 
+/**
+ * REVISED_FORM_POINTS_TO_NEWER_ENABLED (live runtime error, 14 Nov 2026: "That form has already been revised."). The card
+ * loaded while its form was finalized; a revision of it was finalized elsewhere; "Edit as new draft" is pressed on the
+ * stale card. The server's two answers are faked here (the route's side is in
+ * `app/api/forms/revised-form-points-to-newer-e2e.test.ts`).
+ */
+describe("Edit as new draft on a card whose form was replaced elsewhere", () => {
+  function replacedElsewhere(refusal: { error: string; code: string; newerId?: string }) {
+    const card = { replaced: false };
+    const original = loadedInstance({ status: "finalized" });
+    fakeFetch((url, init) => {
+      if (url === "/api/forms/instances/inst-42" && init.method === "POST") return { ok: false, payload: refusal };
+      return {
+        payload: {
+          ...original,
+          instance: { ...original.instance, status: card.replaced ? "revised" : "finalized" },
+          events: [
+            ...original.events,
+            ...(card.replaced
+              ? [{ kind: "revised", actor: "user-2", createdAt: "2026-10-20T12:00:00Z", detail: { revisionId: "inst-43" } }]
+              : []),
+          ],
+        },
+      };
+    });
+    return card;
+  }
+
+  it("flag on (the server answers form_already_revised): the line, then the card re-reads and shows Revised with its link", async () => {
+    const card = replacedElsewhere({ error: FORM_ALREADY_REVISED_MESSAGE, code: FORM_ALREADY_REVISED, newerId: "inst-43" });
+    const { container } = mounted();
+    const edit = await screen.findByRole("button", { name: /edit as new draft/i });
+    card.replaced = true; // finalized elsewhere after this card loaded
+    fireEvent.click(edit);
+
+    // The card's own Revised banner is the line here (the refusal's wording is what the reason dialog shows).
+    await waitFor(() => expect(container.textContent).toMatch(/This form was revised: a newer version replaces it/));
+    expect(container.textContent).not.toContain("Something went wrong");
+    expect(screen.getByRole("button", { name: /open newer version/i })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /edit as new draft/i })).toBeNull();
+    // One refused revise and nothing else written; no draft opened, the message's pointer unchanged.
+    expect(recorded.filter((made) => made.method !== "GET")).toEqual([
+      { url: "/api/forms/instances/inst-42", method: "POST", body: { action: "revise" } },
+    ]);
+    expect(onFormCreated).not.toHaveBeenCalled();
+  });
+
+  it("flag off (the server's generic 500): the generic line, and the card stays as it loaded", async () => {
+    const card = replacedElsewhere({ error: "Something went wrong. Nothing was answered or saved.", code: "internal" });
+    const { container } = mounted();
+    const edit = await screen.findByRole("button", { name: /edit as new draft/i });
+    card.replaced = true;
+    fireEvent.click(edit);
+
+    await waitFor(() => expect(container.textContent).toContain("Something went wrong. Nothing was answered or saved."));
+    expect(container.textContent).not.toMatch(/a newer version replaces it/i);
+    expect(recorded.filter((made) => made.method === "GET" && made.url === "/api/forms/instances/inst-42")).toHaveLength(1);
+  });
+});
+
+/*
+ * The same, on the card production shows (NEXT_PUBLIC_CARD_CHANGE_FINALIZED on; Gate-Bubbles' probe, B887): "Edit as
+ * new draft" and "Change something → Send change" both re-read the card to Revised with "Open newer version".
+ */
+describe("a card whose form was replaced elsewhere, with NEXT_PUBLIC_CARD_CHANGE_FINALIZED on", () => {
+  beforeEach(() => {
+    vi.stubEnv("NEXT_PUBLIC_CARD_CHANGE_FINALIZED_ENABLED", "true");
+  });
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  function replacedElsewhere() {
+    const card = { replaced: false };
+    const original = loadedInstance({ status: "finalized" });
+    fakeFetch((url, init) => {
+      if (url === "/api/forms/instances/inst-42" && init.method === "POST") {
+        return { ok: false, payload: { error: FORM_ALREADY_REVISED_MESSAGE, code: FORM_ALREADY_REVISED, newerId: "inst-43" } };
+      }
+      return {
+        payload: {
+          ...original,
+          instance: { ...original.instance, status: card.replaced ? "revised" : "finalized" },
+          events: [
+            ...original.events,
+            ...(card.replaced
+              ? [{ kind: "revised", actor: "user-2", createdAt: "2026-10-20T12:00:00Z", detail: { revisionId: "inst-43" } }]
+              : []),
+          ],
+        },
+      };
+    });
+    return card;
+  }
+
+  it("Edit as new draft: the card re-reads and shows Revised with its link", async () => {
+    const card = replacedElsewhere();
+    const { container } = mounted();
+    const edit = await screen.findByRole("button", { name: /edit as new draft/i });
+    card.replaced = true;
+    fireEvent.click(edit);
+    await waitFor(() => expect(container.textContent).toMatch(/This form was revised: a newer version replaces it/));
+    expect(screen.getByRole("button", { name: /open newer version/i })).toBeTruthy();
+    expect(onFormCreated).not.toHaveBeenCalled();
+  });
+
+  it("Change something → Send change: the card re-reads and shows Revised with its link", async () => {
+    const card = replacedElsewhere();
+    const { container } = mounted();
+    fireEvent.click(await screen.findByRole("button", { name: /change something/i }));
+    fireEvent.change(container.querySelector("input[id^='fin-date-']")!, { target: { value: "2026-10-19" } });
+    card.replaced = true;
+    fireEvent.click(screen.getByRole("button", { name: /send change/i }));
+    await waitFor(() => expect(container.textContent).toMatch(/This form was revised: a newer version replaces it/));
+    expect(screen.getByRole("button", { name: /open newer version/i })).toBeTruthy();
+    // One refused revise; no draft was written to.
+    expect(recorded.filter((made) => made.method !== "GET")).toEqual([
+      { url: "/api/forms/instances/inst-42", method: "POST", body: { action: "revise" } },
+    ]);
+  });
+});
+
+
 /* ==================================================================== */
 /*  A DRAFT WITH NO POLICY ON IT MUST NOT READ AS A FINISHED ONE        */
 /* ==================================================================== */
@@ -2108,5 +2240,26 @@ describe('"add a pop up that there are missing fields and highlight it"', () => 
     fireEvent.click(within(outlined!).getByText("Under Performance"));
     await waitFor(() => expect(container.querySelector('[data-missing-field="coaching_type"]')).toBeNull());
     expect(screen.queryByTestId("missing-fields-reminder")).toBeNull();
+  });
+
+  /*
+   * CI, 28 Nov 2026 (ask-sunny#1391, unit-tests 3/4): "ReferenceError: document is not defined" at inline-form.tsx's
+   * showMissing timer, from this file. "Show me the blank fields" scrolls to the first outlined field 50 ms later; a
+   * card closed within those 50 ms (the test's own cleanup, or a chat that moves on) still ran it, after the page
+   * was gone. The card now cancels it when it closes.
+   */
+  it("never runs the scroll to the blank field after the card has closed", async () => {
+    refusingServer();
+    const { unmount } = mounted();
+    await screen.findByDisplayValue("Arrived late on three shifts this week.");
+    fireEvent.click(screen.getByRole("button", { name: /finalize/i }));
+    fireEvent.click(await screen.findByRole("button", { name: /yes, finalize/i }));
+    await screen.findByTestId("missing-fields-dialog");
+    fireEvent.click(screen.getByRole("button", { name: /show me the blank fields/i }));
+    unmount();
+    const lookups = vi.spyOn(document, "querySelector");
+    await new Promise((resolve) => setTimeout(resolve, 120));
+    expect(lookups.mock.calls.filter(([selector]) => selector === "[data-missing-field]")).toEqual([]);
+    lookups.mockRestore();
   });
 });

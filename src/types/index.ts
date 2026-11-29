@@ -362,6 +362,14 @@ export interface ChatMessage {
   content: string;
   createdAt: string;
   /**
+   * FILES THE MANAGER ATTACHED TO THIS QUESTION, BY NAME. User messages only.
+   *
+   * Names and types, never the bytes: the file goes to the model with the turn that carried it and is not stored, here
+   * or on the server (the DM L10 panel keeps none either). A later turn, or the chat reopened from history, tells the
+   * model the file was attached and is no longer available (`features/chat/attachments.ts`).
+   */
+  attachments?: ChatAttachmentName[];
+  /**
    * THE SERVER'S NAME FOR THE TURN THIS ASSISTANT MESSAGE ANSWERED.
    *
    * `id` above is the browser's — minted by `createId("msg")` and meaningful
@@ -429,6 +437,8 @@ export interface ChatMessage {
    * missing fact become a demo fact on the next turn.
    */
   formProposal?: ChatFormProposal;
+  /** A calendar reminder the chat proposed (propose_reminder): a card; nothing is saved until Add to calendar. */
+  reminderProposal?: { title: string; date: string; time: string | null; visibility: "only_me" | "my_team" };
   /**
    * The form choices offered when the request named no form.
    *
@@ -479,6 +489,12 @@ export interface ChatFormInstanceRef {
 }
 
 /** Who sent a user message, as the avatar beside it shows them. */
+/** An attached file as a stored message keeps it: its name and type. */
+export interface ChatAttachmentName {
+  filename: string;
+  mediaType: string;
+}
+
 export interface ChatMessageAuthor {
   userId: string;
   name: string;
@@ -721,6 +737,11 @@ export interface ChatFormProposal {
    * ("prior = manual ack 9/01"). Optional so older proposals still read.
    */
   priorActions?: string | null;
+  /**
+   * The agent loop's Corrective Action card could not read this person's forms on file (audit, 28 Nov 2026): Create
+   * never writes "N/A" into Prior actions for it, and the box is left for the manager to check.
+   */
+  priorFormsUnread?: true;
   /**
    * The policy the card cites, as its "**Policy:**" line reads after the label ("Late Opening Policy, JBA Policy
    * Manual p.15"). Set by the agent loop's propose_form, whose reply is the model's own words: Create sends this

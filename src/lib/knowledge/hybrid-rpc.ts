@@ -3,6 +3,7 @@ import "server-only";
 import { RETRIEVAL } from "@/lib/config/models";
 import { getSupabaseAdmin } from "@/lib/supabase/server";
 
+import { readRowsForBrand } from "./brand-rows";
 import type { MatchedChunkRow } from "./mappers";
 
 /**
@@ -58,7 +59,18 @@ async function matchKnowledgeChunks(input: {
   return (data ?? []) as MatchedChunkRow[];
 }
 
-export async function loadHybridOrVector(input: {
+/**
+ * K1 (owner's review, 28 Nov 2026): hybrid and recall read the shared manual as this company reads it, whichever RPC
+ * answered (`brand-rows.ts`).
+ */
+export async function loadHybridOrVector(input: Parameters<typeof loadHybridOrVectorUnread>[0]): ReturnType<typeof loadHybridOrVectorUnread> {
+  const loaded = await loadHybridOrVectorUnread(input);
+  return loaded.kind === "hybrid"
+    ? { kind: "hybrid", rows: await readRowsForBrand(loaded.rows) }
+    : { kind: "fallback", rows: await readRowsForBrand(loaded.rows) };
+}
+
+async function loadHybridOrVectorUnread(input: {
   readonly queryEmbedding: readonly number[];
   readonly queryText: string;
   readonly scopeId: string;

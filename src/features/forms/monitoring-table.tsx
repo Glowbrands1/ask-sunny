@@ -45,6 +45,7 @@ import { useSession } from "@/lib/session/session-context";
 import { cn } from "@/lib/utils/cn";
 import { formatDate } from "@/lib/utils/date";
 import { downloadFormPdf, formsFetch } from "./forms-fetch";
+import { FollowUpOwnerPicker } from "./follow-up-owner-picker";
 import { RegisterRowActions } from "@/form-revisions/register-row-actions";
 import { MONITORING_PAGE_SIZE, nextShowCount } from "@/lib/forms/monitoring-page-size";
 
@@ -95,6 +96,9 @@ export interface MonitoredForm {
   isDemo: boolean;
   /** HR approved it, shown only to its creator, its senders and HR (the page decides, `mayReadHrDecision`). */
   hrApproved?: boolean;
+  /** The creator handed the follow-up to this account (the owner, 27 Nov 2026); null: the creator does it. */
+  followUpOwner?: string | null;
+  followUpOwnerName?: string | null;
   updatedAt: string;
 }
 
@@ -159,6 +163,7 @@ export function MonitoringTable({
   demo,
   showCount = MONITORING_PAGE_SIZE,
   mayDeleteFinalized: namedForFinalizedDelete = false,
+  search = null,
 }: {
   forms: MonitoredForm[];
   notice: string | null;
@@ -203,6 +208,11 @@ export function MonitoringTable({
    * verified email (`mayDeleteFinalizedForm`; Pau, 26 Nov 2026: "my account only"). Absent: drafts only.
    */
   mayDeleteFinalized?: boolean;
+  /**
+   * The employee search box (HR and admins only; `employee-form-search.tsx`), shown directly above the forms table
+   * (Pau, 26 Nov 2026: "can you put the search bar here on top of these forms instead"). Absent: nothing.
+   */
+  search?: React.ReactNode;
 }) {
   const [templateName, setTemplateName] = React.useState<string>("all");
   const [downloading, setDownloading] = React.useState<string | null>(null);
@@ -409,17 +419,20 @@ export function MonitoringTable({
   }
 
   /*
-   * BULK DELETE. Only a draft the viewer may already delete from the row menu
-   * gets a box; finalized and revised forms are kept on file and never do. The
+   * BULK DELETE. Only a form the viewer may already delete from the row menu
+   * (`mayDelete`) gets a box: a draft, or, for the named account only, a
+   * finalized or revised form (Pau, 26 Nov 2026: "oh i can but there is no check
+   * box"). Everyone else still gets boxes on drafts only. The
    * ticks that count are the ones still on screen, so a row that left the list
    * (filter, refresh) can never be deleted unseen.
    */
-  const deletable = mayManage ? shown.filter((form) => form.status === "draft") : [];
+  const deletable = shown.filter(mayDelete);
   const deletableIds = deletable.map((form) => form.id);
   const picked = deletable.filter((form) => selected.has(form.id));
   const allPicked = deletable.length > 0 && picked.length === deletable.length;
   const somePicked = picked.length > 0 && !allPicked;
   const bulkBusy = bulkProgress !== null;
+  const pickedIncludesFiled = picked.some((form) => form.status !== "draft");
 
   const headerBox = React.useRef<HTMLInputElement | null>(null);
   React.useEffect(() => {
@@ -628,6 +641,8 @@ export function MonitoringTable({
         </CardContent>
       </Card>
 
+      {search}
+
       {picked.length > 0 ? (
         <div
           role="region"
@@ -719,7 +734,7 @@ export function MonitoringTable({
                       <tr key={form.id} className="border-b border-border last:border-0">
                         {mayManage ? (
                           <td className="w-10 px-1 py-1">
-                            {form.status === "draft" ? (
+                            {mayDelete(form) ? (
                               <label className="flex min-h-10 min-w-10 cursor-pointer items-center justify-center">
                                 <input
                                   type="checkbox"
@@ -838,6 +853,19 @@ export function MonitoringTable({
                           ) : (
                             <span className="text-subtle-foreground">—</span>
                           )}
+                          {/* WHO DOES IT (the owner, 27 Nov 2026): hand the follow-up to someone with access to this salon. */}
+                          {form.followUpDate && !form.followedUpAt ? (
+                            <FollowUpOwnerPicker
+                              formId={form.id}
+                              ownerName={form.followUpOwnerName ?? null}
+                              send={call}
+                              disabled={working || !mayTrack}
+                              onChanged={(name) => {
+                                setMessage(name ? `${name} now owns the follow-up for ${form.employeeName}.` : `The follow-up for ${form.employeeName} is back with the form's creator.`);
+                                router.refresh();
+                              }}
+                            />
+                          ) : null}
                         </td>
 
                         <td className="px-2.5 py-2">
@@ -1013,8 +1041,12 @@ export function MonitoringTable({
         }}
       >
         <DialogContent
-          title={`Delete ${picked.length} draft${picked.length === 1 ? "" : "s"}?`}
-          description="Drafts are removed for good. A deletion record is kept."
+          title={`Delete ${picked.length} ${pickedIncludesFiled ? "form" : "draft"}${picked.length === 1 ? "" : "s"}?`}
+          description={
+            pickedIncludesFiled
+              ? "Includes finalized forms, which are normally kept on file. They are removed for good and cannot be undone. A deletion record is kept with your name and the time."
+              : "Drafts are removed for good. A deletion record is kept."
+          }
         >
           <ul className="list-disc space-y-1 pl-5 text-[13px] text-foreground">
             {picked.slice(0, 5).map((form) => (

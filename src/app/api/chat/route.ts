@@ -6,7 +6,7 @@ import { agentLoopFor, agentLoopSkipReason, loopCarriedOnly } from "@/lib/ai/age
 
 import { withSwitchAfterCreate } from "@/lib/ai/form-type-switch";
 import { withCorrectionNotDropped, withProposalNameCorrection } from "@/lib/forms/proposal-name-correction";
-import { chatTraceDraft, enterChatRequestClock } from "@/lib/ai/chat-trace-store";
+import { chatTraceDraft, enterChatRequestClock, noteVoiceInput } from "@/lib/ai/chat-trace-store";
 import { answerQuestion } from "@/lib/ai/server-ask";
 import { modelSpendGuard } from "@/lib/ai/spend-guard";
 import { isQuestionNotForm } from "@/lib/ai/question-not-form";
@@ -33,6 +33,7 @@ import {
   exitLetterAddresseeEnabled,
   letterGreetingNotNameEnabled,
   templateOutlineFieldsEnabled,
+  pastedReviewNotAccountEnabled,
   exitFormDateFromTerminationEnabled,
   offRosterAskBeforeCardEnabled,
   metricGuardEnabled,
@@ -40,12 +41,15 @@ import {
   titleNotSpeakersManagerEnabled,
   newRequestOwnTurnsEnabled,
   formEditPlainWordsEnabled,
+  formsGuideEnabled,
   makeThatUpdateAccountEnabled,
+  pastedTemplateFieldsToOpenDraftEnabled,
   questionNotFormEnabled,
   sameFormCopyEnabled,
   sameFormCopyNewPersonEnabled,
   teamCardNotProductEnabled,
   sameRequestOtherPersonEnabled,
+  noSelectionOnOpenCardEnabled,
   copyOwnSalonEnabled,
   secondFormEnabled,
   staffPickerBareAnswerEnabled,
@@ -57,6 +61,8 @@ import {
   coachingForEveryoneEnabled,
   staffPickerEnabled,
   chatResponseStreamEnabled,
+  accountTyposFixedEnabled,
+  spellingCleanupEnabled,
   formPatchReducerEnabled,
   formPatchReaderFixesEnabled,
   formReplyFromDiffEnabled,
@@ -100,10 +106,12 @@ import { activeKnowledgeCorpus } from "@/lib/knowledge/corpus";
 import { CONTINUATION_KEY_MAX } from "@/lib/forms/proposal-continuation";
 import { answersWhichFormOnFile, mayAskToReopen } from "@/lib/forms/reopen-cue";
 import { parseChatReportContext } from "@/lib/reporting/read/chat-report-context";
+import { parseChatAttachments } from "@/lib/chat/attachments.server";
 import { businessToday } from "@/lib/business-date";
 import { isClientConversationId } from "@/lib/chat/client-ids";
 import type { AskRequest, AskResponse } from "@/lib/ai/types";
 import type { AnswerMode, ChatMessage } from "@/types";
+import { withAccountNames } from "@/lib/forms/account-names";
 
 /**
  * POST /api/chat
@@ -143,12 +151,16 @@ export async function POST(request: Request) {
 
 async function postWithMeter(request: Request) {
   // CHAT_RESPONSE_STREAM_ENABLED: a slow answer is streamed so nothing cuts it off at 30 s. See `api/streamed-response.ts`.
+  // SPELLING_CLEANUP_ENABLED / ACCOUNT_TYPOS_FIXED_ENABLED (QA's bar, 14 Nov 2026): the turn's roster names are
+  // collected, so a spelling fix never edits one (`forms/account-names.ts`). Off, as before.
+  const post = (progress?: ProgressChannel) =>
+    spellingCleanupEnabled() || accountTyposFixedEnabled() ? withAccountNames(() => postChat(request, progress)) : postChat(request, progress);
   if (chatResponseStreamEnabled()) {
     /* PR 6 item 5: progress lines only when the browser asks AND the loop answers this turn (enabled in its branch below). */
     const progress = wantsProgress(request) ? progressChannel() : undefined;
-    return streamWhenSlow(() => withSpendMeter("chat", () => postChat(request, progress)), progress);
+    return streamWhenSlow(() => withSpendMeter("chat", () => post(progress)), progress);
   }
-  return withSpendMeter("chat", () => postChat(request));
+  return withSpendMeter("chat", () => post());
 }
 
 async function postChat(request: Request, progress?: ProgressChannel) {
@@ -161,6 +173,9 @@ async function postChat(request: Request, progress?: ProgressChannel) {
     assertWithinRateLimit(request, "chat");
 
     const body = await parseJsonBody<AskRequest>(request);
+    /* VOICE_INPUT_ENABLED: a turn typed by voice is noted on its trace row (`slots.voice_input`); nothing else reads it. */
+    const voice = voiceInputFields(body);
+    if (voice.voiceTraceId) noteVoiceInput({ trace_id: voice.voiceTraceId, edited: voice.voiceEdited === true });
 
     const askedAt = Date.now();
 
@@ -249,8 +264,9 @@ async function postChat(request: Request, progress?: ProgressChannel) {
      * browser saves is the model's own. Off (or not a listed user), this branch is never taken.
      */
     /*
-     * AGENT_LOOP_SKIPPED (QA, batch F5): a turn carrying something the loop does not take yet (attachments, report
-     * context, a pending copy, an answer mode) goes to today's path, and the trace says why (`agent-loop/switch.ts`).
+     * AGENT_LOOP_SKIPPED (QA, batch F5): a turn carrying something the loop does not take yet (report context, a
+     * pending copy, an answer mode with its flag off) goes to today's path, and the trace says why (`agent-loop/switch.ts`).
+     * Attached files are no longer one (Pau, 26 Nov 2026): the loop reads them (`attachments` below).
      */
     if (agentLoopFor(context.identity.email)) {
       const loopSkip = agentLoopSkipReason(parseAskRequest(body));
@@ -260,6 +276,7 @@ async function postChat(request: Request, progress?: ProgressChannel) {
       } else try {
         const parsedForLoop = parseAskRequest(body);
         let loopTools: readonly string[] = [];
+        let loopStopped = "";
         /* PR 6 item 5: the loop's tool steps as screen statuses (display only: never the reply, history or a trace). */
         progress?.enable();
         const looped = await (await import("@/lib/ai/agent-loop/run")).runAgentTurn({
@@ -274,8 +291,13 @@ async function postChat(request: Request, progress?: ProgressChannel) {
           openFormId: parsedForLoop.activeFormInstanceId ?? null,
           /* ANSWER_MODE_ON_LOOP: a Quick or Detailed turn reaches the loop only with the flag on (`agentLoopSkipReason`). */
           answerMode: parsedForLoop.mode,
+          /* The files attached to this question: the model reads them with it (`lib/chat/attachments.server.ts`). */
+          ...(parsedForLoop.attachments ? { attachments: parsedForLoop.attachments } : {}),
           onTools: (tools) => {
             loopTools = tools;
+          },
+          onStopped: (stopped) => {
+            loopStopped = stopped;
           },
           ...(progress ? { onProgress: (status: string) => progress.emit(status) } : {}),
         });
@@ -285,8 +307,11 @@ async function postChat(request: Request, progress?: ProgressChannel) {
         if (loopTrace) loopTrace.slots = { ...(loopTrace.slots ?? {}), agent_loop_carried: carried };
         /* PR 4: the loop's turn is logged by the tools it actually called (never by the message text). */
         const { loopTurnCategory } = await import("@/lib/ai/agent-loop/turn-category");
-        await closeTurn(turnId, { category: loopTurnCategory(loopTools, looped), succeeded: true, latencyMs: Date.now() - askedAt });
-        return NextResponse.json({ ...looped, turnId });
+        /* Audit, 29 Nov 2026: a turn that ran out of time or failed is not a success, whatever reply it carries. */
+        await closeTurn(turnId, { category: loopTurnCategory(loopTools, looped), succeeded: loopStopped !== "timeout" && loopStopped !== "error", latencyMs: Date.now() - askedAt });
+        /* The owner, 26 Nov 2026: a coaching how-to answer names the closest ready training video, or none (`ai/coaching-video.ts`). */
+        const withVideo = await (await import("@/lib/ai/coaching-video")).withCoachingVideo(looped, { question: parsedForLoop.question, history: parsedForLoop.history, role: context.identity.role });
+        return NextResponse.json({ ...withVideo, turnId });
       } catch (error) {
         await closeTurn(turnId, { category: "unclassified", succeeded: false, latencyMs: Date.now() - askedAt });
         throw error;
@@ -319,6 +344,19 @@ async function postChat(request: Request, progress?: ProgressChannel) {
           ...asked,
           question: read(asked.question),
           history: asked.history.map((turn) => (turn.role === "user" && typeof turn.content === "string" ? { ...turn, content: read(turn.content) } : turn)),
+        };
+      }
+      /*
+       * PASTED_REVIEW_NOT_ACCOUNT_ENABLED (Pau's sf-s22): a reviewer's notes pasted into a turn ("Please make the
+       * following edits …") are read only for the manager's words before them, in this turn and the earlier ones, so
+       * no reader takes them as the account, the form or the date (`ai/pasted-review.ts`). The stored messages keep them.
+       */
+      if (pastedReviewNotAccountEnabled()) {
+        const { withoutPastedReview } = await import("@/lib/ai/pasted-review");
+        asked = {
+          ...asked,
+          question: withoutPastedReview(asked.question),
+          history: asked.history.map((turn) => (turn.role === "user" && typeof turn.content === "string" ? { ...turn, content: withoutPastedReview(turn.content) } : turn)),
         };
       }
       /*
@@ -621,7 +659,23 @@ async function postChat(request: Request, progress?: ProgressChannel) {
       // LIST_POLICY_IS_EDIT_ENABLED: "please list the policy" with a form open is an edit (EDIT_POLICY_ASK), never a question.
       const listPolicyEdit =
         listPolicyIsEditEnabled() && (await import("@/lib/ai/list-policy-ask")).listPolicyIsEdit(parsed.question, Boolean(parsed.activeFormInstanceId));
-      const askedQuestion = !listPolicyEdit && questionNotFormEnabled() && isQuestionNotForm(parsed.question, parsed.history);
+      /*
+       * "WHAT IS A CA?", "DIFFERENCE BETWEEN COACHING AND CA", "WHICH FORMS CAN
+       * I CREATE HERE?" (port of Ask Bubbles' forms guide) — answered from the
+       * published templates and the role matrix, and like any question never
+       * written into an open form. Null for every other sentence, and off
+       * unless FORMS_GUIDE_ENABLED. The agent loop reads the same guide through
+       * read_forms_guide. See `lib/forms/forms-guide.ts`.
+       */
+      const formsGuide =
+        formsGuideEnabled() && !draftAnswer
+          ? await (await import("@/lib/forms/forms-guide-answer")).answerFormsGuide({
+              question: parsed.question,
+              role: context.identity.role,
+            })
+          : null;
+      const askedQuestion =
+        Boolean(formsGuide) || (!listPolicyEdit && questionNotFormEnabled() && isQuestionNotForm(parsed.question, parsed.history));
       /*
        * STEP B (FORM_PATCH_REDUCER_ENABLED + FORM_REPLY_FROM_DIFF_ENABLED): the
        * open form as saved before this turn, so the reply about it can come
@@ -812,7 +866,7 @@ async function postChat(request: Request, progress?: ProgressChannel) {
             })
           : null;
       const separateDocument = !sameCopy && secondFormEnabled() && wantsSeparateDocument(parsed.question);
-      const askedRevision =
+      const askedRevisionRead =
         !sameCopy && !correction && !askedQuestion && !policyChange && !redraft && parsed.activeFormInstanceId && !separateDocument
           ? await (await import("@/lib/forms/chat-revision")).reviseActiveForm({
               request,
@@ -822,6 +876,18 @@ async function postChat(request: Request, progress?: ProgressChannel) {
               today: parsed.context.todayIso,
             })
           : null;
+      /*
+       * PASTED_TEMPLATE_FIELDS_TO_OPEN_DRAFT_ENABLED (QA's round-25 live test of sf-s21): a pasted labelled template the
+       * revision changed nothing for ("I haven't changed the … — everything on it is as it was.") goes on to the
+       * open-draft path, which places its sections (`lib/forms/open-draft-turn.ts`).
+       */
+      const askedRevision =
+        askedRevisionRead &&
+        pastedTemplateFieldsToOpenDraftEnabled() &&
+        (await import("@/lib/forms/pasted-template-fields")).looksLikePastedTemplate(parsed.question) &&
+        (await import("@/lib/forms/pasted-template-fields")).revisionChangedNothing(askedRevisionRead.content)
+          ? null
+          : askedRevisionRead;
       /*
        * FORM_EDIT_PLAIN_WORDS_ENABLED: "this is what i am wanting to coach on:
        * …", "make that update", "update the draft with these details" — said
@@ -899,7 +965,7 @@ async function postChat(request: Request, progress?: ProgressChannel) {
        * `lib/forms/chat-reopen.ts`.
        */
       const reopened =
-        !sameCopy && !draftAnswer && !correction && !policyChange && !redraft && !revision &&
+        !sameCopy && !draftAnswer && !formsGuide && !correction && !policyChange && !redraft && !revision &&
         // FORMS_ON_FILE_COUNTS_ENABLED (QA's f081): "show me CA and coaching forms for <A> this month" is a list, not an open.
         !(await import("@/lib/forms/chat-form-records")).isFormListQuestion(parsed.question, parsed.context.todayIso) &&
         (mayAskToReopen(parsed.question, reopenByAnyOpenVerbEnabled()) || (reopenByAnyOpenVerbEnabled() && answersWhichFormOnFile(parsed.history)))
@@ -917,6 +983,7 @@ async function postChat(request: Request, progress?: ProgressChannel) {
       let toolNothing: Awaited<ReturnType<typeof answerQuestion>> | null = null;
       answer =
         draftAnswer ??
+        formsGuide ??
         correction ??
         // A name correction this form does not take in chat: said plainly, never a model's "updated".
         (nameFix && !correction ? (await import("@/lib/forms/name-correction-words")).nameNotCorrectedReply(nameFix.open) : null) ??
@@ -1112,6 +1179,10 @@ async function postChat(request: Request, progress?: ProgressChannel) {
       }
       // WHAT_HAPPENED_NO_CREATE_ENABLED: while the reply asks what happened, the card offers no Create (`lib/forms/what-happened-no-create.ts`).
       if (whatHappenedNoCreateEnabled()) answer = (await import("@/lib/forms/what-happened-no-create")).withNoCreateWhileAsking(answer);
+      // NO_SELECTION_ON_OPEN_CARD_ENABLED: the card on screen is the form; no "I can prepare:" choice offering it again.
+      if (noSelectionOnOpenCardEnabled()) {
+        answer = (await import("@/lib/forms/no-selection-on-open-card")).withoutSelectionOnOpenCard(answer, parsed.continueProposalTemplateKey);
+      }
       // OFF_ROSTER_ASK_BEFORE_CARD_ENABLED: a salon manager's card for a full name not on their roster is asked about once, before the card (`lib/forms/off-roster-ask.ts`).
       if (offRosterAskBeforeCardEnabled()) {
         answer = (await import("@/lib/forms/off-roster-ask")).withOffRosterAskBeforeCard(answer, { scope: context.identity.scope, history: parsed.history, question: asked.question });
@@ -1201,11 +1272,24 @@ async function postChat(request: Request, progress?: ProgressChannel) {
         : null;
       if (note) answer = { ...answer, content: outline.withPolicyKeptNote(answer.content, note) };
     }
+    /* The owner, 26 Nov 2026: a coaching how-to answer names the closest ready training video, or none (`ai/coaching-video.ts`). */
+    {
+      const turn = (() => { try { return parseAskRequest(body); } catch { return null; } })();
+      if (turn) answer = await (await import("@/lib/ai/coaching-video")).withCoachingVideo(answer, { question: turn.question, history: turn.history, role: context.identity.role });
+    }
     // FINAL_REPLY_MARKER_GUARD_ENABLED: no bare source tag reaches the manager, whatever path answered. See `ai/source-note.ts`.
     return NextResponse.json({ ...finalReplyWithoutMarkers(answer), turnId });
   } catch (error) {
     return errorResponse(error, "POST /api/chat");
   }
+}
+
+/** VOICE_INPUT_ENABLED: the three voice fields, when all three are well-formed; otherwise none. */
+function voiceInputFields(body: Partial<AskRequest>): Pick<AskRequest, "inputMode" | "voiceTraceId" | "voiceEdited"> {
+  if (body.inputMode !== "voice") return {};
+  const traceId = String(body.voiceTraceId ?? "");
+  if (!UUID.test(traceId) || typeof body.voiceEdited !== "boolean") return {};
+  return { inputMode: "voice", voiceTraceId: traceId, voiceEdited: body.voiceEdited };
 }
 
 /** Validates and bounds everything that arrived from the browser. */
@@ -1278,6 +1362,13 @@ function parseAskRequest(body: Partial<AskRequest>): AskRequest {
      * null rather than travelling further as a string.
      */
     surface: isActivitySurface(body.surface) ? body.surface : null,
+    /*
+     * VOICE_INPUT_ENABLED: reporting only (`slots.voice_input`). All three, or none: "voice", a UUID, a yes/no. They
+     * change no decision and are never an `agentLoopSkipReason`.
+     */
+    ...voiceInputFields(body),
+    // The composer's attached files, checked (types, count, size, inline data only): `lib/chat/attachments.server.ts`.
+    attachments: parseChatAttachments(body.attachments),
     attachedDocumentIds: Array.isArray(body.attachedDocumentIds)
       ? body.attachedDocumentIds
           .filter((id): id is string => typeof id === "string")

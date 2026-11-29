@@ -14,7 +14,9 @@ import { cardTurns, personKey, readLoopRecords, replyTurns, type CardRecord, typ
 import { CLAUDE_EFFORT, CLAUDE_MAX_TOKENS, CLAUDE_MODEL } from "@/lib/config/models";
 import { MissingConfigurationError, requireEnv } from "@/lib/config/server-env";
 import { mainAnswerTimeoutMs, streamGapTimeoutMs } from "@/lib/config/ai-timeouts";
-import { chatTraceEnabled, editSeesSavedFormEnabled, statedPlanStepsEnabled } from "@/lib/config/chat-quality-flags";
+import { chatTraceEnabled, editSeesSavedFormEnabled, formsGuideEnabled, generalAdviceEnabled, openFormStateInLoopEnabled, parallelReadsEnabled, statedPlanStepsEnabled, terminationIntakeEnabled, thinkingHeadroomEnabled } from "@/lib/config/chat-quality-flags";
+import { held } from "../held-promise";
+import { ASKS_FOR_WRITING, generalAdviceNote, generalAdviceVerdict, restrictedTopic, settledGeneralAdvice, settledGeneralPractice } from "@/lib/ai/general-advice";
 import { countModelCalls } from "../model-call-scope";
 import { authorizedSalonIds } from "@/lib/forms/location-scope";
 import { rosterSalonName } from "@/lib/forms/salon-mention";
@@ -23,21 +25,27 @@ import type { ChatFormProposal, ChatMessage } from "@/types";
 import { finishChatTrace, openChatTrace, redactTraceText } from "../chat-trace";
 import { chatTraceDraft } from "../chat-trace-store";
 import { AiError } from "../errors";
+import { modelBusyError } from "../model-retry";
 import { noteModelCall } from "../model-failure";
 import { activeSpendMeter } from "../spend-meter";
 import { isAiTimeLimitError, logAiFailure, msLeftForCleanup, withStreamTimeLimit, type StreamWatch } from "../time-limit";
 import type { AskResponse } from "../types";
 import { withoutSensitiveDefaults } from "../sensitive-defaults";
-import { finalReplyWithoutMarkers, withoutSourceMarkers, withoutSourceNotes } from "../source-note";
+import { finalReplyWithoutMarkers, withoutLoopMarkers, withoutSourceMarkers, withoutSourceNotes } from "../source-note";
 import { extractUsedMarkers } from "../prompts";
 import { shownCitations } from "@/lib/knowledge/empty-card-drop";
 import { dataToolHandlers, dataToolSpecs } from "./data-tools";
+import { followUpOwnerToolSpec, setFollowUpOwnerTool } from "./follow-up-owner-tool";
+import { FORMS_GUIDE_TOOL, formsGuideToolSpecs, readFormsGuide } from "./forms-guide-tool";
 import { appConfig, SUNNY_CONFIG, type AppConfig } from "./app-config";
 import { withoutPersonPronouns } from "./reply-pronouns";
 import { replyWithShortName } from "@/lib/forms/short-name";
 import { agentLoopRules, agentLoopSystem } from "./prompt";
 import { generatedId, identifiedTurns, messageIdTag, withoutMessageIdTags } from "./evidence";
 import { agentLoopStepLimit } from "./switch";
+import { loopMaxOutputTokens, stepThinkingTokens } from "./thinking-headroom";
+import { asksCoachingHowTo, asksHistoryFirstAdvice, coachingAnswerShape, coachingHowToNote, completeShape, historyFirstNote, partsOf } from "@/lib/ai/coaching-how-to";
+
 import { adviceNotForm, onlyAsksWho } from "./advice-not-form";
 import { createFormButtonNoCardNote, isCreateFormButtonTurn } from "./create-form-button";
 import { formAskedOutsideLibrary, saysNoSuchForm, withLibraryForms } from "./form-not-in-library";
@@ -57,6 +65,7 @@ import {
   withLookupReplyName,
   findStaff,
   LEVEL_QUESTION,
+  namedEmployee,
   manualFor,
   turnManual,
   type TurnReads,
@@ -316,10 +325,17 @@ export interface AgentTurnInput {
   readonly openFormId: string | null;
   /** PR 4: the names of the tools the turn called, once it has finished (the route logs the turn's category from them). */
   readonly onTools?: (tools: readonly string[]) => void;
+  /**
+   * How the turn ended (audit, 29 Nov 2026): the chat route closed a turn that ran out of time or failed as
+   * `succeeded: true`, so the answer rate read better than it was. Called once, before the reply is built.
+   */
+  readonly onStopped?: (stopped: "reply" | "step_limit" | "timeout" | "error") => void;
   /** PR 6 item 5: a short status as each tool starts, for the screen only (`progress.ts`); never the reply, history or trace. */
   readonly onProgress?: (status: string) => void;
   /** ANSWER_MODE_ON_LOOP: the answer mode the manager chose; Quick and Detailed add a length line, Detailed more room. */
   readonly answerMode?: "quick" | "standard" | "detailed";
+  /** The files attached to this question (checked by the route); the model reads them with the manager's message. */
+  readonly attachments?: readonly import("../types").ChatFileAttachment[];
 }
 
 const count = (value: unknown): number => (typeof value === "number" && Number.isFinite(value) && value > 0 ? value : 0);
@@ -477,6 +493,13 @@ function conversationOf(history: readonly ChatMessage[], question: string, quest
   return merged;
 }
 
+/** The manager's message with the files they attached to it, the files first (Claude reads documents best ahead of the question). */
+export function withAttachedFiles(messages: { role: "user" | "assistant"; content: unknown }[], parts: readonly unknown[]): { role: "user" | "assistant"; content: unknown }[] {
+  const last = messages.at(-1);
+  if (parts.length === 0 || !last || last.role !== "user") return messages;
+  return [...messages.slice(0, -1), { role: "user", content: [...parts, { type: "text", text: String(last.content) }] }];
+}
+
 const object = (properties: Record<string, unknown>, required: string[] = []) => ({ type: "object" as const, properties, required, additionalProperties: false });
 
 /**
@@ -495,24 +518,31 @@ const FORMS_ON_FILE_EVIDENCE = evidence("Where the manager asks about a form on 
 const choiceEvidence = (place: string) => evidence("After your reply asked which listed form to open: the words from THIS message that pick this form (its date, " + place + ", status, form, or its number in the list). Never pick one the manager did not.");
 
 /** The loop's tool definitions with one app's words (the app config's place word); cached per config. */
-/* Built once per config and STATED_PLAN_STEPS_ENABLED setting (its two propose_form fields exist only with the flag on). */
-const toolsBuilt = new WeakMap<AppConfig, Map<boolean, ReturnType<typeof buildAgentLoopTools>>>();
+/*
+ * Built once per config and flag setting: STATED_PLAN_STEPS_ENABLED (its two propose_form fields exist only with the flag
+ * on), FORMS_GUIDE_ENABLED (read_forms_guide exists only with it on) and TERMINATION_INTAKE_ENABLED (exit_evidence's
+ * termination_letter kind exists only with it on). All off, the tools are exactly as before.
+ */
+const toolsBuilt = new WeakMap<AppConfig, Map<string, ReturnType<typeof buildAgentLoopTools>>>();
 export function agentLoopTools(config: AppConfig = appConfig()) {
   const planSteps = statedPlanStepsEnabled();
+  const formsGuide = formsGuideEnabled();
+  const terminationLetter = terminationIntakeEnabled();
+  const key = `${planSteps}|${formsGuide}|${terminationLetter}`;
   let byFlag = toolsBuilt.get(config);
   if (!byFlag) {
     byFlag = new Map();
     toolsBuilt.set(config, byFlag);
   }
-  let tools = byFlag.get(planSteps);
+  let tools = byFlag.get(key);
   if (!tools) {
-    tools = buildAgentLoopTools(config, planSteps);
-    byFlag.set(planSteps, tools);
+    tools = buildAgentLoopTools(config, planSteps, terminationLetter);
+    byFlag.set(key, tools);
   }
   return tools;
 }
 
-function buildAgentLoopTools(config: AppConfig, planSteps = false) {
+function buildAgentLoopTools(config: AppConfig, planSteps = false, terminationLetter = false) {
   const place = config.locationWord;
   const places = config.locationWordPlural;
   const examples = config.content({ place, places, staff: config.staffSystem }).toolExamples;
@@ -524,7 +554,7 @@ function buildAgentLoopTools(config: AppConfig, planSteps = false) {
   },
   {
     name: "find_past_forms",
-    description: "List the forms on file (" + config.formsPageName + ") for one employee, or, with no employee_name, every form of a kind or period (\"who got a CA this month?\": form and date_from/date_to), or every form about a topic (\"any forms about cash handling this month?\", \"who's been written up for dress code?\": about, with form and dates if given). Only when the manager asks about forms on file or history; never otherwise." + pagesToolLine(config.readablePages, "find_past_forms"),
+    description: "List the forms on file (" + config.formsPageName + ") for one employee, or, with no employee_name, every form of a kind or period (\"who got a CA this month?\": form and date_from/date_to), or every form about a topic (\"any forms about cash handling this month?\", \"who's been written up for dress code?\": about, with form and dates if given). Only when the manager asks about forms on file or history (coaching or corrective-action advice about a named employee asks about theirs); never otherwise." + pagesToolLine(config.readablePages, "find_past_forms"),
     input_schema: object({
       employee_name: { type: "string", description: "The employee the manager named. Leave it out for a list of every form of a kind or period." },
       form: { type: "string", description: "The form the manager named (\"coaching\", \"CA\"), if any." },
@@ -571,8 +601,11 @@ function buildAgentLoopTools(config: AppConfig, planSteps = false) {
             ...evidence("").properties,
             kind: {
               type: "string",
-              enum: ["asks_for_exit_form", "yes_to_exit_offer", "resignation_told"],
-              description: "asks_for_exit_form: the words ask for the exit form or its paperwork. yes_to_exit_offer: this message says yes to your offer of the exit form. resignation_told: a resignation told with no ask (no card is made; propose_form gives the offer to ask).",
+              /* TERMINATION_INTAKE_ENABLED (port of Ask Bubbles): a pasted termination letter's own sentence, only with the flag on. */
+              enum: ["asks_for_exit_form", "yes_to_exit_offer", "resignation_told", ...(terminationLetter ? (["termination_letter"] as const) : [])],
+              description:
+                "asks_for_exit_form: the words ask for the exit form or its paperwork. yes_to_exit_offer: this message says yes to your offer of the exit form. resignation_told: a resignation told with no ask (no card is made; propose_form gives the offer to ask)." +
+                (terminationLetter ? " termination_letter: the manager pasted a termination letter to the person; quote the letter's own sentence that ends the employment (\"Your employment with … is terminated effective 11/10/26\")." : ""),
             },
           },
           required: ["message_id", "quote", "kind"],
@@ -597,7 +630,7 @@ function buildAgentLoopTools(config: AppConfig, planSteps = false) {
         form_asked_evidence: evidence("Optional. Only when the manager typed a form's name or title (\"the coaching form\"), whether or not the library has it: their words naming it. Leave it out for a request that describes what to do without a form's title. propose_form checks a title against the form you chose."),
         instead_of_asked: { type: "boolean", description: "True only when the form the manager named is not in the library and this form is the one you offer in its place (the manager agreed, or you say so). The card then says so; never swap silently." },
         separate_incident_evidence: evidence("Only after the app said this person already has this form on file for this date (same_incident_on_file) and the manager says this is a separate incident: the manager message of this request and those words."),
-        new_form_evidence: evidence("Only when this message asks for another or a new form (a second form for the person on the open draft, or a new request after an earlier card): its words."),
+        new_form_evidence: evidence("Only when this message asks for another or a new form (a second form for the person on the open draft, or a new request after an earlier card): its words. When an earlier message asked for the form and this message only says who it is for (the answer to \"who is this form for?\", or yes to your check of that name), quote the earlier message's words that ask for the form."),
         form_change_evidence: evidence("Only when this message asks for the card on screen to be a different form for the same incident (\"make it a CA instead\", or the manager's yes to your offer of the other form): its words."),
         policy: { type: "string", description: "Always on a Corrective Action, Coaching or Follow-Up Coaching card (Pau, 17 Nov 2026), the heading that fits THIS card's own account, never one copied from another form's card. The one JBA Policy Manual heading that fits what happened, exactly. \"Other — <short topic>\" only for Must See Behaviors, a cleaning or sanitation duty left undone, or an incident no section covers; or both, \"<heading>; Other — <topic>\" (a cleaning duty beside another offense), as the rules book says." },
         what_happened: {
@@ -619,7 +652,7 @@ function buildAgentLoopTools(config: AppConfig, planSteps = false) {
         exit_method_evidence: evidence("With exit_method: the manager message of this request and its words that say how the person resigned (e.g. \"returned the call and told me she quit\")."),
         exit_reason: { type: "string", description: "Employee Exit Form: why the person is leaving (Reason for Resignation), when the manager said it, in the manager's own words, short (\"Second job\", \"Moving out of state\"; a termination's \"Terminated for job abandonment\"). With exit_reason_evidence. Leave it out when no reason was given." },
         exit_reason_evidence: evidence("With exit_reason: the manager message of this request and its words that give the reason (e.g. \"she is resigning due to second job\")."),
-        effective_date: { type: "string", description: "Employee Exit Form termination only: the effective or termination date as the manager typed it (e.g. 11/28)." },
+        effective_date: { type: "string", description: "Employee Exit Form termination only: the date the manager states as the termination's own date (\"effective 11/28\", \"termination date 11/28\", \"we fired her on 11/12\"), as typed. Never a no-show date or the last day worked; \"effective immediately\" states none: leave it out and the form is dated today." },
         payroll_deduct: { type: "string", enum: ["yes", "no"], description: "Only when the manager said whether payroll deduct applies." },
         payroll_amount: { type: "string", description: "The deduction amount the manager stated, digits." },
         prior_actions: { type: "string", description: "Earlier steps only as the manager stated them (\"verbal on 10/2\", \"coached last month\"); never from records on file." },
@@ -667,6 +700,11 @@ function buildAgentLoopTools(config: AppConfig, planSteps = false) {
         account_evidence: { type: "array", items: evidence("A manager message that tells what happened, and their words."), description: "With intent write_account: the manager's messages with the account." },
         level_evidence: evidence("With values warning_type verbal or written: the words from THIS message that state the level."),
         payroll_evidence: evidence("With values payroll_deduct: the words from THIS message that answer whether payroll deduct applies."),
+        clear_evidence: {
+          type: "object",
+          additionalProperties: { type: "string" },
+          description: "A field this message asks to clear (sent in values as \"\"): per field key, the words from THIS message that ask it (\"Remove dates for notice given and notice fulfilled\").",
+        },
       },
       ["instance_id"],
     ),
@@ -676,6 +714,8 @@ function buildAgentLoopTools(config: AppConfig, planSteps = false) {
     description: "Open a form on file on the manager's screen (a draft to edit, a finalized form read-only). Only for a form the manager asked to open, edit or see.",
     input_schema: object({ instance_id: { type: "string" }, forms_on_file_evidence: FORMS_ON_FILE_EVIDENCE, choice_evidence: choiceEvidence(place) }, ["instance_id"]),
   },
+  /* FORMS_GUIDE_ENABLED (port of Ask Bubbles' forms guide): "what is a CA?" read from the templates (`forms-guide-tool.ts`). */
+  ...formsGuideToolSpecs(config),
   {
     name: "app_help",
     description: "This app's own help: how to sign in, reset or change your password, and what " + config.appName + " can do. Use it for any question about using this app; never send the manager to IT when this has the answer.",
@@ -683,6 +723,8 @@ function buildAgentLoopTools(config: AppConfig, planSteps = false) {
   },
   /* The app data tools (QA, 15 Nov 2026): Google Reviews and the reports, with the scope rules in code (`data-tools.ts`). */
   ...dataToolSpecs(config),
+  /* Who owns a form's follow-up (the owner, 27 Nov 2026): the page's own rules (`follow-up-owner-tool.ts`). */
+  followUpOwnerToolSpec(place),
   {
     name: "coach_team",
     description: "A Coaching Form for the whole team: with no draft open, the team Coaching card (\"All team members\" at one " + place + "); with a Coaching draft open, \"this coaching for everyone on my team\" and its \"create all\" confirmation make one draft each with the same Details. Pass team_evidence when the manager asks for a Coaching Form for a whole team or group.",
@@ -745,7 +787,7 @@ export function __setAgentLoopModelForTests(model: unknown): void {
   modelForTests = model;
 }
 
-type StepUsage = { inputTokens?: number; outputTokens?: number; inputTokenDetails?: { noCacheTokens?: number; cacheReadTokens?: number; cacheWriteTokens?: number } };
+type StepUsage = { inputTokens?: number; outputTokens?: number; inputTokenDetails?: { noCacheTokens?: number; cacheReadTokens?: number; cacheWriteTokens?: number }; outputTokenDetails?: { reasoningTokens?: number } };
 
 /** An AI SDK step's usage in Anthropic's names: uncached input, output, cache reads, cache writes. */
 function tokensOf(usage: StepUsage | undefined) {
@@ -799,6 +841,30 @@ export function searchedWords(tool: string, args: unknown): string | null {
   return parts.length > 0 ? parts.join("; ") : null;
 }
 
+/**
+ * PARALLEL_READS_ENABLED: the turn's setup reads that need nothing of each other or of the loop records, started
+ * together: the open form as saved (`formBeforeTurn`, with a form open), the form library (`templateChoices`), the
+ * attached files, and the AI SDK's modules. The same calls, with the same inputs, as where `loop` awaits them; every one
+ * is awaited on the turn (none of them throws a turn away before its await), and a rejection is held until that await
+ * (`held-promise.ts`). The policy manual already starts first (`manualFor`); the chat's loop records start right after.
+ */
+function setupReads(input: AgentTurnInput) {
+  const noop = input.openFormId ? held(import("@/lib/forms/form-noop-reply")) : null;
+  const attached = input.attachments && input.attachments.length > 0 ? held(import("@/lib/chat/attachments.server")) : null;
+  return {
+    noop,
+    openBefore: noop && input.openFormId ? held(noop.then((module) => module.formBeforeTurn(input.openFormId!, input.request))) : null,
+    templates: held(templateChoices(input.actor.role)),
+    attached,
+    attachedRead: attached ? held(attached.then((module) => module.readAttachments(input.attachments))) : null,
+    /*
+     * The AI SDK's modules start loading here, still only dynamically (`form-patch-flags-off.test.ts`): `loop` awaits them
+     * where it always did, with `await import(...)`, which gets this same load (a module loads once).
+     */
+    modules: held(Promise.all([import("ai"), ...(modelForTests ? [] : [import("@ai-sdk/anthropic")])])),
+  };
+}
+
 async function loop(input: AgentTurnInput): Promise<AskResponse> {
   /*
    * A CARD IS OPEN (Pau, 15:00Z 14 Nov 2026: a mid-form question is answered and the open card stays): the last reply
@@ -808,6 +874,13 @@ async function loop(input: AgentTurnInput): Promise<AskResponse> {
   /* PR 6: the turn's one read of the policy manual starts first, beside the chat's record read (`turnManual`). */
   const turn: TurnReads = {};
   turn.manual = manualFor(input.scopeId, turn);
+  /*
+   * PARALLEL_READS_ENABLED (the owner, 29 Nov 2026; the chat latency report: ~1.5 s p50 before the first model call, the
+   * setup reads one after another): the setup reads that need nothing of each other start here, beside the chat's loop
+   * records and the manual (`setupReads`). Each is awaited where it was, with the same inputs; a rejection is held until
+   * that await, so a failed read fails there as before. Off, null: each runs where it is awaited, as before.
+   */
+  const early = parallelReadsEnabled() ? setupReads(input) : null;
   const { cards: records, nameQuestions, personAsked, sameIncidents, exitOffers, teamConfirms, whichForms, turns: turnRecords } = await readLoopRecords(input.conversationId, input.actor.subject, input.history.filter((turn) => turn.role === "user" && typeof turn.id === "string").map((turn) => turn.id), {
     /* Port of Ask Bubbles #1079 (duplicate tab): only this tab's own records (`card-record.ts`, `ThisTab`). */
     messageIds: input.history.filter((turn) => turn.role === "user" && typeof turn.id === "string").map((turn) => turn.id!),
@@ -852,9 +925,11 @@ async function loop(input: AgentTurnInput): Promise<AskResponse> {
   };
   const effects: ToolEffects = { proposal: null, formUpdate: null };
   /* The open form as saved before the turn, for the no-false-"updated" guard below (FORM_EDIT_NOOP_GUARD's snapshot). */
-  const noop = input.openFormId ? await import("@/lib/forms/form-noop-reply") : null;
-  const openBefore = noop && input.openFormId ? await noop.formBeforeTurn(input.openFormId, input.request) : null;
+  const noop = input.openFormId ? await (early?.noop ?? import("@/lib/forms/form-noop-reply")) : null;
+  const openBefore = noop && input.openFormId ? await (early?.openBefore ?? noop.formBeforeTurn(input.openFormId, input.request)) : null;
   const steps: AgentLoopStep[] = [];
+  /* The turn's tool steps under a name no inner `steps` shadows (the coaching check reads whether search_knowledge ran). */
+  const turnSteps = steps;
   /*
    * Board f111 (QA, 23 Nov 2026): the words the loop searched with, for later checks: find_staff's name, find_past_forms'
    * person, form and dates, read_policy's heading, search_knowledge's query. A slot of their own
@@ -868,7 +943,16 @@ async function loop(input: AgentTurnInput): Promise<AskResponse> {
   /* The tools this turn called so far (the hand-backs' too), for the item 7 check below. */
   const calledThisTurn = (tool: string) => steps.some((step) => step.tool === tool);
   /* Each model call's tokens and ms, for the trace (numbers only). */
-  const modelSteps: { step: number; ms: number; stop: string | null; input_tokens: number; output_tokens: number; cache_read_input_tokens: number; cache_creation_input_tokens: number }[] = [];
+  const modelSteps: { step: number; ms: number; stop: string | null; input_tokens: number; output_tokens: number; cache_read_input_tokens: number; cache_creation_input_tokens: number; thinking_tokens?: number }[] = [];
+  /* THINKING_HEADROOM_ENABLED: the turn's thinking tokens, summed over the steps that reported them (null: none did, or off). */
+  let thinkingTokens: number | null = null;
+  /* A step's thinking tokens on its trace step, and into the turn's sum; nothing with the flag off (`stepThinkingTokens`). */
+  const thinkingOf = (stepUsage: StepUsage | undefined): { thinking_tokens?: number } => {
+    const thought = stepThinkingTokens(stepUsage);
+    if (thought === null) return {};
+    thinkingTokens = (thinkingTokens ?? 0) + thought;
+    return { thinking_tokens: thought };
+  };
   /*
    * PR 6 item 3: ONE BUDGET FOR THE TURN'S MODEL CALLS. AGENT_LOOP_MAX_STEPS counts the loop's own calls AND the model
    * calls a tool made (the reviser's form-patch call and check rounds; `model-call-scope.ts`). noop.replyFromSavedDiff
@@ -926,6 +1010,8 @@ async function loop(input: AgentTurnInput): Promise<AskResponse> {
     list_staff: (args) => listStaffTool(context, effects, args),
     app_help: (args) => appHelp(args),
     coach_team: (args) => coachTeam(context, effects, args),
+    set_follow_up_owner: (args) => setFollowUpOwnerTool(context, args),
+    ...(formsGuideEnabled() ? { [FORMS_GUIDE_TOOL]: (args: Record<string, unknown>) => readFormsGuide(context, args) } : {}),
     ...dataToolHandlers({ actor: context.actor, question: context.question, scopeId: context.scopeId, today: context.today }, effects),
   };
 
@@ -992,7 +1078,12 @@ async function loop(input: AgentTurnInput): Promise<AskResponse> {
         toolModelCalls += toolCalls;
         hiddenCalls += usesReviser(name, args) ? Math.min(toolCalls, reviserModelCalls()) : toolCalls;
         result = counted ? counted.value : { reason_code: "unknown_tool", error: `There is no tool named ${name}.` };
-      } catch {
+      } catch (error) {
+        /*
+         * Audit, 29 Nov 2026: a tool that threw was swallowed here with nothing logged, so the manager saw "That lookup
+         * failed just now." and nobody else ever knew. One structured line: the tool and the error's class name only.
+         */
+        console.error(JSON.stringify({ event: "agent_loop.tool_threw", level: "error", tool: name, error: error instanceof Error ? error.name : typeof error }));
         result = { reason_code: "tool_threw", error: "That lookup failed just now." };
       }
       /*
@@ -1062,10 +1153,30 @@ async function loop(input: AgentTurnInput): Promise<AskResponse> {
   };
 
   /* PR 6: the turn's one read of the policy manual, shared with read_policy and propose_form (`turnManual`). */
-  const [templates, manual] = await Promise.all([templateChoices(input.actor.role), turnManual(context)]);
+  const [templates, manual] = await Promise.all([early?.templates ?? templateChoices(input.actor.role), turnManual(context)]);
   /* CREATE_FORM_BUTTON_PICKS_FORM (Pau, 25 Nov 2026): the rail's button, by the app's own sentence (`create-form-button.ts`). */
   const buttonPressed = isCreateFormButtonTurn(input.question);
+  /* OPEN_FORM_STATE_IN_LOOP_ENABLED (QA's silent-failure scan, 29 Nov 2026): the open form as saved, for its line (`prompt.ts`). */
+  const openFormState = input.openFormId && openFormStateInLoopEnabled()
+    ? await (async () => {
+        try {
+          const { authorizeInstance } = await import("@/lib/forms/instance-scope");
+          const { loaded } = await authorizeInstance(input.request, input.openFormId!, "view");
+          const row = loaded.instance;
+          return { form: row.templateName, employee: row.employeeName?.trim() || null, formDate: row.formDate ?? null, status: String(row.status), finalizedAt: row.finalizedAt ?? null };
+        } catch {
+          return null;
+        }
+      })()
+    : null;
+  /*
+   * GENERAL_ADVICE (the owner, 28 Nov 2026): the manager's words this turn and the message before (a follow-up keeps its
+   * topic), read for the topics general advice never touches.
+   */
+  const generalAdvice = generalAdviceEnabled();
+  const adviceWords = [[...input.history].reverse().find((turn) => turn.role === "user")?.content ?? "", input.question].map((part) => String(part)).join("\n");
   const dynamic = agentLoopSystem({
+    openFormState,
     cardOpen: cardOpenAtStart,
     cardOpenForm: cardOnScreen?.templateName ?? null,
     managerName: input.actor.displayName,
@@ -1078,8 +1189,19 @@ async function loop(input: AgentTurnInput): Promise<AskResponse> {
     answeringWhoQuestion: whoAsked ? (templates.find((row) => row.key === whoAsked.templateKey)?.name ?? "form") : null,
     createFormButton: buttonPressed ? (input.openFormId ? { kind: "draft_open" } : cardOnScreen ? { kind: "card_open", form: cardOnScreen.templateName ?? null } : { kind: "nothing" }) : null,
     ...(input.answerMode && input.answerMode !== "standard" ? { answerMode: input.answerMode } : {}),
+    ...(generalAdvice ? { generalAdvice: { topic: restrictedTopic(adviceWords, appConfig().brandName) } } : {}),
   });
 
+  /*
+   * THE FILES ATTACHED TO THIS QUESTION (Pau, 26 Nov 2026), read once and put on the manager's message in every call of
+   * the turn (the loop's, a step asked again, the self-check), ahead of their words: images and PDFs as they are, Word
+   * and text as text (`lib/chat/attachments.server.ts`). Never in the trace.
+   */
+  const attached = input.attachments && input.attachments.length > 0 ? await (early?.attached ?? import("@/lib/chat/attachments.server")) : null;
+  const attachedRead = attached ? await (early?.attachedRead ?? attached.readAttachments(input.attachments)) : [];
+  const conversation = () => withAttachedFiles(conversationOf(input.history, input.question, input.questionMessageId, cards), attached && attachedRead.length > 0 ? [...attached.attachmentModelParts(attachedRead), { type: "text", text: attached.attachmentsLead(attachedRead) }] : []);
+
+  /* PARALLEL_READS_ENABLED: these two modules were already started loading by `setupReads`; this awaits the same load. */
   const { jsonSchema, streamText, tool } = await import("ai");
   const model = modelForTests ?? (await import("@ai-sdk/anthropic")).createAnthropic({ apiKey: requireEnv("ANTHROPIC_API_KEY") })(CLAUDE_MODEL);
   let stepNumber = 1;
@@ -1091,7 +1213,7 @@ async function loop(input: AgentTurnInput): Promise<AskResponse> {
    * it runs again, so the retry guard above still counts it. Outside `runTool`, so a reused call neither starts nor
    * finishes a tool. The trace counts the reuses (repeat_calls_reused).
    */
-  const READS_ONLY = new Set(["find_staff", "find_past_forms", "read_form", "read_policy", "search_knowledge", "list_staff", "app_help", "read_reviews", "read_stats"]);
+  const READS_ONLY = new Set(["find_staff", "find_past_forms", "read_form", "read_policy", "search_knowledge", "list_staff", "app_help", "read_reviews", "read_stats", FORMS_GUIDE_TOOL]);
   const keptCalls = new Map<string, Promise<ToolResult>>();
   let repeatsReused = 0;
   const sameInput = (value: unknown): string =>
@@ -1139,6 +1261,8 @@ async function loop(input: AgentTurnInput): Promise<AskResponse> {
     return reply;
   };
   let stoppedAt = "step_limit" as "reply" | "step_limit" | "timeout" | "error";
+  /* MODEL_RETRY_ENABLED (29 Nov 2026): the model call's error, so an overloaded API gets the busy wording (`modelBusyError`). */
+  let modelError: unknown = null;
   const usage = { input_tokens: 0, output_tokens: 0, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 };
   let modelCalls = 0;
   let selfReview: { mismatched: string[]; fixed: boolean } | null = null;
@@ -1164,12 +1288,13 @@ async function loop(input: AgentTurnInput): Promise<AskResponse> {
           { role: "system", content: agentLoopRules(), providerOptions: EPHEMERAL },
           { role: "system", content: dynamic },
         ],
-        messages: conversationOf(input.history, input.question, input.questionMessageId, cards) as never,
+        messages: conversation() as never,
         tools,
         /* PR 6 item 3: the loop stops when its steps and the tools' own model calls reach the limit. */
         stopWhen: ({ steps: done }) => done.length + hiddenCalls >= limit,
         prepareStep: ({ messages }) => ({ messages: withLastMessageCached(messages) }),
-        maxOutputTokens: input.answerMode === "detailed" ? CLAUDE_MAX_TOKENS.detailed : CLAUDE_MAX_TOKENS.standard,
+        /* THINKING_HEADROOM_ENABLED: the answer allowance plus room to think (`thinking-headroom.ts`); off, as before. */
+        maxOutputTokens: loopMaxOutputTokens(input.answerMode === "detailed" ? CLAUDE_MAX_TOKENS.detailed : CLAUDE_MAX_TOKENS.standard),
         maxRetries: timed.maxRetries,
         abortSignal: timed.signal,
         providerOptions: LOOP_PROVIDER_OPTIONS,
@@ -1198,7 +1323,7 @@ async function loop(input: AgentTurnInput): Promise<AskResponse> {
             cacheReadTokens: used.cache_read_input_tokens,
             cacheWriteTokens: used.cache_creation_input_tokens,
           });
-          modelSteps.push({ step: stepNumber, ms: Math.round(performance.now() - stepStarted), stop: step.finishReason ?? null, ...used });
+          modelSteps.push({ step: stepNumber, ms: Math.round(performance.now() - stepStarted), stop: step.finishReason ?? null, ...used, ...thinkingOf(step.usage as StepUsage) });
           modelCalls += 1;
           stepNumber += 1;
           stepStarted = performance.now();
@@ -1249,7 +1374,7 @@ async function loop(input: AgentTurnInput): Promise<AskResponse> {
             { role: "system", content: agentLoopRules(), providerOptions: EPHEMERAL },
             { role: "system", content: dynamic },
           ],
-          messages: [...(conversationOf(input.history, input.question, input.questionMessageId, cards) as never[]), ...(turn as never[])],
+          messages: [...(conversation() as never[]), ...(turn as never[])],
           ...(cutWhileThinking
             ? {
                 tools,
@@ -1259,7 +1384,7 @@ async function loop(input: AgentTurnInput): Promise<AskResponse> {
                 providerOptions: LOOP_PROVIDER_OPTIONS,
               }
             : {}),
-          maxOutputTokens: CLAUDE_MAX_TOKENS.standard * 2,
+          maxOutputTokens: loopMaxOutputTokens(CLAUDE_MAX_TOKENS.standard * 2),
           maxRetries: timed.maxRetries,
           abortSignal: timed.signal,
           onError: () => {},
@@ -1271,7 +1396,7 @@ async function loop(input: AgentTurnInput): Promise<AskResponse> {
             const used = tokensOf(step.usage as StepUsage);
             for (const key of Object.keys(usage) as (keyof typeof usage)[]) usage[key] += used[key];
             activeSpendMeter()?.calls.push({ model: CLAUDE_MODEL, inputTokens: used.input_tokens, outputTokens: used.output_tokens, cacheReadTokens: used.cache_read_input_tokens, cacheWriteTokens: used.cache_creation_input_tokens });
-            modelSteps.push({ step: stepNumber, ms: 0, stop: step.finishReason ?? null, ...used });
+            modelSteps.push({ step: stepNumber, ms: 0, stop: step.finishReason ?? null, ...used, ...thinkingOf(step.usage as StepUsage) });
             modelCalls += 1;
             stepNumber += 1;
           },
@@ -1303,7 +1428,7 @@ async function loop(input: AgentTurnInput): Promise<AskResponse> {
             { role: "system", content: agentLoopRules(), providerOptions: EPHEMERAL },
             { role: "system", content: dynamic },
           ],
-          messages: [...(conversationOf(input.history, input.question, input.questionMessageId, cards) as never[]), ...(turnSoFar as never[]), { role: "user", content: note } as never],
+          messages: [...(conversation() as never[]), ...(turnSoFar as never[]), { role: "user", content: note } as never],
           tools,
           stopWhen: ({ steps: done }) => done.length + (hiddenCalls - hiddenBefore) >= Math.min(4, left),
           /*
@@ -1312,7 +1437,7 @@ async function loop(input: AgentTurnInput): Promise<AskResponse> {
            */
           prepareStep: ({ messages }) => ({ messages: withLastMessageCached(messages) }),
           providerOptions: LOOP_PROVIDER_OPTIONS,
-          maxOutputTokens: input.answerMode === "detailed" ? CLAUDE_MAX_TOKENS.detailed : CLAUDE_MAX_TOKENS.standard,
+          maxOutputTokens: loopMaxOutputTokens(input.answerMode === "detailed" ? CLAUDE_MAX_TOKENS.detailed : CLAUDE_MAX_TOKENS.standard),
           maxRetries: timed.maxRetries,
           abortSignal: timed.signal,
           onError: () => {},
@@ -1324,7 +1449,7 @@ async function loop(input: AgentTurnInput): Promise<AskResponse> {
             const used = tokensOf(step.usage as StepUsage);
             for (const key of Object.keys(usage) as (keyof typeof usage)[]) usage[key] += used[key];
             activeSpendMeter()?.calls.push({ model: CLAUDE_MODEL, inputTokens: used.input_tokens, outputTokens: used.output_tokens, cacheReadTokens: used.cache_read_input_tokens, cacheWriteTokens: used.cache_creation_input_tokens });
-            modelSteps.push({ step: stepNumber, ms: 0, stop: step.finishReason ?? null, ...used });
+            modelSteps.push({ step: stepNumber, ms: 0, stop: step.finishReason ?? null, ...used, ...thinkingOf(step.usage as StepUsage) });
             modelCalls += 1;
             stepNumber += 1;
             watch.attempt();
@@ -1601,6 +1726,34 @@ async function loop(input: AgentTurnInput): Promise<AskResponse> {
           if (again && !onlyAsksWho(again)) text = again;
         }
         /*
+         * The owner, 28 Nov 2026 ("yes please both apps, same with CA"): coaching or corrective-action advice that names one
+         * employee starts from that person's forms on file (`coaching-how-to.ts`, HISTORY_FIRST_LINE; the rules book's
+         * privacy section says such advice asks). A reply on such a turn with no card, written without find_past_forms,
+         * goes back once to look; the answer it returns is kept when it is a real answer.
+         */
+        if (stoppedAt === "reply" && !effects.proposal && !effects.formOpened && !effects.formUpdate && !turnSteps.some((step) => step.tool === "find_past_forms") && asksHistoryFirstAdvice(input.question, input.history)) {
+          const person = await namedEmployee(input.actor.scope, input.question).catch(() => null);
+          if (person) {
+            const again = await handBack(historyFirstNote(person));
+            if (again && !onlyAsksWho(again)) text = again;
+          }
+        }
+        /*
+         * Owner, 26 Nov 2026: a coaching / hard-conversation how-to answer is a prep package: a numbered outline, a quoted
+         * script the manager can say, a role-play and a measurable action plan among its parts (`coaching-how-to.ts`, the
+         * rules book's coachingHowToRule). A reply on such a turn with no card that lacks one goes back once; the answer
+         * it returns is kept only when it is no worse.
+         */
+        if (stoppedAt === "reply" && !effects.proposal && !effects.formOpened && !effects.formUpdate && adviceNotForm(input.question, input.history) && asksCoachingHowTo(input.question)) {
+          const shape = coachingAnswerShape(text);
+          /* The owner, 26 Nov 2026: the company's own coaching guidance first; an answer written without a knowledge search goes back once too. */
+          const searched = turnSteps.some((step) => step.tool === "search_knowledge");
+          if (!completeShape(shape) || !searched) {
+            const again = await handBack(coachingHowToNote(shape, searched));
+            if (again && !onlyAsksWho(again) && partsOf(coachingAnswerShape(again)) >= partsOf(shape)) text = again;
+          }
+        }
+        /*
          * QA (24 Nov 2026, live): "Draft a vacation request form" was answered "There's no \"Vacation Request Form\" in the
          * forms library — …" with no word of the forms that exist. #1282's list came only from propose_form with a quote
          * holding the word "form". With no card this turn and the manager's words asking for a named document no library form
@@ -1622,6 +1775,41 @@ async function loop(input: AgentTurnInput): Promise<AskResponse> {
             text = withLibraryForms(text, outside, templates.map((row) => row.name));
           }
         }
+        /*
+         * GENERAL_ADVICE (the owner, 28 Nov 2026: labelled general advice when the documents have nothing; "Never for
+         * policy, pay or legal."). The label on a restricted topic, beside a citation or on a form turn, or general advice
+         * from memory on a restricted topic, goes back once; if it comes back, the code settles it (`general-advice.ts`):
+         * the labelled part is cut, a restricted topic gets "not in the documents" and HR or their manager. General advice
+         * on a turn that only searched the documents and cites nothing gets the label, with no model call.
+         */
+        if (stoppedAt === "reply" && generalAdvice) {
+          const brand = appConfig().brandName;
+          const verdictOf = (reply: string) => generalAdviceVerdict({
+            reply,
+            words: adviceWords,
+            brand,
+            formTurn: Boolean(effects.proposal || effects.formUpdate || effects.formOpened || effects.reminderProposal),
+            sourceTitles: (effects.sources ?? []).map((source) => source.documentTitle),
+            searchedOnly: turnSteps.some((step) => step.tool === "search_knowledge" || step.tool === "read_policy") && turnSteps.every((step) => step.tool === "search_knowledge" || step.tool === "read_policy") && !(input.attachments?.length),
+            drafting: ASKS_FOR_WRITING.test(input.question),
+          });
+          const verdict = verdictOf(text);
+          if (verdict.kind === "label_missing") text = settledGeneralAdvice(text, verdict, brand);
+          else if (verdict.kind !== "ok") {
+            const again = await handBack(generalAdviceNote(verdict, brand));
+            const second = again ? verdictOf(again) : verdict;
+            text = settledGeneralAdvice(again || text, second, brand);
+          }
+          // Unlabelled "as a general approach…" practice: cut beside a citation, a restricted topic or a form; labelled otherwise.
+          text = settledGeneralPractice({
+            reply: text,
+            words: adviceWords,
+            brand,
+            formTurn: Boolean(effects.proposal || effects.formUpdate || effects.formOpened || effects.reminderProposal),
+            sourceTitles: (effects.sources ?? []).map((source) => source.documentTitle),
+            drafting: ASKS_FOR_WRITING.test(input.question),
+          });
+        }
       }
     });
   } catch (error) {
@@ -1629,6 +1817,11 @@ async function loop(input: AgentTurnInput): Promise<AskResponse> {
     // A timeout already wrote its log line (`withStreamTimeLimit`).
     stoppedAt = isAiTimeLimitError(error) ? "timeout" : "error";
     if (stoppedAt === "error") logAiFailure("agent_loop", performance.now() - started, error);
+    /*
+     * The API's own error: a first step that fails makes `result.steps` reject with the AI SDK's NoOutputGeneratedError,
+     * which carries no status, so the error `onError` noted (`streamError`) is the one that says "overloaded".
+     */
+    if (stoppedAt === "error") modelError = streamError ?? error;
   }
   activeWatch = null;
   /*
@@ -1659,10 +1852,12 @@ async function loop(input: AgentTurnInput): Promise<AskResponse> {
   const latencyMs = Math.round(performance.now() - started);
   noteModelCall({
     model: CLAUDE_MODEL,
-    maxTokens: CLAUDE_MAX_TOKENS.standard,
+    /* THINKING_HEADROOM_ENABLED: the ceiling the turn's steps asked for (`loopMaxOutputTokens`); off, as before. */
+    maxTokens: thinkingHeadroomEnabled() ? loopMaxOutputTokens(input.answerMode === "detailed" ? CLAUDE_MAX_TOKENS.detailed : CLAUDE_MAX_TOKENS.standard) : CLAUDE_MAX_TOKENS.standard,
     stopReason: stoppedAt === "reply" ? "end_turn" : stoppedAt,
     latencyMs,
-    usage,
+    /* THINKING_HEADROOM_ENABLED: the turn's thinking tokens, in Anthropic's name, for the trace's thinking_tokens column. */
+    usage: thinkingTokens === null ? usage : { ...usage, output_tokens_details: { thinking_tokens: thinkingTokens } },
     ...(stoppedAt === "timeout" ? { subtype: "timeout" as const } : stoppedAt === "error" ? { subtype: "model_failed" as const } : {}),
   });
   input.onTools?.(steps.map((step) => step.tool));
@@ -1746,8 +1941,13 @@ async function loop(input: AgentTurnInput): Promise<AskResponse> {
    * the manager saw an error that was never saved and the chat showed no reply for that turn on reload (managers saw blank
    * replies). It is now a normal reply, saved with the chat, saying plainly in one sentence that nothing was changed.
    */
+  input.onStopped?.(stoppedAt);
   const timedOutNothingDone = stoppedAt === "timeout" && !done;
-  if (stoppedAt === "error" && !done) throw new AiError("model_failed", LOOP_FAILED_REPLY, 502);
+  /*
+   * The owner (29 Nov 2026): with MODEL_RETRY_ENABLED on, an overloaded model (529, "overloaded_error") says Sunny is
+   * busy and to send it again, as call-claude's path does; off, or any other failure, the loop's own line as before.
+   */
+  if (stoppedAt === "error" && !done) throw modelBusyError(modelError) ?? new AiError("model_failed", LOOP_FAILED_REPLY, 502);
 
   /*
    * The reply is the model's own (Pau, 14 Nov 2026: "code may refuse or inform, never rewrite"; the code-check audit's
@@ -1802,7 +2002,7 @@ async function loop(input: AgentTurnInput): Promise<AskResponse> {
    */
   const framework = effects.frameworkSources ?? [];
   const cited = onTopicCards({ question: input.question, cards: marked, framework: framework.find((card) => /priorit/i.test(card.excerpt)) ? [framework.find((card) => /priorit/i.test(card.excerpt))!] : framework.slice(0, 1), frameworkIds: new Set(framework.map((card) => card.documentId)) });
-  content = content.replace(/\s?\[S\d{1,2}\]/g, "");
+  content = withoutLoopMarkers(content);
   /* A question code decided (effects.replyMustAsk) ends the reply even when the model left it out (QA, the live re-run of #1067). */
   /* Never twice: the reply already asks for a change in its own words (QA: "change" and a question mark in one sentence). */
   const asksForChange = /\bchange\b[^.!?\n]*\?/i.test(content);
@@ -1836,6 +2036,7 @@ async function loop(input: AgentTurnInput): Promise<AskResponse> {
     ...(effects.proposal ? { formProposal: effects.proposal } : {}),
     ...(effects.formUpdate ? { formUpdate: effects.formUpdate } : {}),
     ...(effects.formOpened ? { formOpened: effects.formOpened } : {}),
+    ...(effects.reminderProposal ? { reminderProposal: effects.reminderProposal } : {}),
   };
   return finalReplyWithoutMarkers(withoutSensitiveDefaults(answer, input.question));
 }

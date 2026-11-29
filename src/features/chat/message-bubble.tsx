@@ -1,11 +1,13 @@
 "use client";
 
+import { ReminderProposalCard } from "@/features/calendar/reminder-card";
 import * as React from "react";
 import { useRouter } from "next/navigation";
-import { AlertTriangle, FilePlus2, Loader2, RotateCcw, Settings2, UserRound } from "lucide-react";
+import { AlertTriangle, FilePlus2, FileText, Loader2, RotateCcw, Settings2, UserRound } from "lucide-react";
 
 import { SunMark } from "@/components/brand-mark";
 import { RichText } from "@/components/rich-text";
+import { usePageLinks } from "@/lib/navigation/page-links-context";
 import { SourceList } from "@/components/source-list";
 import { VideoSuggestionCard } from "@/components/video-card";
 import { Badge } from "@/components/ui/badge";
@@ -75,6 +77,8 @@ export function MessageBubble({
   /** Begins a fresh form request in the same thread. Never reuses an instance. */
   onStartAnother?: () => void;
 }) {
+  // Pau, 28 Nov 2026: a page the answer sends them to is a link (`page-links.ts`), to the pages their sidebar shows.
+  const pageLinks = usePageLinks();
   const { user, isAdmin, managerDisplayName } = useSession();
   /*
    * BEFORE ANY EARLY RETURN. The lookup is a hook, so it has to run on
@@ -109,6 +113,21 @@ export function MessageBubble({
           <p className="text-[14px] leading-relaxed font-semibold whitespace-pre-wrap">
             {message.content}
           </p>
+          {/* The files sent with this question, by name (their bytes are not kept: `features/chat/attachments.ts`). */}
+          {message.attachments && message.attachments.length > 0 ? (
+            <ul aria-label="Attached files" className="mt-2 flex flex-wrap gap-1.5">
+              {message.attachments.map((file, index) => (
+                <li
+                  key={`${file.filename}-${index}`}
+                  data-testid="sent-chat-attachment"
+                  className="inline-flex max-w-full items-center gap-1 rounded-full bg-white/70 px-2.5 py-1 text-[11.5px] font-semibold"
+                >
+                  <FileText aria-hidden className="size-3.5 shrink-0" />
+                  <span className="truncate">{file.filename}</span>
+                </li>
+              ))}
+            </ul>
+          ) : null}
           <p className="mt-1.5 text-[9.5px] text-gold-deep">
             {formatChatTime(message.createdAt)}
           </p>
@@ -175,7 +194,7 @@ export function MessageBubble({
             </span>
           </div>
 
-          <RichText content={message.content} />
+          <RichText content={message.content} pageLinks={pageLinks} />
 
           {/*
             NO FORM WAS NAMED, so the choices are cards rather than a list in
@@ -188,6 +207,8 @@ export function MessageBubble({
               onChoose={onChooseForm ?? onSuggestion}
             />
           ) : null}
+
+          {message.reminderProposal ? <ReminderProposalCard proposal={message.reminderProposal} refId={`r-${message.id}`} /> : null}
 
           {message.formProposal ? (
             <FormProposalCard

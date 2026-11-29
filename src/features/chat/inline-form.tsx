@@ -12,7 +12,9 @@ import { Notice } from "@/components/ui/feedback";
 import { Dialog, DialogActions, DialogContent } from "@/components/ui/overlays";
 import { FinalizedChangePanel } from "./finalized-change-panel";
 import { HrApprovalPanel, type HrApprovalPanelView } from "@/features/forms/hr-approval-panel";
+import { FollowUpOwnerPicker } from "@/features/forms/follow-up-owner-picker";
 import { downloadFormPdf, formsFetch, FormsFetchError, printFormPdf } from "@/features/forms/forms-fetch";
+import { reloadIfAlreadyRevised } from "@/form-revisions/already-revised";
 import { onFormUpdate } from "./form-update-events";
 import {
   ResponsiveForm,
@@ -143,6 +145,9 @@ interface LoadedInstance {
     source: "manual" | "ask_sunny";
     status: "draft" | "finalized" | "revised";
     followUpDate: string | null;
+    /** Who the creator handed the follow-up to (the owner, 27 Nov 2026); null or absent: the creator. */
+    followUpOwner?: string | null;
+    followedUpAt?: string | null;
     /** The finalized form this one revises, when it is a revision. */
     revisesInstanceId?: string | null;
   };
@@ -285,6 +290,14 @@ export function InlineForm({
    */
   const [refusedBlank, setRefusedBlank] = React.useState<readonly { key: string; label: string }[]>([]);
   const [missingOpen, setMissingOpen] = React.useState(false);
+  /* "Show me the blank fields" scrolls a moment later; a card that closes first cancels it (CI, 28 Nov 2026). */
+  const missingScroll = React.useRef<number | null>(null);
+  React.useEffect(
+    () => () => {
+      if (missingScroll.current !== null) window.clearTimeout(missingScroll.current);
+    },
+    [],
+  );
   /*
    * STILL BLANK, read live from what is on screen with the server's own rule (`required-fields.ts`), so a field's
    * outline goes the moment it is filled in. Only fields the server named are outlined.
@@ -444,7 +457,9 @@ export function InlineForm({
   /** Closes the pop-up and brings the first outlined field into view. */
   function showMissing() {
     setMissingOpen(false);
-    window.setTimeout(() => {
+    if (missingScroll.current !== null) window.clearTimeout(missingScroll.current);
+    missingScroll.current = window.setTimeout(() => {
+      missingScroll.current = null;
       const first = document.querySelector<HTMLElement>("[data-missing-field]");
       first?.scrollIntoView?.({ behavior: "smooth", block: "center" });
       first?.querySelector<HTMLElement>("input:not([disabled]), textarea:not([disabled]), button:not([disabled])")?.focus({ preventScroll: true });
@@ -674,6 +689,8 @@ export function InlineForm({
       setAction({ kind: "idle" });
       showRecord(result.instance.id, result.instance.templateName || loaded.instance.templateName);
     } catch (error) {
+      // REVISED_FORM_POINTS_TO_NEWER_ENABLED: replaced elsewhere since this card loaded; it re-reads and shows the link.
+      reloadIfAlreadyRevised(error, instanceId);
       setAction({ kind: "error", message: (error as Error).message });
     }
   }
@@ -687,7 +704,11 @@ export function InlineForm({
         {
           method: "PATCH",
           headers: { "content-type": "application/json" },
-          body: JSON.stringify({ values: edits.values, checked: edits.checked }),
+          /*
+           * AND WHAT THE CARD LOADED (audit, 28 Nov 2026): the server writes only what the manager changed from it, so
+           * a field HR or a chat edit changed after this card opened is not put back to the old value.
+           */
+          body: JSON.stringify({ values: edits.values, checked: edits.checked, base: splitValues(loaded.values) }),
         },
       );
       /*
@@ -909,6 +930,20 @@ export function InlineForm({
               <span className="text-xs text-subtle-foreground">No follow-up recorded.</span>
             ) : null}
           </div>
+          {/*
+            WHO DOES THE FOLLOW-UP (the owner, 27 Nov 2026): once the form has a follow-up date, its creator can hand it to
+            someone with access to this salon (e.g. the DM), on a draft or a filed form, until it is marked done.
+          */}
+          {loaded.instance.followUpDate && !loaded.instance.followedUpAt ? (
+            <FollowUpOwnerPicker
+              formId={instanceId}
+              ownerName={null}
+              ownerId={loaded.instance.followUpOwner ?? null}
+              send={call}
+              disabled={action.kind === "busy"}
+              onChanged={() => void reload()}
+            />
+          ) : null}
           {/*
             ONE THING PER CONTROL. The date here is the calendar day the
             follow-up is scheduled, and drives Form Monitoring. Where the form

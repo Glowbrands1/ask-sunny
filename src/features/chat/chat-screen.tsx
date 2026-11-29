@@ -15,6 +15,7 @@ import { useSession } from "@/lib/session/session-context";
 import { useAppStore } from "@/lib/store/app-store";
 import { cn } from "@/lib/utils/cn";
 import { activityNowIso } from "@/lib/utils/date";
+import { unansweredTurnNotice } from "./unanswered-turn";
 import { createId } from "@/lib/utils/id";
 import { authorFromSession } from "@/lib/chat/message-author";
 import { conversationRatingTarget } from "@/lib/feedback/conversation";
@@ -36,8 +37,10 @@ import {
 } from "@/lib/reporting/read/chat-report-context";
 import { toChatTurnError } from "./chat-error";
 import { Composer } from "./composer";
+import { useVoiceDraft, type VoiceSendFields } from "@/features/voice/voice-draft";
 import { writeChatAddress } from "./chat-address";
 import { ContextPanel } from "./context-panel";
+import { fileOnlyQuestion, historyWithAttachmentNotes, namesOf, toChatAttachments } from "./attachments";
 import { ConversationList } from "./conversation-list";
 import { HistoryImportButton, ImportLocalHistoryPrompt } from "./import-local-history";
 import { MessageBubble, ThinkingBubble } from "./message-bubble";
@@ -69,6 +72,11 @@ export function ChatScreen() {
   const [activeId, setActiveId] = useState<string | null>(null);
   const [draftMessages, setDraftMessages] = useState<ChatMessage[]>([]);
   const [input, setInput] = useState("");
+  /* VOICE_INPUT_ENABLED: the last transcript the mic put in the box, so its send says it came from voice. */
+  const voiceDraft = useVoiceDraft();
+  /* Files waiting to be sent with the next question (the composer's attach button); never stored. */
+  const [pendingFiles, setPendingFiles] = useState<File[]>([]);
+  const [fileError, setFileError] = useState("");
   const [mode, setMode] = useState<AnswerMode>("standard");
   const [busy, setBusy] = useState(false);
   /* PR 6 item 5: the AI loop's latest status while it answers; screen state only, never a message. */
@@ -104,7 +112,7 @@ export function ChatScreen() {
    * is ready, the same way the ?q= effect below fires. The composer is left
    * alone while it waits: disabling the field would be a visible change.
    */
-  const queuedSend = useRef<{ text: string; fromPicker?: boolean } | null>(null);
+  const queuedSend = useRef<{ text: string; fromPicker?: boolean; files?: File[]; voice?: VoiceSendFields } | null>(null);
 
   /**
    * ==========================================================================
@@ -140,6 +148,15 @@ export function ChatScreen() {
   );
 
   const messages = activeConversation?.messages ?? draftMessages;
+
+  /*
+   * NEXT_PUBLIC_UNANSWERED_TURN_ASK_AGAIN_ENABLED (QA's silent-failure scan, 29 Nov 2026): when this page started and
+   * when this screen opened, read once, so a last question no answer can still reach shows the failed-turn notice
+   * (`unanswered-turn.ts`). Off, the notice is never made.
+   */
+  const [pageLoadedAt] = useState(() => (typeof window === "undefined" ? 0 : window.performance.timeOrigin));
+  const [screenOpenedAt] = useState(() => Date.now());
+  const unanswered = unansweredTurnNotice(messages, { busy, now: screenOpenedAt, pageLoadedAt });
 
   /*
    * A draft is being typed by whoever is signed in. A saved thread is theirs
@@ -217,9 +234,11 @@ export function ChatScreen() {
        * recorded by the function that also decides whether the turn goes out at
        * all, so a refused send cannot leave one behind.
        */
-      options: { fromPicker?: boolean } = {},
+      options: { fromPicker?: boolean; files?: readonly File[]; voice?: VoiceSendFields } = {},
     ): Promise<boolean> => {
-      const text = rawText.trim();
+      const files = options.files ?? [];
+      // A question that is only files is sent in words, so the thread and the model both have the manager's turn.
+      const text = rawText.trim() || (files.length > 0 ? fileOnlyQuestion(files.length) : "");
       /*
        * REFUSED, AND THE CALLER IS TOLD. It used to return `undefined` either
        * way, so every caller treated "sent" and "dropped while a turn was in
@@ -234,9 +253,26 @@ export function ChatScreen() {
        * skipped and the turn goes out exactly as it does today.
        */
       if (sendAfterHydrateEnabled() && !storeReady) {
-        queuedSend.current = { text, fromPicker: options.fromPicker };
+        queuedSend.current = { text, fromPicker: options.fromPicker, files: [...files], voice: options.voice };
+        setPendingFiles([]);
         return true;
       }
+
+      /*
+       * THE FILES, READ BEFORE ANYTHING ELSE CHANGES (the panel's toFilePart: images re-encoded, a PDF, Word or text file
+       * as it is). One that cannot be read stops the send with the files and the question still in the composer.
+       */
+      let attachments: Awaited<ReturnType<typeof toChatAttachments>> = [];
+      if (files.length > 0) {
+        try {
+          attachments = await toChatAttachments(files);
+        } catch (caught) {
+          setFileError(caught instanceof Error ? caught.message : "A file could not be read.");
+          return false;
+        }
+      }
+      setFileError("");
+      setPendingFiles([]);
 
       /*
        * NOTHING IS CHECKED HERE BUT THE TEXT AND THE IN-FLIGHT TURN.
@@ -260,6 +296,8 @@ export function ChatScreen() {
         content: text,
         createdAt: activityNowIso(),
         author: signedIn,
+        // The files' names only: the bytes go with this question and are not stored.
+        ...(attachments.length > 0 ? { attachments: namesOf(attachments) } : {}),
       };
 
       let conversationId = activeId;
@@ -295,7 +333,9 @@ export function ChatScreen() {
         const response = await provider.ask({
           question: text,
           mode,
-          history,
+          // An earlier question's files are named, not sent again (their bytes were not kept).
+          history: historyWithAttachmentNotes(history),
+          ...(attachments.length > 0 ? { attachments } : {}),
           // Which of the manager's own turns this answer was read from. Echoed
           // back on a form proposal as provenance; it names browser-local
           // state and confers nothing.
@@ -328,6 +368,8 @@ export function ChatScreen() {
            * row and nothing else. See `AskRequest.surface`.
            */
           surface: "main_chat",
+          /* VOICE_INPUT_ENABLED: the text came from the mic (reporting only; see `AskRequest.inputMode`). */
+          ...(options.voice ?? {}),
           // No corpus. The server derives it from the active brand; sending one
           // could only ever be ignored or trusted, and one of those is a bug.
           /*
@@ -371,6 +413,7 @@ export function ChatScreen() {
            * defaults. A proposal carries no field values at all.
            */
           formProposal: response.formProposal,
+          reminderProposal: response.reminderProposal,
           /*
            * The choices for a request that named no form. Data, not a decision:
            * nothing is created until the manager clicks a card, which sends an
@@ -454,7 +497,7 @@ export function ChatScreen() {
     if (!queued) return;
     const timer = window.setTimeout(() => {
       queuedSend.current = null;
-      void send(queued.text, { fromPicker: queued.fromPicker });
+      void send(queued.text, { fromPicker: queued.fromPicker, ...(queued.files ? { files: queued.files } : {}), voice: queued.voice });
     }, 0);
     return () => window.clearTimeout(timer);
   }, [storeReady, send]);
@@ -713,7 +756,7 @@ export function ChatScreen() {
      * `overflow-y-auto` on the message list never engages and the composer is
      * pushed off-screen by a long answer.
      */
-    <div className="flex h-[calc(100dvh-5rem)] min-h-0">
+    <div className="flex h-[calc(100dvh-5rem)] min-h-0 max-sm:h-[calc(100dvh-var(--spacing)*20)]">
       {/*
         ==================================================================
         CHAT HISTORY IS CLOSED UNTIL SOMEBODY ASKS FOR IT
@@ -802,8 +845,10 @@ export function ChatScreen() {
         */}
         <div
           className={cn(
-            "clay-band mx-3 mt-2 flex shrink-0 flex-wrap items-center justify-between gap-3 px-4 sm:px-6",
-            isEmpty ? "py-5" : "py-3.5",
+            // Phone: tighter padding and gaps so the band is one short row once
+            // a thread starts and the conversation keeps the screen.
+            "clay-band mx-3 mt-2 flex shrink-0 flex-wrap items-center justify-between gap-x-2 gap-y-1.5 px-3 sm:gap-3 sm:px-6",
+            isEmpty ? "py-3.5 sm:py-5" : "py-2 sm:py-3.5",
           )}
           style={isEmpty ? { backgroundImage: "var(--band-glow)" } : undefined}
         >
@@ -828,7 +873,7 @@ export function ChatScreen() {
                   the Overview greeting carries: the display face at 30px with
                   the assistant's name in yellow.
                 */}
-                <h1 className="display text-[26px] text-band-foreground sm:text-[30px]">
+                <h1 className="display text-[21px] text-band-foreground sm:text-[30px]">
                   How can{" "}
                   <span className="text-brand-yellow">{brand.assistantName}</span>{" "}
                   help today?
@@ -839,7 +884,7 @@ export function ChatScreen() {
                   — "Salon Director — MO Kansas City Wornall" — so concatenating it
                   with the location rendered the salon twice.
                 */}
-                <p className="mt-1.5 text-[12px] text-band-muted-foreground">
+                <p className="mt-1 text-[11.5px] text-band-muted-foreground sm:mt-1.5 sm:text-[12px]">
                   {managerDisplayName.includes(primaryLocationName)
                     ? managerDisplayName
                     : `${primaryLocationName} · ${managerDisplayName}`}
@@ -862,7 +907,7 @@ export function ChatScreen() {
               </span>
             ) : null}
           </div>
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-2 sm:gap-3">
             {/* The connection line, moved out of the composer stack. */}
             <span className="hidden items-center gap-1.5 text-[10px] font-bold whitespace-nowrap text-band-label sm:flex">
               <span
@@ -1056,6 +1101,10 @@ export function ChatScreen() {
                     ownedBySignedIn={ownedBySignedIn}
                   />
                 ))}
+                {/* NEXT_PUBLIC_UNANSWERED_TURN_ASK_AGAIN_ENABLED: a last question no answer reached says so, with Try again (never stored). */}
+                {unanswered ? (
+                  <MessageBubble key={unanswered.id} message={unanswered} conversation={messages} onSuggestion={(value) => void send(value)} onRetry={(question) => void send(question)} />
+                ) : null}
                 {busy ? <ThinkingBubble status={thinkingStatus} /> : null}
 
                 {/*
@@ -1103,10 +1152,16 @@ export function ChatScreen() {
         <Composer
           value={input}
           onChange={setInput}
-          onSubmit={() => void send(input)}
+          onSubmit={() => void send(input, { files: pendingFiles, voice: voiceDraft.take(input) })}
+          conversationId={activeId}
+          onVoiceText={voiceDraft.note}
+          onVoiceSend={(text, traceId) => void send(text, { files: pendingFiles, voice: { inputMode: "voice", voiceTraceId: traceId, voiceEdited: false } })}
           mode={mode}
           onModeChange={setMode}
           busy={busy}
+          files={pendingFiles}
+          onFilesChange={setPendingFiles}
+          fileError={fileError}
         />
       </div>
 

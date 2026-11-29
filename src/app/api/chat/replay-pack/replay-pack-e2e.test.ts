@@ -72,6 +72,11 @@ const store: FakeStore = {
   form_hr_reminder_sends: [],
   app_notifications: [],
   app_users: [],
+  // The Calendar (26 Nov 2026, migration 20261127001000): personal reminders and the Hub read's nonces.
+  calendar_reminders: [],
+  calendar_partner_nonces: [],
+  // Coaching answers link the closest ready training video (26 Nov 2026, `ai/coaching-video.ts`).
+  training_videos: [],
 } as unknown as FakeStore;
 
 // As production builds the role table when the ASD may create forms (NEXT_PUBLIC_, read once at load).
@@ -108,6 +113,8 @@ const state = vi.hoisted(() => ({
   lastGrounding: "",
   /** The FORMS ON FILE block the answering model was last given (`lastFormRecords`). */
   lastFormRecords: "",
+  /** The attached files the answering model was last given (`lastAttachments`). */
+  lastAttachments: [] as unknown[],
   /** The REPORT DATA and the system prompt the answering model was last given (`lastReportData`, `lastSystem`). */
   lastReportData: "",
   lastSystem: "",
@@ -201,7 +208,25 @@ vi.mock("@/lib/forms/form-patch-call", () => ({
  * `t.failSavesOf` (QA, 9 Nov 2026): a save of the form's values that includes the named field returns an error, as a
  * failed database write would, so a case can make a turn throw part-way.
  */
-const faults = vi.hoisted(() => ({ field: null as string | null, strayDraftField: null as string | null, deleteTable: null as string | null }));
+const faults = vi.hoisted(() => ({ field: null as string | null, strayDraftField: null as string | null, deleteTable: null as string | null, formsOnFile: false as false | "all" | "history" }));
+
+/*
+ * `t.formsOnFileFail` (audit, 28 Nov 2026): a read of one person's forms on file (a forms list read by the person's
+ * name, as the Corrective Action history reads them) throws, as a database outage would. Every other read is the real one.
+ */
+vi.mock("@/lib/forms/instances", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/forms/instances")>();
+  return {
+    ...actual,
+    listInstances: ((...args: Parameters<typeof actual.listInstances>) => {
+      const filter = args[1] as { employeeNameWords?: readonly string[]; formDateFrom?: string } | undefined;
+      // "history": only the person's history read fails; the same-incident check (a read for one form date) still works.
+      const hit = faults.formsOnFile === "all" || (faults.formsOnFile === "history" && !filter?.formDateFrom);
+      if (hit && filter?.employeeNameWords?.length) return Promise.reject(new Error("replay fault: the forms on file could not be read"));
+      return actual.listInstances(...args);
+    }) as typeof actual.listInstances,
+  };
+});
 /** AGENT_LOOP_ENABLED: the case's stand-in (`t.loopModel`) and the roster fault (`t.rosterFails`). */
 const loop = vi.hoisted(() => ({ standIn: null as import("./loop-stand-in").LoopStandIn | null, rosterFails: false, users: undefined as string | undefined, listed: false }));
 /** `t.summaryWrites`: what the long-context summary model returns; none by default (the summary call fails, as unscripted). */
@@ -344,12 +369,13 @@ vi.mock("@/lib/ai/call-claude", () => ({
       usage: { inputTokens: 10, outputTokens: 5, cacheReadTokens: 0, cacheWriteTokens: 0 },
     };
   },
-  callClaude: async (input?: { system?: string; grounding?: string; reportData?: string | null; formRecords?: string | null; formEditTool?: { data: string; onToolUse: (call: unknown) => void } | null }) => {
+  callClaude: async (input?: { system?: string; grounding?: string; reportData?: string | null; formRecords?: string | null; attachments?: readonly unknown[]; formEditTool?: { data: string; onToolUse: (call: unknown) => void } | null }) => {
     /* PR 6: a model call made inside a loop tool counts toward the step limit, as the real call notes itself. */
     (await import("@/lib/ai/model-call-scope")).noteModelCall();
     state.chatModelCalls += 1;
     state.lastGrounding = String(input?.grounding ?? "");
     state.lastFormRecords = String(input?.formRecords ?? "");
+    state.lastAttachments = [...(input?.attachments ?? [])];
     state.lastReportData = String(input?.reportData ?? "");
     state.lastSystem = String(input?.system ?? "");
     // REPLAY_RECORD (QA, 10 Nov 2026): the system prompt each answer was asked with, as a hash, so two versions of the
@@ -663,7 +689,8 @@ vi.mock("@/lib/forms/employee-roster", async (importOriginal) => {
     readDirectoryFacts: async (scope: AccessScope | null) =>
       // No position on record unless the case gives one: the title is the manager's or asked.
       // Woven's position for each person, as the directory read returns it.
-      actual.scopeRoster(state.directory as never, scope).map((person) => ({
+      // `t.rosterFails()`: an outage, as production's reader has it (it never throws; it gives nothing).
+      (loop.rosterFails ? [] : actual.scopeRoster(state.directory as never, scope)).map((person) => ({
         ...person,
         title: (state.directory as { id: string; positionName?: string | null }[]).find((row) => row.id === person.id)?.positionName ?? null,
         primaryLocationName: "Kearney",
@@ -673,7 +700,12 @@ vi.mock("@/lib/forms/employee-roster", async (importOriginal) => {
           : {}),
       })),
     // The turn's roster limit (`withRosterLimit`), as production's loadScopedRoster applies it.
-    loadScopedRoster: async (scope: AccessScope | null) => actual.withinRosterLimit(actual.scopeRoster(state.directory as never, scope)),
+    /*
+     * `t.rosterFails()`: a directory outage, as production has it (ported from the sibling app's pack, its audit of 29 Nov
+     * 2026, item 5). The never-throwing readers give an empty list, as production's do; this stand-in used to keep
+     * returning the staff, so the outage's "I couldn't find anyone on the directory" reply was never seen here.
+     */
+    loadScopedRoster: async (scope: AccessScope | null) => (loop.rosterFails ? [] : actual.withinRosterLimit(actual.scopeRoster(state.directory as never, scope))),
     // AGENT_LOOP_ENABLED: find_staff's roster read, the same people (`t.rosterFails()` makes it fail, as a directory outage would).
     readScopedRoster: async (scope: AccessScope) => {
       if (loop.rosterFails) throw new Error("The employee directory could not be read.");
@@ -980,6 +1012,7 @@ beforeEach(async () => {
   state.manualVersionChecks = 0;
   state.lastGrounding = "";
   state.lastFormRecords = "";
+  state.lastAttachments = [];
   state.lastReportData = "";
   state.lastSystem = "";
   state.reviewsOnFile = false;
@@ -999,6 +1032,7 @@ beforeEach(async () => {
   patchScript.delayMs = 0;
   faults.field = null;
   faults.deleteTable = null;
+  faults.formsOnFile = false;
   summaries.reply = null;
   faults.strayDraftField = null;
   draftReplies.length = 0;
@@ -1176,6 +1210,7 @@ function context(): ReplayContext {
     },
     lastGrounding: () => state.lastGrounding,
     lastFormRecords: () => state.lastFormRecords,
+    lastAttachments: () => state.lastAttachments,
     lastReportData: () => state.lastReportData,
     lastSystem: () => state.lastSystem,
     reviewsOnFile: () => {
@@ -1233,6 +1268,9 @@ function context(): ReplayContext {
     },
     failDeletesOf: (table) => {
       faults.deleteTable = table;
+    },
+    formsOnFileFail: (which = "all") => {
+      faults.formsOnFile = which;
     },
     summaryWrites: (summary) => {
       summaries.reply = summary;

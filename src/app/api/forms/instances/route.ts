@@ -21,6 +21,7 @@ import {
   payrollAmountFieldEnabled,
   typoReadingRoutesEnabled,
 } from "@/lib/config/chat-quality-flags";
+import { turnsWithoutPastedReview } from "@/lib/ai/pasted-review";
 import { parseHistory } from "@/lib/api/validation";
 import { authorizeForms } from "@/lib/forms/access";
 import {
@@ -84,7 +85,7 @@ import { rosterNamesFor } from "@/lib/forms/roster-names";
 import { allowsTeamSubject, isTeamSubject } from "@/lib/forms/team-subject";
 import { isDemoMode } from "@/lib/config/runtime";
 import { getTemplateByKey } from "@/lib/forms/repository";
-import { applyLoopFollowUpDefault } from "@/lib/forms/follow-up-default-write";
+import { applyLoopFollowUpDefault, followUpDefaultFailed } from "@/lib/forms/follow-up-default-write";
 import {
   PAYROLL_AMOUNT_KEY,
   PAYROLL_AMOUNT_STATED_KEYS,
@@ -96,6 +97,7 @@ import {
   payrollDeductChecked,
 } from "@/lib/forms/payroll-deduct";
 import type { Permission } from "@/types";
+import { FORMS_VISIBILITY_INCOMPLETE_NOTICE } from "@/lib/forms/page-scope";
 
 /**
  * GET    /api/forms/instances   Form Monitoring's history, and what a demo
@@ -165,6 +167,8 @@ export async function GET(request: Request) {
         deletable: visibleInstances(actor, sweep.deletable).length,
         protected: visibleInstances(actor, sweep.protected).length,
       },
+      // A lookup behind whose forms failed (audit, 28 Nov 2026, finding 3): the list may be missing forms, and says so.
+      ...(actor.visibilityIncomplete ? { visibilityIncomplete: true, notice: FORMS_VISIBILITY_INCOMPLETE_NOTICE } : {}),
     });
   } catch (error) {
     return errorResponse(error, "forms/instances");
@@ -280,9 +284,10 @@ export async function POST(request: Request) {
       const currency = checkProposalIsCurrent({
         // FORM_TYPE_SWITCH_ENABLED: "change to coaching" is read as the chat read it, so the switched card is current.
         // TEAM_CARD_NOT_PRODUCT_ENABLED: on the team card, "selling Spray Tan Kits" is the topic, as the chat read it.
+        // PASTED_REVIEW_NOT_ACCOUNT_ENABLED: a pasted reviewer's notes are read as the chat read them (`ai/pasted-review.ts`).
         // SAME_REQUEST_OTHER_PERSON_ENABLED: "the same thing for <B>" is read from that turn on, as the chat read it.
         // SAME_REQUEST_KEEPS_EARLIER_CARD_ENABLED: <A>'s card is read as it stood before "the same thing for <B>".
-        conversation: sameRequestReadConversation(teamTopicReadConversation(switchReadConversation(readFrom), body.employeeName), body.employeeName),
+        conversation: sameRequestReadConversation(teamTopicReadConversation(switchReadConversation(turnsWithoutPastedReview(readFrom)), body.employeeName), body.employeeName),
         templateKey: body.templateKey,
         employeeName: body.employeeName,
         alsoCalled,
@@ -305,21 +310,34 @@ export async function POST(request: Request) {
       const sameDayKinds = settledNames ? settledNames.sameIncidentKinds() : new Set<string>();
       const saveDate = isIsoCalendarDate(body.formDate) ? body.formDate : businessToday();
       if (settlement && sameDayKinds.has(body.templateKey) && settlement.sameIncidentChecked !== saveDate) {
-        const [{ formsOnFileSameDay, sameDayOnFileQuestion }, { candidateNameWords }, { samePerson }] = await Promise.all([
+        const [{ formsOnFileSameDay, sameDayOnFileQuestion, SameIncidentUncheckedError, sameIncidentUncheckedMessage }, { candidateNameWords }, { samePerson }] = await Promise.all([
           import("@/lib/forms/same-incident"),
           import("@/lib/forms/chat-form-records"),
           import("@/lib/forms/proposal"),
         ]);
         const cardName = body.employeeName ?? "";
+        const first = cardName.trim().split(/\s+/)[0] || cardName;
+        /*
+         * THE FORMS ON FILE COULD NOT BE READ (audit, 28 Nov 2026, finding 5): nothing is created, and the manager is
+         * told to try again (503), never a second form for the same incident made without the question.
+         */
         const onFile = await formsOnFileSameDay(actor, {
           nameWords: candidateNameWords(cardName),
           isPerson: (name) => samePerson(name, cardName) || settlement.isSettledName(name),
           templateKey: body.templateKey,
           formDate: saveDate,
+        }).catch((error: unknown) => {
+          if (error instanceof SameIncidentUncheckedError) return null;
+          throw error;
         });
+        if (onFile === null) {
+          return NextResponse.json({ error: sameIncidentUncheckedMessage(first, template.name, saveDate), code: "same_incident_unchecked" }, { status: 503 });
+        }
         if (onFile.length > 0) {
-          const first = cardName.trim().split(/\s+/)[0] || cardName;
-          return NextResponse.json({ error: sameDayOnFileQuestion(first, template.name, onFile), code: "same_incident_on_file" }, { status: 409 });
+          /* SAME_INCIDENT_CREATOR_READ_ENABLED: a manager who may not open Form Monitoring is asked only whether it is separate. */
+          const creatorRead = (await import("@/lib/config/chat-quality-flags")).sameIncidentCreatorReadEnabled();
+          const mayOpen = creatorRead ? (await import("@/lib/forms/chat-form-records")).mayOpenFormsOnFile(actor.role) : true;
+          return NextResponse.json({ error: sameDayOnFileQuestion(first, template.name, onFile, creatorRead ? { mayOpen } : {}), code: "same_incident_on_file" }, { status: 409 });
         }
       }
     }
@@ -466,7 +484,7 @@ export async function POST(request: Request) {
           exitStated.checked[EXIT_TYPE_GROUP] = [EXIT_OPTION.immediateInvoluntary];
           if (account) {
             /* f077 and QA2's R3 (21 Nov 2026): only the reason; a rehire answer in the account is the rehire question's. */
-            const { reason, rehire } = exitReasonOnly(account, new Date().toISOString().slice(0, 10));
+            const { reason, rehire } = exitReasonOnly(account, businessToday() /* Central, never the UTC date (audit, 28 Nov 2026) */);
             exitStated.values[EXIT_DETAIL_FIELDS.resignationReason] = reason;
             if (rehire) exitStated.checked[EXIT_REHIRE_KEY] = [rehire];
             /*
@@ -498,7 +516,7 @@ export async function POST(request: Request) {
         const readerTicks = card.templateKey === EXIT_TEMPLATE_KEY
           ? (await (async () => {
               const { readExitFacts, exitFactValues } = await import("@/lib/forms/exit-facts");
-              const checked = exitFactValues(readExitFacts(userTurns, new Date().toISOString().slice(0, 10))).checked;
+              const checked = exitFactValues(readExitFacts(userTurns, businessToday())).checked;
               return [EXIT_TYPE_GROUP, EXIT_NOTICE_GROUP].some((group) => (checked[group] ?? []).length > 0);
             })())
           : false;
@@ -623,7 +641,7 @@ export async function POST(request: Request) {
      * draft this manager made is reopened; off, any manager's counts.
      */
     if (body.source === "ask_sunny" && !newIncident && !historyWantsSeparateDocument(body.conversation)) {
-      const turns = Array.isArray(body.conversation) ? parseHistory(body.conversation) : [];
+      const turns = Array.isArray(body.conversation) ? turnsWithoutPastedReview(parseHistory(body.conversation)) : [];
       const incidentText = turns
         .filter((turn) => turn.role === "user")
         .map((turn) => turn.content)
@@ -696,7 +714,7 @@ export async function POST(request: Request) {
       !newIncident &&
       !historyWantsSeparateDocument(body.conversation)
     ) {
-      const turns = Array.isArray(body.conversation) ? parseHistory(body.conversation) : [];
+      const turns = Array.isArray(body.conversation) ? turnsWithoutPastedReview(parseHistory(body.conversation)) : [];
       const incidentText = turns
         .filter((turn) => turn.role === "user")
         .map((turn) => turn.content)
@@ -755,7 +773,7 @@ export async function POST(request: Request) {
             ? parseHistory(body.conversation).filter((turn) => turn.role === "user").map((turn) => String(turn.content)).join("\n")
             : "",
           actorId: actor.id,
-        }).catch(() => null)
+        }).catch((error: unknown) => followUpDefaultFailed("create", error))
       : null;
 
     return NextResponse.json({

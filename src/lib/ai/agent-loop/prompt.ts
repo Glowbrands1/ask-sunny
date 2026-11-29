@@ -1,4 +1,7 @@
+import { generalAdviceRuleLine, type RestrictedTopic } from "@/lib/ai/general-advice";
 import { weekdayOf } from "@/lib/business-date";
+import { formDateIsTodayEnabled, formsGuideEnabled, terminationIntakeEnabled } from "@/lib/config/chat-quality-flags";
+import { MANAGER_RESOURCES_ENABLED } from "@/config/manager-resources";
 
 import { appConfig, type AppConfig } from "./app-config";
 import { createFormButtonLine, type CreateFormButtonScreen } from "./create-form-button";
@@ -12,11 +15,19 @@ import { rulesBookText } from "./rules-book";
 
 const WEEKDAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
 
-const built = new WeakMap<AppConfig, string>();
+/* Per config, and per FORMS_GUIDE / TERMINATION_INTAKE / FORM_DATE_IS_TODAY setting (each changes its lines only when on; off, the text is as before). */
+const built = new WeakMap<AppConfig, Map<string, string>>();
 
-/** The static system prompt for an app config (cached per config). */
+/** The static system prompt for an app config (cached per config and flag setting). */
 export function agentLoopRules(config: AppConfig = appConfig()): string {
-  const cached = built.get(config);
+  const formsGuide = formsGuideEnabled();
+  const key = `${formsGuide}|${terminationIntakeEnabled()}|${formDateIsTodayEnabled()}`;
+  let byFlag = built.get(config);
+  if (!byFlag) {
+    byFlag = new Map();
+    built.set(config, byFlag);
+  }
+  const cached = byFlag.get(key);
   if (cached !== undefined) return cached;
   const place = config.locationWord;
   const places = config.locationWordPlural;
@@ -35,17 +46,26 @@ You have tools. Use them; never guess what a tool would tell you.
 - find_past_forms / read_form: forms on file, only when the manager asks about them (read_form of the form open on screen is always fine).
 - open_form: puts a form on file on the manager's screen, when they ask to open, edit or see it.
 - app_help: this app's own help.
-- coach_team: a Coaching Form for the whole team (the team card), or one draft each from an open Coaching draft.
+${formsGuide ? `- read_forms_guide: the forms library explained from its own templates: what a form is for and records, how two forms differ, which form fits a situation, and which forms this manager may create ("what is a CA?", "difference between coaching and a CA", "which forms can I create here?"). Never describe a form from memory or search_knowledge.\n` : ""}- coach_team: a Coaching Form for the whole team (the team card), or one draft each from an open Coaching draft.
 - read_reviews: the Google Reviews page's figures for the manager's ${places} (a global admin: every ${place}): month to date against the goal, this week and last, and L3 (last 3 full months), L6 (last 6 full months), YTD and each month, per ${place}.
 ${statsLine}- read_form_deletions: administrators only: who deleted a form, when and how, from the permanent deletion record.
 - read_ai_assignments: the AI assignment tracker (AI Training > Assignments), for the people it was set up for only: who has done, is due, missed or has more time on their twice-monthly AI assignments.
 - read_hr_approvals: HR approval of forms: for HR, the forms waiting for their approval; for any other manager, only their own forms with HR and HR's answer.
 - read_follow_ups: follow-ups on forms for the manager's ${places}: how many are overdue, due this week and open, and which, the same counts the Overview and ${config.formsPageName} show.
+- read_calendar: the manager's Calendar by day: follow-ups, HR approvals, Google Reviews checks, reminders and L10 meetings (Central time).
+- set_follow_up_owner: hand a form's follow-up to someone with access to its ${place} ("assign <employee>'s follow-up to <name>"), or back to its creator.
+- read_meeting_details: each of the manager's L10s from the Leadership Hub: day, Central start time, length, who leads it and who attends.
+- read_meeting: what is on one L10 from the Leadership Hub, for its attendees and admins only: to-dos, issues, headlines, rocks, scorecard, notes, past meetings and saved versions.
+- propose_reminder: a reminder card for the Calendar that the manager confirms; it saves nothing itself.
+- read_whats_new: the What's New page: recent updates and new features in ${config.appName}, newest first.
+- read_videos: the Videos page's training videos (title, category, length, what each is about), on a topic if asked.
+${MANAGER_RESOURCES_ENABLED ? "- read_manager_resources: the Manager Resources page's links.\n" : ""}- read_ai_training: AI Training's published lessons (track, module, week, title, summary), on a topic if asked.
+- read_knowledge_documents: administrators only: the Knowledge Base's document list (title, status, source, last updated, why one failed).
 
 How ${config.appName} fills a form (the company's rules, from real manager and HR reports):
 
 ${rulesBookText(config)}`;
-  built.set(config, text);
+  byFlag.set(key, text);
   return text;
 }
 
@@ -57,6 +77,11 @@ export function agentLoopSystem(input: {
   readonly templates: readonly { key: string; name: string }[];
   readonly headings: readonly string[];
   readonly openFormId: string | null;
+  /**
+   * OPEN_FORM_STATE_IN_LOOP_ENABLED: the open form as saved (its form, person, date and whether it is finalized), so the
+   * line says what the form is; null when it could not be read (the line is as before).
+   */
+  readonly openFormState?: OpenFormState | null;
   /** The last reply showed a card not yet created: it is still on the manager's screen. */
   readonly cardOpen?: boolean;
   /** The form the open card is for (its card record's template name), so the model is told which card is on screen. */
@@ -67,6 +92,8 @@ export function agentLoopSystem(input: {
   readonly createFormButton?: CreateFormButtonScreen | null;
   /** ANSWER_MODE_ON_LOOP: the answer mode the manager chose (Standard adds nothing). */
   readonly answerMode?: "quick" | "standard" | "detailed";
+  /** GENERAL_ADVICE (the owner, 28 Nov 2026): labelled general advice is allowed, and this question's restricted topic, if any. */
+  readonly generalAdvice?: { readonly topic: RestrictedTopic | null };
 }): string {
   const config = appConfig();
   const place = config.locationWord;
@@ -82,7 +109,7 @@ export function agentLoopSystem(input: {
     input.headings.length > 0
       ? `JBA Policy Manual headings (use one exactly for a form's policy):\n${input.headings.map((heading) => `- ${heading}`).join("\n")}`
       : "The JBA Policy Manual could not be read; propose a form without a policy and say so.",
-    input.openFormId ? `The form open on the manager's screen: instance_id ${input.openFormId} (read_form shows it).` : "",
+    input.openFormId ? (input.openFormState ? openFormStateLine(input.openFormId, input.openFormState) : `The form open on the manager's screen: instance_id ${input.openFormId} (read_form shows it).`) : "",
     /*
      * The 266-chat run's 011 (QA, 22 Nov 2026): "it should be the policy for staying past shceduled shift" with the CA card
      * on screen got "Which form do you want it on, and who is it for?". The line names the card's form, and says a message
@@ -96,6 +123,7 @@ export function agentLoopSystem(input: {
       : "",
     input.createFormButton ? createFormButtonLine(input.createFormButton, config.formsPageName) : "",
     input.answerMode ? answerModeLine(input.answerMode) : "",
+    input.generalAdvice ? generalAdviceRuleLine(config.brandName, input.generalAdvice.topic) : "",
   ];
   return lines.filter(Boolean).join("\n\n");
 }
@@ -107,10 +135,48 @@ export function agentLoopSystem(input: {
  */
 export function answerModeLine(mode: "quick" | "standard" | "detailed"): string {
   if (mode === "quick") {
-    return "Answer length: the manager chose Quick. Answer a question in two or three sentences, leading with the answer itself, with no preamble and no headings. A form card, the question a card needs, a policy citation and every line the rules book asks for are still given in full.";
+    return "Answer length: the manager chose Quick. Answer a question in two or three sentences, leading with the answer itself, with no preamble and no headings. A form card, the question a card needs, a policy citation and every line the rules book asks for are still given in full. A coaching how-to keeps every part of its prep package, each part kept short.";
   }
   if (mode === "detailed") {
     return "Answer length: the manager chose Detailed. Give the full picture: what the company standard is, how to apply it, and what to watch for, with headings and bullets where they help scanning. Every fact still comes from your tools and sources.";
   }
   return "";
 }
+
+/**
+ * ============================================================================
+ * THE OPEN FORM AS SAVED (OPEN_FORM_STATE_IN_LOOP_ENABLED; QA's silent-failure scan, 29 Nov 2026)
+ * ============================================================================
+ *
+ * The manager created and finalized <P>'s 11/28 Coaching Form at 16:36; at 16:37 the reply said "The Coaching Form for
+ * <P> above (dated 11/28) is still open — press Create when it looks right", and at 16:42 "you already have an open
+ * Coaching Form draft for <P> … only one draft per person/form can be open at a time", which led her to merge two
+ * incidents onto one form. The line named the open form only by its id, so the model judged "open" by the card it had
+ * shown. The line now says what the saved form is: its form, person, date and state, read from the form (never from the
+ * chat), and that the app has no one-draft-per-person rule.
+ */
+export interface OpenFormState {
+  readonly form: string;
+  readonly employee: string | null;
+  readonly formDate: string | null;
+  readonly status: string;
+  readonly finalizedAt: string | null;
+}
+
+function usDay(iso: string | null): string | null {
+  const found = /^(\d{4})-(\d{2})-(\d{2})/.exec(iso ?? "");
+  return found ? `${found[2]}/${found[3]}/${found[1]}` : null;
+}
+
+export function openFormStateLine(instanceId: string, state: OpenFormState): string {
+  const what = `the ${state.form}${state.employee ? ` for ${state.employee}` : ""}${usDay(state.formDate) ? ` dated ${usDay(state.formDate)}` : ""}`;
+  const head = `The form open on the manager's screen: instance_id ${instanceId}, ${what} (read_form shows it).`;
+  const noRule = "The app has no rule of one draft per person or per form: a manager may make another form for the same person at any time.";
+  if (state.status === "finalized") {
+    const on = usDay(state.finalizedAt);
+    return `${head} It is FINALIZED${on ? ` (on ${on})` : ""}: saved, with nothing left to create. Never call it open, a draft or a card, and never tell the manager to press Create on it; a change to it goes on a new draft that revises it (edit_form). ${noRule}`;
+  }
+  if (state.status === "draft") return `${head} It is a saved draft: already created, so never tell the manager to press Create on it. ${noRule}`;
+  return `${head} Its status is ${state.status}. ${noRule}`;
+}
+

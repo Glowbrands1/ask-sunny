@@ -2,6 +2,7 @@ import { businessToday } from "@/lib/business-date";
 import { appConfig } from "@/lib/ai/agent-loop/app-config";
 import { FollowUpError, setFollowUpDate } from "@/lib/forms/instances";
 import { followUpDateForNewForm, followUpLine, planPromisesFollowUp } from "@/lib/forms/follow-up-default";
+import { notifyOps } from "@/lib/ops/alerts";
 
 /**
  * The write side of `follow-up-default.ts` (Pau, 20 Nov 2026): a form the agent loop creates gets its follow-up date
@@ -46,4 +47,22 @@ export async function applyLoopFollowUpDefault(input: {
     throw error;
   }
   return { date, notice: followUpLine(date) };
+}
+
+/**
+ * THE FOLLOW-UP DATE COULD NOT BE SET (audit, 29 Nov 2026). Both callers used `.catch(() => null)`: the form was created
+ * with no follow-up date, so the follow-up reminder never came, and nobody knew. The form is still created (a failure
+ * here never fails Create or the draft), but the failure is logged and the owner is told: the step and the error's
+ * class name only, never the form's content.
+ */
+export async function followUpDefaultFailed(step: "create" | "draft", error: unknown): Promise<null> {
+  const name = error instanceof Error ? error.name || "Error" : typeof error;
+  console.error(JSON.stringify({ event: "forms.follow_up_default_failed", level: "error", step, error: name }));
+  await notifyOps({
+    kind: "form_follow_up_date_not_set",
+    title: "Follow-up date: a new form got none",
+    detail: `A form the AI made (${step}) should have had a follow-up date, but saving it failed (${name}). That form will get no follow-up reminder until a date is set.`,
+    href: "/forms/monitoring",
+  });
+  return null;
 }

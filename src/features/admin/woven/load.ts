@@ -5,7 +5,8 @@ import { isDemoMode } from "@/lib/config/runtime";
 import { supabaseReadiness } from "@/lib/config/server-env";
 import { loadAccessPreviewRows } from "@/lib/employees/woven/access-preview";
 import { readWovenAccessMode, type WovenAccessMode } from "@/lib/employees/woven/access/config";
-import { loadAccessPlan, type AccessPlan } from "@/lib/employees/woven/access/load";
+import { loadAccessPlan, loadLastApplyRun, type AccessPlan } from "@/lib/employees/woven/access/load";
+import type { LastApplyRunState } from "@/lib/employees/woven/access/last-apply-run";
 import { readWovenConfig } from "@/lib/employees/woven/config";
 import { validationAccessCodeConfigured } from "@/lib/employees/woven/validation-access";
 import { loadChangePage, loadDirectoryRows, loadRuns } from "@/lib/employees/woven/directory";
@@ -151,6 +152,10 @@ export type ViewData =
       view: "preview";
       plan: AccessPlanState;
       accessMode: WovenAccessMode;
+      /** Why the mode was treated as off (a refused WOVEN_ACCESS_MODE / WOVEN_ACCESS_APPLY_ACTIONS), said on the page. */
+      accessModeProblem?: string | null;
+      /** The latest apply run as it really went (owner, 29 Nov 2026). Absent on sample data. */
+      lastApplyRun?: LastApplyRunState;
       actionFilter: string | null;
       loginEmailDomains: string[];
       sampleRows: AccessPreviewRow[] | null;
@@ -222,10 +227,14 @@ export async function loadWovenView(view: WovenView, params: Params): Promise<Wo
           const domains = readWovenConfig().loginEmailDomains;
           /* The legacy rows still drive the Active employee check (and prove the directory is there). */
           await loadAccessPreviewRows(domains);
+          const access = readWovenAccessMode();
+          const [plan, lastApplyRun] = await Promise.all([loadPlanState(), loadLastApplyRun()]);
           return {
             view,
-            plan: await loadPlanState(),
-            accessMode: readWovenAccessMode().mode,
+            plan,
+            accessMode: access.mode,
+            accessModeProblem: access.problem,
+            lastApplyRun,
             actionFilter: firstParam(params.action),
             loginEmailDomains: domains,
             sampleRows: null,

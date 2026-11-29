@@ -12,7 +12,7 @@ import { priorFormsFromRows, withHr } from "./prior-forms-lines";
  * Invented employee.
  */
 
-function row(id: string, templateKey: string, formDate: string, extra: Partial<{ status: string; hrApprovalState: string | null }> = {}) {
+function row(id: string, templateKey: string, formDate: string, extra: Partial<{ status: string; hrApprovalState: string | null; revisesInstanceId: string | null }> = {}) {
   return { id, templateKey, formDate, employeeName: "Juniper Brandvold", status: "finalized", ...extra };
 }
 
@@ -29,8 +29,8 @@ describe('"also add what form is waiting on approval or sent for return still ad
     });
     expect(forms.map((form) => form.line)).toEqual([
       "Coaching — signed 09/02/2026",
-      "Verbal corrective action, waiting for HR approval — 10/02/2026",
-      "Coaching, sent back by HR — 10/20/2026",
+      "Verbal corrective action, draft, waiting for HR approval — 10/02/2026",
+      "Coaching, draft, sent back by HR — 10/20/2026",
     ]);
   });
 
@@ -59,13 +59,13 @@ describe('"also add what form is waiting on approval or sent for return still ad
   it("the chat's prior actions and its offer say a form is with HR", () => {
     const priors = [
       { form: "Coaching Form", level: null, date: "2026-09-02" },
-      { form: "Corrective Action Form", level: "Verbal Warning", date: "2026-10-02", withHr: "waiting for HR approval" },
+      { form: "Corrective Action Form", level: "Verbal Warning", date: "2026-10-02", withHr: "draft, waiting for HR approval" },
     ];
     expect(priorsOnFileLine(priors)).toBe(
-      "Coaching Form — 09/02/2026; Corrective Action Form, Verbal Warning, waiting for HR approval — 10/02/2026",
+      "Coaching Form, finalized — 09/02/2026; Corrective Action Form, Verbal Warning, draft, waiting for HR approval — 10/02/2026",
     );
     expect(priorsOnFileOffer("Juniper", priors)).toBe(
-      "Juniper has a Coaching Form on file from 09/02/2026 and a Verbal CA waiting for HR approval from 10/02/2026. Want me to add them to Prior actions?",
+      "Juniper has a Coaching Form on file from 09/02/2026 and a Verbal CA draft, waiting for HR approval from 10/02/2026. Want me to add them to Prior actions?",
     );
   });
 });
@@ -102,5 +102,36 @@ describe('"just remove the 90 day wording"', () => {
   it("a label or help an administrator wrote is kept", () => {
     const document = storedRevision9("Prior steps", "List every step.");
     expect(currentHistoryWording(document)).toBe(document);
+  });
+});
+
+/*
+ * ONE ENTRY PER ACTION (audit, 28 Nov 2026): an "Edit as new draft" revision of a finalized Corrective Action, sent to
+ * HR, was listed beside its own original, the same warning twice, and counted toward the next level.
+ */
+describe("a revision waiting for HR is not a second action", () => {
+  it("lists the signed original once, and not its revision waiting for HR", () => {
+    const forms = priorFormsFromRows({
+      employeeName: "Juniper Brandvold",
+      rows: [
+        row("verbal", "dpoa", "2026-10-02"),
+        row("verbal-edit", "dpoa", "2026-10-02", { status: "draft", hrApprovalState: "pending", revisesInstanceId: "verbal" }),
+      ],
+      warningLevels: new Map([["verbal", ["verbal"]], ["verbal-edit", ["verbal"]]]),
+    });
+    expect(forms.map((form) => form.instanceId)).toEqual(["verbal"]);
+    expect(forms[0]!.line).toBe("Verbal corrective action — signed 10/02/2026");
+  });
+
+  it("a new form waiting for HR still counts (it revises nothing on file)", () => {
+    const forms = priorFormsFromRows({
+      employeeName: "Juniper Brandvold",
+      rows: [
+        row("verbal", "dpoa", "2026-10-02"),
+        row("written", "dpoa", "2026-10-20", { status: "draft", hrApprovalState: "pending" }),
+      ],
+      warningLevels: new Map([["verbal", ["verbal"]], ["written", ["written"]]]),
+    });
+    expect(forms.map((form) => form.instanceId)).toEqual(["verbal", "written"]);
   });
 });

@@ -1,5 +1,6 @@
 import { modelRetryEnabled } from "@/lib/config/chat-quality-flags";
 
+import { isOverloadedError } from "./ai-error-facts";
 import { AiError } from "./errors";
 
 /**
@@ -20,10 +21,18 @@ export function modelRequestOptions(): { timeout: number; maxRetries: number } |
   return { timeout: MODEL_TIMEOUT_MS, maxRetries: MODEL_MAX_RETRIES };
 }
 
+/**
+ * The busy error, when the flag is on and the API said it is overloaded; else null, so the caller keeps its own
+ * failure line. Shared by call-claude's path (`modelUnavailable`) and the agent loop (29 Nov 2026: the loop, which
+ * every manager uses, still gave its generic line for an overloaded model).
+ */
+export function modelBusyError(error: unknown): AiError | null {
+  return modelRetryEnabled() && isOverloaded(error) ? new AiError("model_failed", MODEL_BUSY_MESSAGE, 503) : null;
+}
+
 export function modelUnavailable(error: unknown): AiError {
-  if (modelRetryEnabled() && isOverloaded(error)) {
-    return new AiError("model_failed", MODEL_BUSY_MESSAGE, 503);
-  }
+  const busy = modelBusyError(error);
+  if (busy) return busy;
   return new AiError(
     "model_failed",
     "Sunny could not reach the language model. No answer was generated.",
@@ -31,8 +40,7 @@ export function modelUnavailable(error: unknown): AiError {
   );
 }
 
+/** A 529 or "overloaded_error" from either client (the AI SDK says `statusCode`): ai-error-facts.ts. */
 function isOverloaded(error: unknown): boolean {
-  if (!error || typeof error !== "object") return false;
-  const record = error as { status?: unknown; error?: { type?: unknown } };
-  return record.status === 529 || record.error?.type === "overloaded_error";
+  return isOverloadedError(error);
 }

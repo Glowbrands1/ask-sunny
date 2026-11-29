@@ -20,6 +20,10 @@ import { authorizedSalonIds } from "./location-scope";
  *   ownCreatedBy  a restricted reader's account id, so their own forms at
  *                 other salons are read too (then re-checked per row)
  */
+/** What a forms list says when a lookup behind whose forms this person reads failed (audit, 28 Nov 2026, finding 3). */
+export const FORMS_VISIBILITY_INCOMPLETE_NOTICE =
+  "Some of the salons you can see could not be checked just now, so this list may be missing forms. Reload the page in a moment to see them all.";
+
 export interface PageFormsAccess {
   actor: FormsActor;
   locationIds: string[] | null;
@@ -30,14 +34,17 @@ export interface PageFormsAccess {
 export async function pageFormsAccess(
   identity: AuthenticatedIdentity | null,
 ): Promise<PageFormsAccess> {
+  let incomplete = false;
   const visibility =
-    identity?.verified === true ? await resolveFormsVisibility(identity) : null;
+    identity?.verified === true ? await resolveFormsVisibility(identity, { onIncomplete: () => (incomplete = true) }) : null;
   const actor: FormsActor = {
     id: identity?.subject ?? "preview",
     role: identity?.role ?? null,
     verified: identity?.verified === true,
     scope: identity?.scope ?? null,
     visibility,
+    // A lookup behind the visibility failed: the page says it could not load all forms (audit, 28 Nov 2026, finding 3).
+    ...(incomplete ? { visibilityIncomplete: true as const } : {}),
     hrApprover: identity?.verified === true ? await resolveHrApprover(identity.subject) : false,
   };
   if (!visibility || visibility.level === "global") {

@@ -1,3 +1,4 @@
+import { accountNames } from "@/lib/forms/follow-up-owner";
 import type { Metadata } from "next";
 
 import { FormsAccessNotice } from "@/features/forms/forms-gate";
@@ -25,7 +26,7 @@ import {
   instanceListFilterFor,
   withoutUnreadable,
 } from "@/lib/forms/instance-scope";
-import { pageFormsAccess } from "@/lib/forms/page-scope";
+import { FORMS_VISIBILITY_INCOMPLETE_NOTICE, pageFormsAccess } from "@/lib/forms/page-scope";
 import { mayDeleteFinalizedForm } from "@/lib/forms/finalized-delete";
 import type { Permission } from "@/types";
 import { HrApprovalTabs, HrApprovedList, HrQueueList, MyFormsWithHr, SiblingHrQueueList } from "@/features/forms/hr-approval-lists";
@@ -35,6 +36,7 @@ import { mayReadHrDecision } from "@/lib/forms/hr-approval-rules";
 import { ACTIVE_BRAND } from "@/lib/brand";
 import { mayUseEmployeeFormSearch, parseEmployeeSearchStatus, searchFormsByEmployee, type EmployeeFormSearch } from "@/lib/forms/employee-form-search";
 import { EmployeeFormSearchBox, EmployeeFormSearchResults } from "@/form-revisions/employee-form-search";
+import { noteAppUsage } from "@/lib/analytics/app-usage";
 
 export const metadata: Metadata = { title: "Form Monitoring" };
 export const dynamic = "force-dynamic";
@@ -61,6 +63,7 @@ export default async function FormMonitoringPage({
   searchParams: Promise<{ view?: string; followup?: string; app?: string; employee?: string; status?: string; show?: string }>;
 }) {
   const identity = await requirePagePermission("view_form_monitoring");
+  noteAppUsage(identity, "form_monitoring");
 
   const { view: requestedView, followup: requestedFollowUp, app: requestedApp, employee: requestedEmployee, status: requestedStatus, show: requestedShow } = await searchParams;
   // How many forms to load: one page, and "Load more" adds a page. See `monitoring-page-size.ts`.
@@ -207,6 +210,7 @@ export default async function FormMonitoringPage({
        * that in form monitoring with a note "approved""). Nobody else is told it went through HR (`mayReadHrDecision`).
        */
       hrApproved: instance.hrApprovalState === "approved" && mayReadHrDecision(access.actor, instance),
+      followUpOwner: instance.followUpOwner ?? null,
       updatedAt: instance.updatedAt,
     });
     forms = instances.map(toMonitored);
@@ -222,6 +226,12 @@ export default async function FormMonitoringPage({
     attention = queue.attention;
     outstanding = queue.forms.map(toMonitored);
     outstandingExcluded = queue.excluded;
+
+    // WHO OWNS EACH FOLLOW-UP (the owner, 27 Nov 2026): the name of the person the creator handed it to.
+    const owners = await accountNames([...forms, ...outstanding].map((form) => form.followUpOwner));
+    const named = (form: MonitoredForm): MonitoredForm => (form.followUpOwner ? { ...form, followUpOwnerName: owners.get(form.followUpOwner) ?? "Another manager" } : form);
+    forms = forms.map(named);
+    outstanding = outstanding.map(named);
 
     /*
      * Counted on the server, so the sweep button can state a
@@ -267,6 +277,15 @@ export default async function FormMonitoringPage({
           />
         ) : null}
         {!hrView ? <MyFormsWithHr rows={myWithHr} /> : null}
+        {/*
+         * A LOOKUP BEHIND WHOSE FORMS FAILED (audit, 28 Nov 2026, finding 3): the list may be missing salons this person
+         * reads, so it says so instead of passing for every form (`resolveFormsVisibility`'s onIncomplete).
+         */}
+        {access.actor.visibilityIncomplete ? (
+          <Notice tone="attention" title="Couldn't load all forms just now">
+            {FORMS_VISIBILITY_INCOMPLETE_NOTICE}
+          </Notice>
+        ) : null}
 
         {approvedView ? (
           <HrApprovedList
@@ -300,7 +319,6 @@ export default async function FormMonitoringPage({
           </Notice>
         ) : (
           <>
-          {employeeSearchOffered ? <EmployeeFormSearchBox query="" /> : null}
           <MonitoringTable
             forms={forms}
             notice={formsIdentityIsUnverified() ? SYNTHETIC_DATA_NOTICE : null}
@@ -313,6 +331,7 @@ export default async function FormMonitoringPage({
             showCount={listLimit}
             demo={demo}
             mayDeleteFinalized={mayDeleteFinalizedForm(identity)}
+            search={employeeSearchOffered ? <EmployeeFormSearchBox query="" className="" /> : null}
           />
           </>
         )}

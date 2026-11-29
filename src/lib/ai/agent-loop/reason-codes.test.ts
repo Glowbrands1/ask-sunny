@@ -9,10 +9,14 @@ import { describe, expect, it } from "vitest";
  * replay case: nov15-agent-loop-pr4-reason-codes-cases.ts.)
  */
 const DIR = __dirname;
-const FILES = ["tools.ts", "data-tools.ts", "run.ts"];
+const FILES = ["tools.ts", "data-tools.ts", "run.ts", "follow-up-owner-tool.ts"];
 
 /** Every code a refusal or a roster outcome may carry. */
 const KNOWN = new Set([
+  // The Calendar (Pau, 26 Nov 2026): read_calendar's bad range, and propose_reminder's refusals (no title, not a real date,
+  // another person's calendar, time off). On purpose.
+  // not_attendee: read_meeting_details on a real meeting the Hub does not list for the person (the owner, 27 Nov 2026).
+  "range", "no_title", "no_date", "not_for_others", "time_off", "no_meetings", "no_match", "not_attendee",
   "missing_input", "roster_failed", "not_on_roster", "ambiguous_person", "scope", "privacy_not_asked", "read_failed",
   "form_not_visible", "not_a_heading", "one_card", "wrong_tool", "whole_staff", "right_person", "draft_open", "date_not_stated", "follow_up_date_not_stated", "follow_up_date_passed",
   "salon_unknown", "not_stated", "name_correction_only", "date_after_today", "drafts_only", "unknown_field", "empty_account",
@@ -46,6 +50,8 @@ const KNOWN = new Set([
   // Added on purpose (QA, the live set on #1064, 16 Nov 2026): an answer to the card's name check keeps its form; a close
   // spelling the manager typed is asked even when the model chose the roster person's id.
   "name_answer_keeps_form", "close_spelling_not_confirmed",
+  // Added on purpose (E3, owner's review, 28 Nov 2026): find_staff asks which former employee, or confirms a close one.
+  "former_employee_to_confirm",
   // Added on purpose (QA, 16 Nov 2026; Runner 2's c014 T6): a heading on a non-CA card that the manager never named for it.
   "policy_not_for_this_card",
   // Added on purpose (Pau's job-title rule via QA, 23 Nov 2026): a job_title with no instruction quoted, or said beside the name.
@@ -54,6 +60,8 @@ const KNOWN = new Set([
   "card_account_missing",
   // Added on purpose (QA's item 9, 22 Nov 2026; Ask Bubbles' R21): a bare "Yes" that answers no policy question never sets one.
   "yes_sets_no_policy",
+  // Added on purpose (audit of silent failures, 28 Nov 2026, finding 5): the same-incident check could not read the forms on file.
+  "same_incident_unchecked",
   // QA (16 Nov 2026, live group E): an edit asked for a form type with forms on file and another card on screen.
   "edit_asked_forms_on_file",
   // Added on purpose (QA, 23 Nov 2026, the live duplicate exit form): an exit card for a person who already has an exit form on file.
@@ -92,6 +100,11 @@ const KNOWN = new Set([
   // Added on purpose (port of Ask Bubbles #1123; Pau's review, 23 Nov 2026): a CA or Coaching card for a person and
   // incident date that already has that form on file is asked about ("open that one, or is this a separate incident?").
   "same_incident_on_file",
+  // Added on purpose (the owner, 27 Nov 2026: hand a form's follow-up to someone else): set_follow_up_owner's refusals.
+  "owner_not_stated", "owner_not_allowed", "owner_ambiguous", "no_follow_up",
+  // Added on purpose (QA's silent-failure scan, 29 Nov 2026; ONE_CARD_PER_INCIDENT_ENABLED): a second card this turn for the
+  // same person and form, another incident by its dates, is refused and offered next.
+  "one_card_another_incident",
 ]);
 
 /** A line that returns a refusal: `error:` followed by a string, a template or a named message (not `error: Boolean(...)`). */

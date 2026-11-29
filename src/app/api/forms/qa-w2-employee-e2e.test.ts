@@ -397,7 +397,9 @@ describe("F-02: a salon reply never replaces the employee — on the card or on 
     state.role = "district_manager";
     state.scope = DISTRICT;
     const { proposal } = await conversation([OPEN, "at kearney"]);
-    expect(proposal.employeeName).toBe("pat rivera");
+    // Changed on purpose (E2, owner's review, 28 Nov 2026): a district manager's names are checked against the roster of
+    // the salons they cover, so the card takes the roster's spelling, as a salon manager's does ("Pat Rivera", above).
+    expect(proposal.employeeName).toBe("Pat Rivera");
     expect(proposal.locationId).toBe("loc-0309");
   });
 

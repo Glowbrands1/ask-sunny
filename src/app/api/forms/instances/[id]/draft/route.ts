@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { withoutTopicPrefix } from "@/lib/forms/coaching-topic-prefix";
 import { keptPlanSteps, withPlanSteps } from "@/lib/forms/stated-plan-steps";
-import { priorFormsUpToTodayEnabled, statedPlanStepsEnabled } from "@/lib/config/chat-quality-flags";
+import { allFieldsRequiredEnabled, priorFormsUpToTodayEnabled, statedPlanStepsEnabled } from "@/lib/config/chat-quality-flags";
 import { loopWriteUpSections } from "@/lib/forms/loop-write-up-sections";
 import { withAccountFactsKept } from "@/lib/forms/account-facts-kept";
 import { TERMINATION_OPTION, withTerminationPlan } from "@/lib/forms/termination-stated";
@@ -76,6 +76,7 @@ import {
   type FormField,
 } from "@/lib/forms/document";
 import { applyAssistantDraft, applyStatedFacts } from "@/lib/forms/instances";
+import { recordPriorFormsUnavailable } from "@/lib/forms/prior-forms-unavailable";
 import {
   employmentChangeKind,
   readEmploymentChange,
@@ -272,8 +273,11 @@ import { applyEmployeeName, employeeFirstName, employeeNameRules } from "@/lib/f
 import {
   LEGACY_PREVIOUS_ACTION_DATE_KEY,
   NO_PRIOR_ACTION,
+  NO_PRIOR_ACTIONS_FOUND,
   PRIOR_ACTIONS_KEY,
   groundPriorActions,
+  isNoHistoryLine,
+  withoutNoHistoryLines,
 } from "@/lib/forms/prior-actions";
 
 /**
@@ -357,6 +361,8 @@ interface DraftBody {
   cardFromLoop?: boolean;
   /** The prior actions the loop's card recorded ("" for none), sent with `cardFromLoop` (Pau via QA, 20 Nov 2026). */
   cardPriorActions?: string;
+  /** The loop's card could not read the forms on file (audit, 28 Nov 2026): Prior actions is never written "N/A" for it. */
+  cardPriorFormsUnread?: boolean;
   /**
    * The loop card's own account (`issue`), the record of what the manager said: the saved account keeps its times
    * (QA, 20 Nov 2026; c198, `withCardTimes`) and every fact on it (QA's live test of #1121, f061, `account-facts-kept.ts`).
@@ -460,7 +466,8 @@ async function postFormsDraft(request: Request, context: { params: Promise<{ id:
 
     const body = ((await request.json().catch(() => null)) ?? {}) as DraftBody;
     // GRAMMAR_ASK_NOT_ACCOUNT_ENABLED: "can you clean up my grammar …?" is no account (`ai/asks-to-the-app.ts`).
-    const sent = String(body.notes ?? "").trim().slice(0, 4000);
+    // PASTED_REVIEW_NOT_ACCOUNT_ENABLED: a pasted reviewer's notes are no account (`ai/pasted-review.ts`).
+    const sent = (await import("@/lib/ai/pasted-review")).readWithoutPastedReview(String(body.notes ?? "").trim().slice(0, 4000)).trim();
     // SAME_REQUEST_OTHER_PERSON_ENABLED: "the same thing for <B>" is drafted from the earlier request, read with <B>'s name.
     const typed = sameRequestOtherPersonEnabled()
       ? (await import("@/lib/forms/same-request-other-person")).notesForOtherPerson({
@@ -788,6 +795,7 @@ async function postFormsDraft(request: Request, context: { params: Promise<{ id:
         ? await wovenExitAddress({
             employeeName: loaded.instance.employeeName,
             scope: actor.scope,
+            role: actor.role,
             locationId: loaded.instance.locationId,
           })
         : null;
@@ -1571,7 +1579,15 @@ async function postFormsDraft(request: Request, context: { params: Promise<{ id:
     const cleanupSource = spellingCleanupOn
       ? [prompt, notes, ...(loaded.values ?? []).map((row) => (typeof row.value === "string" ? row.value : ""))].join("\n")
       : "";
-    const cleanupNames = [loaded.instance.employeeName ?? ""];
+    // QA's bar (14 Nov 2026): every roster name is a name to the cleanup check, not only the employee's.
+    const cleanupNames = [
+      loaded.instance.employeeName ?? "",
+      ...(spellingCleanupOn
+        ? (await (await import("@/lib/forms/employee-roster")).loadScopedRoster(actor.scope).catch(() => [])).map((person) =>
+            [person.firstName, person.preferredFirstName, person.lastName].filter(Boolean).join(" "),
+          )
+        : []),
+    ];
     let cleanupFellBack = false;
     /*
      * QA's safety ruling (13 Nov 2026): every draft after the fallback (the fallback itself and any never-blank retry)
@@ -2120,32 +2136,43 @@ async function postFormsDraft(request: Request, context: { params: Promise<{ id:
      * step they described is listed even if the model left it out, and a date
      * they never gave does not survive. See `prior-actions.ts`.
      */
-    const priorActions = hasPriorActions
+    /*
+     * AND THE FORMS ALREADY ON FILE FOR THEM — their finalized Coaching
+     * and Corrective Action forms, read from Form Monitoring under this
+     * manager's own visibility. See `prior-forms.ts`.
+     *
+     * ONLY WHERE THE NAME IS ONE PERSON (QA F-11, 22 Oct 2026): a full
+     * name, on file only at this form's own salon, dated on or before
+     * this form. A same-name record elsewhere is never written here.
+     */
+    const priorOnFile = hasPriorActions
+      ? await readPriorFormsOnFile({
+          actor,
+          employeeName: loaded.instance.employeeName ?? "",
+          excludeInstanceId: loaded.instance.id,
+          locationId: loaded.instance.locationId ?? null,
+          // PRIOR_FORMS_UP_TO_TODAY_ENABLED (Pau, 24 Nov 2026: "it needs to add all past forms"): every form on file up to today.
+          before: priorFormsUpToTodayEnabled() ? businessToday() : loaded.instance.formDate,
+        })
+      : null;
+    /*
+     * THE FORMS ON FILE COULD NOT BE READ (audit, 28 Nov 2026): nothing is known about this person's history, so Prior
+     * actions never says there is none. "N/A", "None" and "first occurrence" are left off, and only the steps the
+     * manager stated are written; the box is otherwise left blank for the manager to check, and Finalize does not fill
+     * it in either (`recordPriorFormsUnavailable`, `fillNoPriorActionsFound`).
+     */
+    const priorFormsUnavailable = priorOnFile?.unavailable === true || body.cardPriorFormsUnread === true;
+    const priorActionsGrounded = hasPriorActions
       ? groundPriorActions({
           drafted: (exit?.values ?? attributions.values)[PRIOR_ACTIONS_KEY] ?? "",
           notes,
           today: businessToday(),
-          /*
-           * AND THE FORMS ALREADY ON FILE FOR THEM — their finalized Coaching
-           * and Corrective Action forms, read from Form Monitoring under this
-           * manager's own visibility. See `prior-forms.ts`.
-           *
-           * ONLY WHERE THE NAME IS ONE PERSON (QA F-11, 22 Oct 2026): a full
-           * name, on file only at this form's own salon, dated on or before
-           * this form. A same-name record elsewhere is never written here.
-           */
-          onFile: (
-            await readPriorFormsOnFile({
-              actor,
-              employeeName: loaded.instance.employeeName ?? "",
-              excludeInstanceId: loaded.instance.id,
-              locationId: loaded.instance.locationId ?? null,
-              // PRIOR_FORMS_UP_TO_TODAY_ENABLED (Pau, 24 Nov 2026: "it needs to add all past forms"): every form on file up to today.
-              before: priorFormsUpToTodayEnabled() ? businessToday() : loaded.instance.formDate,
-            })
-          ).attach,
+          onFile: priorOnFile?.attach ?? [],
         })
       : null;
+    const priorActions = priorActionsGrounded && priorFormsUnavailable
+      ? { ...priorActionsGrounded, value: withoutNoHistoryLines(priorActionsGrounded.value) }
+      : priorActionsGrounded;
     /*
      * "PAYROLL DEDUCT OF $3.25 IS APPLICABLE" IS IN THE ACTION PLAN. District
      * Manager feedback, 21 Oct 2026: the plan never said what would be
@@ -2164,6 +2191,12 @@ async function postFormsDraft(request: Request, context: { params: Promise<{ id:
       const base = { ...(exit?.values ?? attributions.values) };
       if (priorActions) {
         if (priorActions.value.trim() !== "") base[PRIOR_ACTIONS_KEY] = priorActions.value;
+        /*
+         * NOTHING FOUND READS "N/A" FROM THE DRAFT ON (Pau, 26 Nov 2026, on a drafted Corrective Action with the box
+         * empty: "still not say N/A here"). With ALL_FIELDS_REQUIRED_ENABLED, no step the manager stated and no form
+         * on file (finalized, or with HR) writes "N/A" now, not only at send time. A step added later replaces it.
+         */
+        else if (allFieldsRequiredEnabled() && !priorFormsUnavailable) base[PRIOR_ACTIONS_KEY] = NO_PRIOR_ACTIONS_FOUND;
         else delete base[PRIOR_ACTIONS_KEY];
       }
       return base;
@@ -2727,13 +2760,18 @@ async function postFormsDraft(request: Request, context: { params: Promise<{ id:
      * on it would say nothing anyone decided. So the plan is built when this
      * draft wrote something, or the form already holds a draft.
      */
+    /*
+     * The "N/A" written to an empty history box (ALL_FIELDS_REQUIRED_ENABLED; Pau, 26 Nov 2026: "yes i want it before") is
+     * not something drafted: a form holding only that is still blank here.
+     */
+    const autoNoHistory = (key: string, value: string | null | undefined) => key === PRIOR_ACTIONS_KEY && isNoHistoryLine(value ?? "");
     const holdsDraft = (values: Record<string, string>, checked: Record<string, string[]>) =>
-      Object.values(values).some((value) => typeof value === "string" && value.trim() !== "") ||
+      Object.entries(values).some(([key, value]) => typeof value === "string" && value.trim() !== "" && !autoNoHistory(key, value)) ||
       Object.values(checked).some((options) => options.length > 0);
     const draftedAnything =
       holdsDraft(named.values, validated.checked) ||
       (loaded.values ?? []).some(
-        (row) => row.filledBy === "ai" && ((row.value ?? "").trim() !== "" || row.checked.length > 0),
+        (row) => row.filledBy === "ai" && !autoNoHistory(row.fieldKey, row.value) && ((row.value ?? "").trim() !== "" || row.checked.length > 0),
       );
     /*
      * THE MANAGER'S ACTION PLAN, OR NONE (ACTION_PLAN_MANAGER_ONLY_ENABLED; Pau,
@@ -2877,6 +2915,8 @@ async function postFormsDraft(request: Request, context: { params: Promise<{ id:
         coaching: isCoachingFamily,
         notes,
         employeeName: loaded.instance.employeeName,
+        // R678 (port from the sibling app): only Details drafted this turn get the heading, never the form's saved (carried or kept) text.
+        saved: Object.fromEntries((loaded.values ?? []).map((row) => [row.fieldKey, row.value ?? ""])),
       }) as typeof draftedPayload.values;
     }
     /* HOTFIX (QA, 17 Nov 2026): the card cited "Other — <topic>": the form's own Other box is ticked beside any other. */
@@ -2982,16 +3022,26 @@ async function postFormsDraft(request: Request, context: { params: Promise<{ id:
      * about earlier steps. A loop card's Create saves the drafter's prior actions only when the card recorded some (the
      * loop's record of what the manager said, checked against their words); with none recorded the line stays blank.
      */
-    if (body.cardFromLoop === true && typeof body.cardPriorActions === "string" && body.cardPriorActions.trim() === "" && !keeps("prior_actions") && (draftedPayload.values.prior_actions ?? "").trim() !== "") {
-      draftedPayload.values = { ...draftedPayload.values, prior_actions: "" };
+    // Not when the forms on file could not be read (audit, 28 Nov 2026): the box is then left to the manager, never "N/A".
+    if (!priorFormsUnavailable && body.cardFromLoop === true && typeof body.cardPriorActions === "string" && body.cardPriorActions.trim() === "" && !keeps("prior_actions") && fields.some((field) => field.key === "prior_actions")) {
+      /*
+       * ALL_FIELDS_REQUIRED_ENABLED (Pau, 26 Nov 2026: "still not say N/A here" / "yes i want it before"): the card held
+       * no step and no form on file, so the line reads "N/A" rather than staying blank. Off, blank as before.
+       */
+      const none = allFieldsRequiredEnabled() ? NO_PRIOR_ACTIONS_FOUND : "";
+      if ((draftedPayload.values.prior_actions ?? "").trim() !== none) draftedPayload.values = { ...draftedPayload.values, prior_actions: none };
     }
     /*
      * QA's live test of #1121 (20 Nov 2026, f061): the card showed "Prior actions: Verbal (2), dates not given" and the form
      * saved "Verbal coaching \u2014 date not given", one of the two talks lost. When the loop card recorded prior actions,
      * the saved line is the card's own, count and all.
      */
-    if (body.cardFromLoop === true && typeof body.cardPriorActions === "string" && body.cardPriorActions.trim() !== "" && !keeps("prior_actions") && fields.some((field) => field.key === "prior_actions")) {
-      draftedPayload.values = { ...draftedPayload.values, prior_actions: body.cardPriorActions.trim().slice(0, 600) };
+    // The forms on file could not be read (audit, 28 Nov 2026): the card's "None" or "N/A" is not saved, only its steps.
+    const cardPriorActions = typeof body.cardPriorActions === "string"
+      ? (priorFormsUnavailable ? withoutNoHistoryLines(body.cardPriorActions) : body.cardPriorActions).trim()
+      : null;
+    if (body.cardFromLoop === true && cardPriorActions && !keeps("prior_actions") && fields.some((field) => field.key === "prior_actions")) {
+      draftedPayload.values = { ...draftedPayload.values, prior_actions: cardPriorActions.slice(0, 600) };
     }
     // The citation line above is rebuilt from the cited sections; the card's Other goes back on it.
     if (cardOtherOnViolated && typeof draftedPayload.values.policy_violated === "string") {
@@ -3191,6 +3241,13 @@ async function postFormsDraft(request: Request, context: { params: Promise<{ id:
     }
     // The old writer only in the single writer's flag-off branch (form-write-one-writer.test.ts reads this shape).
     const guarded = formEditSingleWriterEnabled() && written ? written : await applyAssistantDraft(id, reduced ? reduced.write : kept, actor.id, draftProvenanceWritten);
+    // The forms on file could not be read: recorded on the form, so Finalize does not write "N/A" into a blank box either.
+    // A failed record of it is logged and never fails the draft, which is already saved.
+    if (priorFormsUnavailable && hasPriorActions) {
+      await recordPriorFormsUnavailable(id, actor.id).catch((error: unknown) =>
+        console.warn(JSON.stringify({ event: "prior_forms.unavailable_mark_failed", error: error instanceof Error ? error.message : String(error) })),
+      );
+    }
     /*
      * DRAFT_WROTE_NOTHING_NOTICE_ENABLED (QA's r21 live check, 10 Nov 2026): a name-only Coaching card's Create saved
      * the Name and Date and no Details, and said nothing: there was no account to draft from, so the drafting model
@@ -3268,7 +3325,7 @@ async function postFormsDraft(request: Request, context: { params: Promise<{ id:
           if (!now) return null;
           const actionPlan = now.values.filter((row) => PLAN_FIELD_KEYS.has(row.fieldKey)).map((row) => row.value ?? "").join("\n");
           return applyLoopFollowUpDefault({ instance: now.instance, managerWords: sent, actorId: actor.id, actionPlan });
-        })().catch(() => null)
+        })().catch(async (error: unknown) => (await import("@/lib/forms/follow-up-default-write")).followUpDefaultFailed("draft", error))
       : null;
     return NextResponse.json({
       ...(reduced ? { formDiff } : {}),

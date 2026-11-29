@@ -80,17 +80,39 @@ describe("\"i need a bell for all users/managers for when HR send back their for
     expect((await bellFor(manager))?.items).toHaveLength(1);
   });
 
-  it("no email, no bell; and a failed read hides it instead of taking down every page", async () => {
+  /*
+   * CHANGED ON PURPOSE (audit of silent failures, 28 Nov 2026, finding 12): a failed read used to hide the bell, with
+   * nothing logged, so the person could not tell "no bell" from "could not load". It still never takes down a page, but
+   * the bell now stays and says it could not load (`unavailable`), and the failure is logged.
+   */
+  it("no email, no bell; and a failed read keeps the bell, saying it could not load, instead of taking down every page", async () => {
     expect(await bellFor(null)).toBeNull();
     expect(await bellFor({ email: "" })).toBeNull();
     // The table not migrated yet: the fake store throws on an unknown table.
     const saved = store.app_notifications;
     delete (store as Record<string, unknown>).app_notifications;
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     try {
-      expect(await bellFor(manager)).toBeNull();
+      expect(await bellFor(manager)).toEqual({ items: [], unread: 0, unavailable: true });
+      expect(warn.mock.calls.some((call) => String(call[0]).includes('"event":"notifications.bell_read_failed"'))).toBe(true);
     } finally {
       store.app_notifications = saved;
+      warn.mockRestore();
     }
+  });
+
+  it("control: a read that works carries no `unavailable`", async () => {
+    expect(await bellFor(manager)).not.toHaveProperty("unavailable");
+  });
+
+  it("HR's waiting count failing on its own leaves the notifications in the bell", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const bell = await bellFor(manager, async () => {
+      throw new Error("test fault: the HR queue could not be read");
+    });
+    warn.mockRestore();
+    expect(bell?.unavailable).toBeUndefined();
+    expect(bell?.items).toBeDefined();
   });
 });
 

@@ -735,6 +735,33 @@ describe("the row menu \"…\" opens with something in it", () => {
     expect(dialog.queryByTestId("delete-finalized-warning")).toBeNull();
   });
 
+  /*
+   * Pau, 26 Nov 2026, after Delete appeared on finalized rows for their account: "oh i can but there is no check box".
+   * The named account (`mayDeleteFinalized`) can tick finalized and revised forms for the bulk delete too; the
+   * confirmation says it includes finalized forms. Everyone else still ticks drafts only (the test below).
+   */
+  it("oh i can but there is no check box: the named account can tick finalized and revised forms for the bulk delete", async () => {
+    admin();
+    table(
+      [
+        form({ employeeName: "Filed One" }),
+        form({ id: "r", employeeName: "Older One", status: "revised" }),
+        form({ id: "d", employeeName: "Draft One", status: "draft", finalizedAt: null }),
+      ],
+      { mayDeleteFinalized: true },
+    );
+    const filed = rowFor("Filed One").ui.getByRole("checkbox");
+    const older = rowFor("Older One").ui.getByRole("checkbox");
+    expect(rowFor("Draft One").ui.getByRole("checkbox")).toBeTruthy();
+
+    await userEvent.click(filed);
+    await userEvent.click(older);
+    await userEvent.click(screen.getByRole("button", { name: /delete selected/i }));
+    const dialog = within(await screen.findByRole("dialog"));
+    expect(dialog.getByText("Delete 2 forms?")).toBeTruthy();
+    expect(dialog.getByText(/cannot be undone/i)).toBeTruthy();
+  });
+
   it("a finalized form is still not ticked for the bulk delete, even by an administrator", () => {
     admin();
     table([form({ employeeName: "Filed One" }), form({ id: "d", employeeName: "Draft One", status: "draft", finalizedAt: null })]);
@@ -908,5 +935,32 @@ describe("Load more", () => {
   it("is not offered when every form is already loaded", () => {
     table([form()], { listLimit: null });
     expect(screen.queryByRole("button", { name: "Load more forms" })).toBeNull();
+  });
+});
+
+/*
+ * Pau, 26 Nov 2026, with a screenshot of the forms list: "can you put the search bar here on top of these forms
+ * instead". The employee search sits directly above the forms table: below the follow-up banner and the filter pills,
+ * not above them.
+ */
+describe("the employee search's place on the list", () => {
+  it("sits after the banner and the filter pills, directly above the forms table", () => {
+    render(
+      <MonitoringTable
+        forms={[form({ employeeName: "Wren Oakhollow" })]}
+        notice={null}
+        followUp="all"
+        today={TODAY}
+        attention={{ overdue: 1, dueThisWeek: 0, needsAttention: 1 }}
+        demo={{ deletable: 0, protected: 0 }}
+        search={<form role="search" aria-label="Find an employee's forms" />}
+      />,
+    );
+    const search = screen.getByRole("search", { name: "Find an employee's forms" });
+    const table = screen.getByRole("table");
+    const pills = screen.getAllByRole("button", { name: /^All/ })[0]!;
+    const after = (a: Node, b: Node) => (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0;
+    expect(after(pills, search), "the search should come after the filter pills").toBe(true);
+    expect(after(search, table), "the search should come before the table").toBe(true);
   });
 });
