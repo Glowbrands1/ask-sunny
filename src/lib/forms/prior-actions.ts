@@ -80,6 +80,14 @@ export function isNoHistoryLine(line: string): boolean {
   return folded === NO_PRIOR_ACTION.toLowerCase() || /^n\s*\/?\s*a\.?$/.test(folded) || /^none\b/.test(folded);
 }
 
+/** The list without its no-history lines ("None — first occurrence", "N/A"): for a history that could not be checked. */
+export function withoutNoHistoryLines(value: string): string {
+  return value
+    .split("\n")
+    .filter((line) => !isNoHistoryLine(line))
+    .join("\n");
+}
+
 /** `YYYY-MM-DD` as the business writes a date by hand. */
 export function signedDate(iso: string): string {
   const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso.trim());
