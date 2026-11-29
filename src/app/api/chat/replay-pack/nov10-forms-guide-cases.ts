@@ -71,7 +71,8 @@ export const NOV10_FORMS_GUIDE_CASES: ReplayCase[] = ASKS.flatMap((ask) =>
     id: `nov10-forms-guide-${ask.key}-${casing}`,
     title: `"${text}" is answered from the form templates, with no card`,
     report: `${REPORT}; ${ask.key}, ${casing}`,
-    status: { open: "answered by the model or knowledge base (or the whole inventory), not from the templates" },
+    // Fixed in production 29 Nov 2026: FORMS_GUIDE_ENABLED is ON in Vercel production.
+    status: "fixed",
     fixFlags: [FLAG],
     async run(t: ReplayContext) {
       const thread = start(t);

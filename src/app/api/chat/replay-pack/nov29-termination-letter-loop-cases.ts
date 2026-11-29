@@ -62,7 +62,8 @@ const loopCase = (id: string, title: string, run: (t: ReplayContext) => Promise<
   id,
   title,
   report: REPORT,
-  status: { open: "the loop refuses the exit card (exit_not_stated): a pasted letter is \"not a request yet\" and termination_letter is no exit_evidence kind" },
+  // Fixed in production 29 Nov 2026: TERMINATION_INTAKE_ENABLED is ON in Vercel production.
+  status: "fixed",
   fixFlags: [FLAG],
   async run(t) {
     /* Stand-ins replay the model's turns: they prove the gate and the rules book, so they do not run against the live model. */
