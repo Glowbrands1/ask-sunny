@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { AccessScope, ChatMessage } from "@/types";
+import { businessZone } from "@/lib/business-date";
 import { correctiveActionDocument } from "@/lib/forms/library";
 
 /**
@@ -1149,10 +1150,14 @@ describe("CA-INTAKE. the opening depends on whether the manager has described an
     const { proposals } = await load([template(), dpoa()]);
     const response = await proposals.proposeFormForTurn(turn(CARD));
 
+    // Today in the business zone, as the intake writes it (Central since 2835ccd98), never the
+    // runner's clock: CI runs in UTC, which is already tomorrow from 6 PM Central, and this line
+    // failed every pull request run between 00:00 and 06:00 UTC (Sunny #1434, 29 Nov 2026).
     const today = new Date().toLocaleDateString("en-US", {
       month: "long",
       day: "numeric",
       year: "numeric",
+      timeZone: businessZone(),
     });
     expect(response!.content).toContain(`I'll use ${today}`);
   });
