@@ -281,6 +281,8 @@ const NEW_FLAGS = [
   "NO_ACCOUNT_NO_APP_POLICY_ENABLED",
   // coding 2: AMOUNT_BEFORE_PAYROLL_DEDUCT (default off): forced off with the others in the child run.
   "AMOUNT_BEFORE_PAYROLL_DEDUCT_ENABLED",
+  // coding 6: PAYROLL_AMOUNT_AFTER_PAYROLL (QA, 12 Nov 2026; default off; both apps).
+  "PAYROLL_AMOUNT_AFTER_PAYROLL_ENABLED",
   // coding 2: COPY_OWN_SALON (default off): forced off with the others in the child run.
   "COPY_OWN_SALON_ENABLED",
   // coding 2: REMOVE_POLICY_NOT_NAMED (A1; default off): forced off with the others in the child run.
@@ -628,6 +630,7 @@ const NEW_FLAGS = [
   "SECTION_BREAKS_KEPT_ENABLED",
   "ADD_NOT_REPEATED_ENABLED",
   "ADD_NOT_REPEATED_SENTENCES_ENABLED",
+  "MADE_FOR_IS_MADE_ABOUT_ENABLED",
   // coding 4: MODEL_POLICY_DEFERS_TO_TOPIC (QA, round 7c, 9 Nov 2026; default off): forced off with the others in the child run.
   "MODEL_POLICY_DEFERS_TO_TOPIC_ENABLED",
   // coding 4: WORK_AREA_ABSENCE_CITES_CONDUCT (Pau's decision, 9 Nov 2026; default off): forced off with the others in the child run.
@@ -641,10 +644,12 @@ const NEW_FLAGS = [
   "HUMAN_REPLIES_ENABLED",
   "EXIT_TYPO_WORDS_ENABLED",
   "WOVEN_TEXT_NUL_STRIP_ENABLED",
+  "WOVEN_OCR_PAGE_BATCHES_ENABLED",
   "WOVEN_FAILED_RETRY_ENABLED",
   "INGEST_FAILURE_KEEPS_LAST_GOOD_ENABLED",
   "ADD_THAT_IS_ACCOUNT_ENABLED",
   "WHAT_HAPPENED_NO_CREATE_ENABLED",
+  "WRITE_UP_LEAD_NOT_ACCOUNT_ENABLED",
   "CREATE_FROM_CONVERSATION_POINTS_TO_CARD_ENABLED",
   "OBSERVATION_OWN_PERSON_ONLY_ENABLED",
   "POLICY_TOPIC_INTO_FIELD_ENABLED",
