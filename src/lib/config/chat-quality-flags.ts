@@ -4320,8 +4320,8 @@ export function chatParallelRewriteEnabled(): boolean {
  * policy manual already ran beside them), and the forms-on-file reader's two independent reads of the caller (forms
  * visibility, HR approver). The card's on-file reads (prior actions, forms with HR, same-day forms, …) read that caller
  * once per turn instead of once each (a failed read is never kept). The same reads with the same inputs, awaited where
- * they were, so a failed read fails as before and the results are the same. Off, as before (`agent-loop/run.ts`,
- * `agent-loop/tools.ts`, `forms/chat-form-records.ts`).
+ * they were, so a failed read fails as before and the results are the same. Off, as before (the agent loop's `run.ts`
+ * and `tools.ts`, `forms/chat-form-records.ts`).
  */
 export function parallelReadsEnabled(): boolean {
   return envFlag("PARALLEL_READS_ENABLED");
@@ -5056,7 +5056,7 @@ export function agentLoopEnabled(): boolean {
  * tail). On, every loop call (a step, a step asked again, a hand-back) asks for its answer allowance plus
  * LOOP_THINKING_HEADROOM_TOKENS, so thinking never uses up the room for the answer. How much the model may think is not
  * changed (no budget, the same effort); only the ceiling is raised. The trace records each step's thinking tokens.
- * Off, as before (`agent-loop/run.ts`).
+ * Off, as before (the agent loop's `run.ts`).
  */
 export function thinkingHeadroomEnabled(): boolean {
   return envFlag("THINKING_HEADROOM_ENABLED");

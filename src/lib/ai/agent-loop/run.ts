@@ -837,8 +837,11 @@ function setupReads(input: AgentTurnInput) {
     templates: held(templateChoices(input.actor.role)),
     attached,
     attachedRead: attached ? held(attached.then((module) => module.readAttachments(input.attachments))) : null,
-    ai: held(import("ai")),
-    anthropic: modelForTests ? null : held(import("@ai-sdk/anthropic")),
+    /*
+     * The AI SDK's modules start loading here, still only dynamically (`form-patch-flags-off.test.ts`): `loop` awaits them
+     * where it always did, with `await import(...)`, which gets this same load (a module loads once).
+     */
+    modules: held(Promise.all([import("ai"), ...(modelForTests ? [] : [import("@ai-sdk/anthropic")])])),
   };
 }
 
@@ -1151,8 +1154,9 @@ async function loop(input: AgentTurnInput): Promise<AskResponse> {
   const attachedRead = attached ? await (early?.attachedRead ?? attached.readAttachments(input.attachments)) : [];
   const conversation = () => withAttachedFiles(conversationOf(input.history, input.question, input.questionMessageId, cards), attached && attachedRead.length > 0 ? [...attached.attachmentModelParts(attachedRead), { type: "text", text: attached.attachmentsLead(attachedRead) }] : []);
 
-  const { jsonSchema, streamText, tool } = await (early?.ai ?? import("ai"));
-  const model = modelForTests ?? (await (early?.anthropic ?? import("@ai-sdk/anthropic"))).createAnthropic({ apiKey: requireEnv("ANTHROPIC_API_KEY") })(CLAUDE_MODEL);
+  /* PARALLEL_READS_ENABLED: these two modules were already started loading by `setupReads`; this awaits the same load. */
+  const { jsonSchema, streamText, tool } = await import("ai");
+  const model = modelForTests ?? (await import("@ai-sdk/anthropic")).createAnthropic({ apiKey: requireEnv("ANTHROPIC_API_KEY") })(CLAUDE_MODEL);
   let stepNumber = 1;
   /*
    * NO REPEATED IDENTICAL TOOL CALL IN ONE TURN (QA's f047, 20 Nov 2026: a 27 s reply made the same call with the same
