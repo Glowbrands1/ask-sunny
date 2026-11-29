@@ -341,6 +341,8 @@ export async function createInlineForm({
         ...(proposal.fromAgentLoop ? { cardFromLoop: true } : {}),
         // Pau via QA (20 Nov 2026): the prior actions the loop's card recorded; none recorded, none saved.
         ...(proposal.fromAgentLoop ? { cardPriorActions: proposal.priorActions?.trim() ?? "" } : {}),
+        // The loop's card could not read the forms on file (audit, 28 Nov 2026): the draft never writes "N/A" for it.
+        ...(proposal.fromAgentLoop && proposal.priorFormsUnread ? { cardPriorFormsUnread: true } : {}),
         // QA (20 Nov 2026; c198, and the live test of #1121, f061): the loop card's own account, so the saved account keeps
         // the times it holds and every fact on it.
         ...(proposal.fromAgentLoop && typeof proposal.issue === "string" && proposal.issue.trim() ? { cardAccount: proposal.issue.trim().slice(0, 6_000) } : {}),

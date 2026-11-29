@@ -12,6 +12,7 @@ import {
   canAccessAdminConsole,
   hasPermission,
 } from "@/lib/permissions";
+import { MANAGER_RESOURCES_ENABLED } from "@/config/manager-resources";
 import type { Role } from "@/types";
 
 import { isActivePath, NAV_SECTIONS, type NavItem } from "./navigation";
@@ -315,7 +316,9 @@ describe("what each role sees on the rail", () => {
       "developer",
     ];
     for (const role of MANAGERS) {
-      for (const label of ["Overview", "Manager Resources"]) {
+      // Manager Resources only while it is on: the owner hid it from everyone on 28 Nov 2026 ("hide this to everyone
+      // since i think all inside are placeholders"); `src/config/manager-resources.test.ts` asserts it is gone.
+      for (const label of ["Overview", ...(MANAGER_RESOURCES_ENABLED ? ["Manager Resources"] : [])]) {
         expect(labelsFor(role), `${role} lost ${label}`).toContain(label);
       }
       /*

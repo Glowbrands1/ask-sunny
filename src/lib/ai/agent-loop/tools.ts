@@ -32,6 +32,7 @@ import { typedAddressSpans } from "@/lib/forms/address-spans";
 import { salonIdNamedIn } from "@/lib/forms/global-salon-ask";
 import type { DirectoryRosterRow } from "@/lib/forms/employee-roster";
 import { inlineDraftVariantKey, supportsInlineDraft } from "@/lib/forms/inline-draft";
+import { AuthError } from "@/lib/auth/types";
 import { authorizeInstance, InstanceNotVisibleError, instanceListFilterFor, visibleInstances } from "@/lib/forms/instance-scope";
 import { applyAssistantRevision, deleteInstance, listInstances } from "@/lib/forms/instances";
 import { countFormsOnFile } from "@/lib/forms/forms-on-file-counts";
@@ -89,7 +90,7 @@ import type { AccessScope, ChatFormProposal, ChatMessage, Role } from "@/types";
 import { adviceNotForm } from "@/lib/ai/agent-loop/advice-not-form";
 import { formAskedOutsideLibrary, formsYouCanCreate } from "@/lib/ai/agent-loop/form-not-in-library";
 import { accountKey, personKey, replyTurns, type CardRecord, type ExitOfferRecord, type NameQuestionRecord, type PersonAskedRecord, type SameIncidentRecord, type TurnRecord } from "@/lib/ai/agent-loop/card-record";
-import { withHr } from "@/lib/forms/prior-forms-lines";
+import { priorFormsUncheckedLine, withHr } from "@/lib/forms/prior-forms-lines";
 
 /**
  * ============================================================================
@@ -3220,9 +3221,28 @@ export interface PriorOnFile {
  * proposed earlier this turn or on screen, as a re-proposal often gives none); with no incident date at all, on or before
  * today, as before. Only finalized forms count.
  */
-async function finalizedPriorsOnFile(context: ToolContext, person: RosterEmployee, roster: readonly RosterEmployee[], today: string, before: string | null = null): Promise<PriorOnFile[]> {
-  const actor = await chatFormsActor(context.actor).catch(() => undefined);
-  if (!actor) return [];
+/*
+ * THE FORMS ON FILE COULD NOT BE READ (audit, 28 Nov 2026): a failed read used to answer "none on file", so propose_form
+ * drafted a repeat offense as if it were the first. Now `unavailable` says so (logged), and propose_form tells the model
+ * it could not check (`forms_on_file_unavailable`). Only a read that succeeds and finds nothing means none on file.
+ */
+export interface PriorsOnFileRead {
+  readonly priors: PriorOnFile[];
+  readonly unavailable: boolean;
+}
+
+function priorsReadFailed(step: string, error: unknown): null {
+  console.warn(JSON.stringify({ event: "agent_loop.prior_forms_read_failed", step, error: error instanceof Error ? error.message : String(error) }));
+  return null;
+}
+
+async function finalizedPriorsOnFile(context: ToolContext, person: RosterEmployee, roster: readonly RosterEmployee[], today: string, before: string | null = null): Promise<PriorsOnFileRead> {
+  let unavailable = false;
+  const actor = await chatFormsActor(context.actor).catch((error: unknown) => {
+    unavailable = true;
+    return priorsReadFailed("forms_actor", error);
+  });
+  if (!actor) return { priors: [], unavailable };
   const keys = appConfig().formKeys;
   const kinds = new Set([keys.corrective, keys.coaching, keys.followUpCoaching]);
   const names = fullNamesOf(person);
@@ -3235,7 +3255,9 @@ async function finalizedPriorsOnFile(context: ToolContext, person: RosterEmploye
    * there, or a former employee with a form there under a fuller name. Then it is not attributed to either. A form with no
    * salon recorded is checked against everyone. Read from the roster and the forms, never from what the name means.
    */
-  const listed = visibleInstances(actor, await listInstances(200, { ...instanceListFilterFor(actor), employeeNameWords: nameWords }).catch(() => []));
+  const read = await listInstances(200, { ...instanceListFilterFor(actor), employeeNameWords: nameWords }).catch((error: unknown) => priorsReadFailed("list", error));
+  if (read === null) return { priors: [], unavailable: true };
+  const listed = visibleInstances(actor, read);
   const firstNameShared = (row: (typeof listed)[number]) => {
     const word = row.employeeName.trim();
     if (word.split(/\s+/).length !== 1) return false;
@@ -3252,15 +3274,23 @@ async function finalizedPriorsOnFile(context: ToolContext, person: RosterEmploye
     .sort((a, b) => (a.formDate ?? "").localeCompare(b.formDate ?? "") || a.createdAt.localeCompare(b.createdAt))
     .slice(-10);
   const levelName: Record<string, string> = { verbal: "Verbal Warning", written: "Written Warning", termination: "Termination" };
-  return Promise.all(rows.map(async (row) => {
+  const priors = await Promise.all(rows.map(async (row) => {
     const level = row.templateKey === keys.corrective
       ? await authorizeInstance(context.request, row.id, "view")
         .then(({ loaded }) => (loaded.values.find((value) => value.fieldKey === "warning_type")?.checked ?? []).map((key) => levelName[key] ?? key).join(", ") || null)
-        .catch(() => null)
+        .catch((error: unknown) => {
+          // A form this manager may not open has no level to read; any other failure means the level is unknown, not none.
+          if (!(error instanceof InstanceNotVisibleError) && !(error instanceof AuthError)) {
+            unavailable = true;
+            priorsReadFailed("level", error);
+          }
+          return null;
+        })
       : null;
     const hr = withHr(row);
     return { form: row.templateName, level, date: row.formDate ?? null, ...(hr ? { withHr: hr } : {}) };
   }));
+  return { priors, unavailable };
 }
 
 /* Port of Ask Bubbles #1123 (Pau's review, 24 Nov 2026 PHT, via QA): this person's form of this kind on file for one date (`same-incident.ts`), by roster id as find_past_forms reads them. The open form being edited is not another one. */
@@ -3358,6 +3388,16 @@ export function formsWithHrLine(name: string, forms: readonly FormWithHr[]): str
 }
 
 /** The prior actions line for forms on file: "Corrective Action Form, Verbal Warning — 10/20/2026; Coaching Form — 09/12/2026". */
+/**
+ * WHAT propose_form SAYS WHEN THE FORMS ON FILE COULD NOT BE READ (audit, 28 Nov 2026), as the roster outage is said
+ * (`ROSTER_FAILED`): plainly, with the line for the reply. The card is still made; the history is the manager's to check.
+ */
+export const FORMS_ON_FILE_UNAVAILABLE =
+  "The forms on file for this person could not be read just now, so it is not known whether they have prior coaching or corrective actions. Tell the manager with say_exactly, on its own line. Never say there are none on file, never put \"N/A\" or \"None\" in prior_actions for it, and never choose a first-warning level because none were found: the level stays the manager's to state.";
+
+/** The reply's line for `FORMS_ON_FILE_UNAVAILABLE`: the older chat path's words (`priorFormsUncheckedLine`). */
+export const formsOnFileUnavailableLine = priorFormsUncheckedLine;
+
 export function priorsOnFileLine(priors: readonly PriorOnFile[]): string {
   const usDay = (iso: string | null) => {
     const found = /^(\d{4})-(\d{2})-(\d{2})/.exec(iso ?? "");
@@ -5452,7 +5492,10 @@ export async function proposeForm(
    */
   const rosterPerson = caOnlyFields && employee.id && read.kind === "read" ? read.roster.find((row) => row.id === employee.id) ?? null : null;
   const onFileBefore = date ?? (effects.proposal && effects.proposal.employeeName === employee.name ? effects.proposal.formDate ?? null : null) ?? ownCard?.incidentDate ?? null;
-  const priorsOnFile = rosterPerson ? await finalizedPriorsOnFile(context, rosterPerson, read.kind === "read" ? read.roster : [], today, priorFormsUpToTodayEnabled() ? null : formDatedToday ? givenFormDate ?? today : onFileBefore) : [];
+  const priorsRead = rosterPerson ? await finalizedPriorsOnFile(context, rosterPerson, read.kind === "read" ? read.roster : [], today, priorFormsUpToTodayEnabled() ? null : formDatedToday ? givenFormDate ?? today : onFileBefore) : null;
+  const priorsOnFile = priorsRead?.priors ?? [];
+  /* The forms on file could not be read (audit, 28 Nov 2026): the card and the reply never treat that as none on file. */
+  const priorsUnread = priorsRead?.unavailable === true;
   const onFileLine = priorsOnFile.length > 0 ? priorsOnFileLine(priorsOnFile) : null;
   /*
    * A PRIOR ACTION IS THE MANAGER'S OWN (QA, 23 Nov 2026, Pau's review of a finalized form; port of Ask Bubbles #1089).
@@ -5907,6 +5950,8 @@ export async function proposeForm(
     ...(exitMethod ? { exitMethod: exitMethod.label, exitMethodQuote: exitMethod.quote } : {}),
     ...(exitReason ? { exitReason: exitReason.text, exitReasonQuote: exitReason.quote } : {}),
     ...(priorActions ? { priorActions } : {}),
+    /* The forms on file could not be read (audit, 28 Nov 2026): Create never writes "N/A" into Prior actions for this card. */
+    ...(priorsUnread ? { priorFormsUnread: true as const } : {}),
     ...(coachingTopic ? { coachingTopic } : {}),
     ...(planSteps.length > 0 ? { planSteps } : {}),
     ...(attendanceKind ? { attendanceKind } : {}),
@@ -6386,6 +6431,8 @@ export async function proposeForm(
     /* QA item 22: the finalized forms on file for this person; the card's level is never chosen from them. */
     /* The forms on file are offered, never added (QA, 23 Nov 2026; port of Ask Bubbles #1089): ask_exactly ends the reply. */
     ...(priorsOnFile.length > 0 ? { prior_on_file: { forms: priorsOnFile, line: onFileLine, on_card: onFileToAdd.length > 0, ...(onFileToAdd.length > 0 ? { used_on_card: true } : {}), ...(onFileOffer ? { ask_exactly: onFileOffer } : {}) } } : {}),
+    /* The audit (28 Nov 2026): the forms on file could not be read, so nothing is known about prior actions; said, never "none". */
+    ...(priorsUnread ? { forms_on_file_unavailable: { note: FORMS_ON_FILE_UNAVAILABLE, say_exactly: formsOnFileUnavailableLine(replyNameFor(card.employeeName ?? employee.name, read.kind === "read" ? read.roster : [], extractEmployeeNames(managerTurns(context)), employee.id ?? null)) } } : {}),
     /* The owner (24 Nov 2026): a form of theirs for this person already with HR is said, with its offense and policy. */
     ...(otherWithHr.length > 0 ? { with_hr: { forms: otherWithHr.map(({ instanceId, form, date, state, offense, policy }) => ({ instance_id: instanceId, form, date, state, offense, policy })), say_exactly: formsWithHrLine(card.employeeName ?? employee.name, otherWithHr) } } : {}),
     ...(corrective && payroll === "yes" && !amount && statedAmount ? { payroll_amount_said: `$${statedAmount}` } : {}),
@@ -7633,7 +7680,16 @@ export async function searchKnowledge(context: ToolContext, effects: ToolEffects
     }
   }
   const markers = rows.map((row) => addSource(effects, rowToCitation(row)));
-  if (rows.length === 0) return { results: [], note: "Nothing in the company knowledge base matches. Say so; never answer from memory." };
+  if (rows.length === 0) {
+    /* GENERAL_ADVICE (the owner, 28 Nov 2026): a general management question may get labelled general advice; a restricted topic points to HR. */
+    const { generalAdviceEnabled } = await import("@/lib/config/chat-quality-flags");
+    if (generalAdviceEnabled()) {
+      const { noMatchNote, restrictedTopic } = await import("@/lib/ai/general-advice");
+      const brand = appConfig().brandName;
+      return { results: [], note: noMatchNote(brand, restrictedTopic(context.question, brand)) };
+    }
+    return { results: [], note: "Nothing in the company knowledge base matches. Say so; never answer from memory." };
+  }
   return {
     results: rows.map((row, index) => ({
       source: markers[index],

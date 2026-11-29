@@ -193,6 +193,11 @@ export interface PriorFormsReading {
   /** Same name, identity not established: for the manager to confirm. Never written. */
   readonly possible: readonly PriorFormOnFile[];
   readonly identity: PriorFormsIdentity;
+  /**
+   * The forms on file could not be read (audit, 28 Nov 2026): nothing is known about this person's history, so nothing
+   * may say there is none. Absent whenever the read succeeded, whatever it found.
+   */
+  readonly unavailable?: true;
 }
 
 export function classifyPriorForms(input: {
@@ -227,4 +232,13 @@ export function classifyPriorForms(input: {
 export function sameName(rowName: string, employeeName: string): boolean {
   const who = nameKey(employeeName);
   return who !== "" && nameKey(rowName) === who;
+}
+
+/**
+ * THE REPLY'S LINE WHEN THE FORMS ON FILE COULD NOT BE READ (audit, 28 Nov 2026): it could not check, so it cannot say
+ * whether there are prior actions, and the manager checks Prior actions before finalizing. The agent loop's propose_form
+ * and the older chat path say the same. Pure and browser-safe.
+ */
+export function priorFormsUncheckedLine(name: string): string {
+  return `I couldn't check ${name}'s forms on file just now, so I can't say whether there are prior coaching or corrective actions. Please check Prior actions before you finalize.`;
 }
