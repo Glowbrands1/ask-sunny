@@ -1,5 +1,7 @@
 import { expect, vi } from "vitest";
 
+import { latestIncidentDateEnabled } from "@/lib/config/chat-quality-flags";
+
 import { KEARNEY, STAFF, TWO_SALONS, type DirectoryRow, type ReplayCase, type ReplayContext } from "./cases";
 import { lastResult, loopStandIn, type LoopDecision, type LoopView, evidenceFrom } from "./loop-stand-in";
 
@@ -535,6 +537,12 @@ export const NOV15_AGENT_LOOP_BATCH_G_CASES: ReplayCase[] = [
         const asked = view.results.filter((entry) => entry.tool === "propose_form").length;
         if (!lastResult(view, "find_staff")) return { tool: "find_staff", input: { name: "remy calder" } };
         const account = "Remy Calder was a no call no show on 9/28. The report was run on 10/16.";
+        /*
+         * LATEST_INCIDENT_DATE_ENABLED (owner, 29 Nov 2026): on, the rules book never asks; where the account says what each
+         * date is (the incident on 9/28, a report run on 10/16) the model passes the incident's date, as that rule says.
+         */
+        if (asked === 0 && latestIncidentDateEnabled()) return { tool: "propose_form", input: { template_key: "dpoa", employee_id: "e-2", what_happened: account, incident_date: "2026-09-28" } };
+        if (asked >= 1 && latestIncidentDateEnabled()) return { text: "Here's the Corrective Action Form for **Remy Calder**.\n\nDated 9/28/2026 (when it happened); say if you want 10/16." };
         if (asked === 0) return { tool: "propose_form", input: { template_key: "dpoa", employee_id: "e-2", what_happened: account } };
         if (asked === 1 && result?.facts?.dates_asked_before) return { tool: "propose_form", input: { template_key: "dpoa", employee_id: "e-2", what_happened: account, incident_date: "2026-09-28" } };
         if (result?.facts?.dates_asked_before || asked > 1) return { text: "Here's the Corrective Action Form for **Remy Calder**.\n\nDated 9/28/2026 (when it happened); say if you want 10/16." };

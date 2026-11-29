@@ -1,5 +1,7 @@
 import { expect, vi } from "vitest";
 
+import { latestIncidentDateEnabled } from "@/lib/config/chat-quality-flags";
+
 import { KEARNEY, STAFF, TWO_SALONS, type DirectoryRow, type ReplayCase, type ReplayContext } from "./cases";
 import { firstMatch, lastResult, loopStandIn, type LoopView, evidenceFrom } from "./loop-stand-in";
 import { EARLIER_CARD_STAYS, isProposalSuperseded } from "@/lib/forms/proposal-continuation";
@@ -256,7 +258,8 @@ export const NOV14_AGENT_LOOP_GUARD_CASES: ReplayCase[] = [
       t.loopModel!(picker);
       const thread = t.thread();
       const asked = await thread.say("ca for tamsin orwell, she left the spray booth dirty on 9/28 and again on 10/2");
-      expect(thread.proposal?.formDate ?? null, "a date was picked without asking").toBeNull();
+      // Changed on purpose (LATEST_INCIDENT_DATE_ENABLED, owner 29 Nov 2026): on, two dates are not asked about; the card takes the latest (10/2).
+      expect(thread.proposal?.formDate ?? null, "a date was picked without asking").toBe(latestIncidentDateEnabled() ? "2026-10-02" : null);
       // Changed on purpose (Pau 14 Nov: code may refuse or inform, never rewrite; code-check audit batch A): the line is the model's, from this fact.
       expect(toolResults(picker.views, "propose_form").at(-1), asked.content).toMatch(/"dates_given":\["9\/28","10\/2"\]/);
       await thread.say("10/2");
