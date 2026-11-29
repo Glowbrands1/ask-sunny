@@ -1485,6 +1485,10 @@ describe("new flags default off and wrappers are inert", () => {
           // reason line for FLAG_SAME_NAME_ACCOUNT on the admin-only Woven Employee Sync page. No chat or form behaviour
           // changes, no flag involved.
           ":(exclude)src/features/admin/woven/access-preview.tsx",
+          // Manager Resources hidden from everyone (the owner, 28 Nov 2026: "hide this to everyone since i think all
+          // inside are placeholders"): the page calls notFound() while MANAGER_RESOURCES_ENABLED is off
+          // (`src/config/manager-resources.ts`). That page only; no chat or form behaviour changes.
+          ":(exclude)src/app/(app)/resources/page.tsx",
         ]),
       ).toBe("");
       // CHANGED ON PURPOSE (Pau, 23 Nov 2026, archiving removed): forms are Draft or Finalized only, so

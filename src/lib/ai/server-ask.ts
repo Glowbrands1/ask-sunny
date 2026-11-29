@@ -48,6 +48,7 @@ import {
   cardPolicyOwnRequestEnabled,
   pastFormsBeforeLibraryEnabled,
   outOfDateIsTheProposalEnabled,
+  generalAdviceEnabled,
 } from "@/lib/config/chat-quality-flags";
 import { CLAUDE_MAX_TOKENS, RETRIEVAL } from "@/lib/config/models";
 import { approvedManualConfirmed, manualDisplayTitle } from "@/lib/forms/official-policy-manual";
@@ -209,8 +210,10 @@ import {
   extractUsedMarkers,
   stripMarkers,
   isCoachingFrameworkTitle,
+  withGeneralAdviceRule,
   type GroundingChunk,
 } from "./prompts";
+import { ASKS_FOR_WRITING, generalAdviceVerdict, restrictedTopic, settledGeneralAdvice, settledGeneralPractice } from "./general-advice";
 import { retrievalQueryFor } from "./retrieval-query";
 import { slotOnlyRetrievalTopic } from "./slot-only-turn";
 import { carriedPolicyTopic } from "./policy-carry-retrieval";
@@ -1987,7 +1990,14 @@ async function answerQuestionUntraced(
     ...(fewShot !== null ? { fewShot } : {}),
   });
   // MANAGER_NAME_NOT_EMPLOYEE_ENABLED: the manager's name is only for addressing them. See `manager-name-guard.ts`.
-  const system = withManagerNameRule(builtSystem);
+  const managerNamed = withManagerNameRule(builtSystem);
+  /*
+   * GENERAL_ADVICE_ENABLED (the owner, 28 Nov 2026): labelled general advice when the documents have nothing, never on a
+   * restricted topic (read from the manager's words this turn and the message before). Off, the prompt is unchanged.
+   */
+  const generalAdvice = generalAdviceEnabled();
+  const adviceWords = [[...request.history].reverse().find((turn) => turn.role === "user")?.content ?? "", request.question].map((part) => String(part)).join("\n");
+  const system = generalAdvice ? withGeneralAdviceRule(managerNamed, ACTIVE_BRAND.brandName, restrictedTopic(adviceWords, ACTIVE_BRAND.brandName)) : managerNamed;
 
   markStage("long_context");
   const longContext = longContextEnabled()
@@ -2146,7 +2156,39 @@ async function answerQuestionUntraced(
           ...(keepsRetrieval ? { keptMarkers: grounding.slice(assembled.mandatoryCount).map((chunk) => chunk.marker) } : {}),
         })
       : null;
-  const spoken = checked?.content ?? answer;
+  const checkedSpoken = checked?.content ?? answer;
+  /*
+   * GENERAL_ADVICE_ENABLED: the answer's general advice settled by code, as the agent loop's after its hand-back
+   * (`general-advice.ts`): a label on a restricted topic or beside a citation is cut (a restricted topic says "not in the
+   * documents" and HR or their manager), and uncited general advice on a turn with no other data gets the label.
+   */
+  const adviceVerdict = generalAdvice
+    ? generalAdviceVerdict({
+        reply: checkedSpoken,
+        words: adviceWords,
+        brand: ACTIVE_BRAND.brandName,
+        formTurn: Boolean(request.openForm),
+        sourceTitles: [...grounding.map((chunk) => chunk.documentTitle), ...(checked?.citations ?? []).map((citation) => citation.documentTitle)],
+        searchedOnly: (briefing?.present.length ?? 0) === 0 && formRecords === null && !employeeFacts?.block && reviewBlock?.figures !== true && !dataAddition.data && !(request.attachments?.length),
+        drafting: ASKS_FOR_WRITING.test(request.question),
+      })
+    : null;
+  const advised = adviceVerdict ? settledGeneralAdvice(checkedSpoken, adviceVerdict, ACTIVE_BRAND.brandName) : checkedSpoken;
+  /*
+   * GENERAL_ADVICE_ENABLED (the owner, 28 Nov 2026: "ok good" to the same rule for the older chat's unlabelled "as a
+   * general approach…" lines): unlabelled general practice is cut from a cited answer, a restricted topic or a form turn
+   * (the cited text and the closing form offer stay), and labelled in an answer that cites nothing (`general-advice.ts`).
+   */
+  const spoken = generalAdvice
+    ? settledGeneralPractice({
+        reply: advised,
+        words: adviceWords,
+        brand: ACTIVE_BRAND.brandName,
+        formTurn: Boolean(request.openForm),
+        sourceTitles: [...grounding.map((chunk) => chunk.documentTitle), ...(checked?.citations ?? []).map((citation) => citation.documentTitle)],
+        drafting: ASKS_FOR_WRITING.test(request.question),
+      })
+    : advised;
   const markers = extractUsedMarkers(spoken, grounding.map((chunk) => chunk.marker));
   // EXCERPT_EMPTY_CARD_DROP_ENABLED: no empty card, none labelled with the sibling company (`empty-card-drop.ts`).
   /*

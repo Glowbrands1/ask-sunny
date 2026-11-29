@@ -738,6 +738,11 @@ export interface ChatFormProposal {
    */
   priorActions?: string | null;
   /**
+   * The agent loop's Corrective Action card could not read this person's forms on file (audit, 28 Nov 2026): Create
+   * never writes "N/A" into Prior actions for it, and the box is left for the manager to check.
+   */
+  priorFormsUnread?: true;
+  /**
    * The policy the card cites, as its "**Policy:**" line reads after the label ("Late Opening Policy, JBA Policy
    * Manual p.15"). Set by the agent loop's propose_form, whose reply is the model's own words: Create sends this
    * card's policy, not whatever the reply's text says (`cardPolicyFor`). Optional; older cards read the reply.

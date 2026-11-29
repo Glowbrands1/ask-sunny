@@ -191,7 +191,7 @@ export const WHATS_NEW: readonly WhatsNewRelease[] = [
       {
         tag: "Improved",
         title: "Ask Sunny about more pages",
-        before: "Sunny could not answer questions about Bed Usage, Spa Engagement, Spa Wellness, Videos, Manager Resources or AI Training.",
+        before: "Sunny could not answer questions about Bed Usage, Spa Engagement, Spa Wellness, Videos or AI Training.",
         now: "Sunny reads those pages for you, with the same access you have, and says which period and data date each report figure is for.",
         howToUse: "Ask Sunny \"how many tans per bed are we doing this month?\" or \"is there a training video on cleaning the beds?\".",
         showMe: { href: "/chat", label: "Ask Sunny" },
