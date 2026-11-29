@@ -746,6 +746,8 @@ const NEW_FLAGS = [
   "OPEN_FORM_STATE_IN_LOOP_ENABLED",
   "SEPARATED_CARD_KEEPS_DATE_ENABLED",
   "NEXT_PUBLIC_UNANSWERED_TURN_ASK_AGAIN_ENABLED",
+  // Port of Ask Bubbles #187: PRIOR_ACTIONS_NO_COMMA (QA, 26 Oct 2026; default off): forced off with the others.
+  "PRIOR_ACTIONS_NO_COMMA_ENABLED",
 ] as const;
 
 const PROTECTED = [

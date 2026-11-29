@@ -1,5 +1,6 @@
 import {
   futurePriorRowDropEnabled,
+  priorActionsNoCommaEnabled,
   priorActionsNoSignedEnabled,
   priorActionsParseEnabled,
   priorRowNotOnIncidentDateEnabled,
@@ -9,7 +10,7 @@ import {
 } from "@/lib/config/chat-quality-flags";
 
 import { statesFirstOccurrence } from "./corrective-action-intake";
-import { correctedDates, datesInText, managerDatesForDraft, priorSteps } from "./form-date-answer";
+import { correctedDates, datesInText, datesInTextWithYearless, managerDatesForDraft, priorSteps } from "./form-date-answer";
 import { incidentDates } from "./incident-dates";
 import { priorSentenceFixFor } from "./prior-sentence-scope";
 import { OFFICIAL_POLICY_MANUAL } from "./official-policy-manual";
@@ -310,7 +311,8 @@ function sentenceSteps(notes: string, today: string): { iso: string; named: stri
     const earlier = priorStepPreviouslyEnabled() && EARLIER_STEP_LEAD.test(before);
     const given = [...before.matchAll(STEP_GIVEN)].some((match) => match.index + match[0].length >= step.start - 1) || STEP_THEN_GIVEN.test(after.slice(0, 20)) || earlier;
     if (!given) continue;
-    const dates = [...datesInText(after, today), ...dotDates(after, today)];
+    // PRIOR_ACTIONS_NO_COMMA_ENABLED: "… and gave a verbal on 10-21": a yearless dashed date after the step is its date.
+    const dates = [...(priorActionsNoCommaEnabled() ? datesInTextWithYearless(after, today) : datesInText(after, today)), ...dotDates(after, today)];
     const first = dates.filter((found) => found.iso <= today).sort((a, b) => a.index - b.index)[0];
     if (!first) continue;
     const manual = earlier ? MANUAL_NAMED.exec(after.slice(0, first.index)) : null;
@@ -321,11 +323,82 @@ function sentenceSteps(notes: string, today: string): { iso: string; named: stri
   return steps;
 }
 
+/*
+ * PRIOR_ACTIONS_NO_COMMA_ENABLED (port of Ask Bubbles #187; QA, 26 Oct 2026, both apps). The step reader (`priorSteps`,
+ * in the protected `form-date-answer.ts`) reads a labelled list, and with nothing but spaces between its items it took
+ * every word back to the label as the later item's own: "prior coaching verbal 6/25 written 7/28 no deduct" listed
+ * "Written warning — verbal 6/25 — 07/28/2026", and "verbal prior coachings 9/8 9/15 9/25" listed "Coaching — 9/8 9/15
+ * — 09/25/2026". The agent loop gives the model that reading as prior_steps_said, so the card and the saved form held
+ * it. With the flag on, a step holds only the words since the date before it: an item that names a step ("written")
+ * is that step with its own words, and a date with no words of its own is one more step under the label, with only its
+ * own date. Words that name no step (an account: "6/25 late again 7/28") are left as the reader gave them. Off, as
+ * before.
+ */
+type SaidStep = { iso: string; named: string; topic?: string; about?: string };
+
+function lastDateEnd(text: string, today: string): number | null {
+  const dates = datesInTextWithYearless(text, today);
+  return dates.length === 0 ? null : Math.max(...dates.map((found) => found.end));
+}
+
+function ownWordsOnly(step: SaidStep, today: string): SaidStep {
+  const end = lastDateEnd(step.named, today);
+  if (end === null) return step;
+  const own = step.named.slice(end);
+  const topicEnd = step.topic ? lastDateEnd(step.topic, today) : null;
+  const topic = step.topic && topicEnd !== null ? step.topic.slice(topicEnd).trim() : step.topic;
+  const rest: SaidStep = { iso: step.iso, named: own, ...(topic ? { topic } : {}), ...(step.about ? { about: step.about } : {}) };
+  if (namedStep(own)) return rest;
+  if (own.trim() !== "") return step;
+  // "prior coachings 9/8 9/15": a bare date after the label's dates, under the label.
+  const first = Math.min(...datesInTextWithYearless(step.named, today).map((found) => found.index));
+  return { iso: step.iso, named: step.named.slice(0, first), ...(step.about ? { about: step.about } : {}) };
+}
+
+/*
+ * PRIOR_ACTIONS_NO_COMMA_ENABLED: "… no call no show today. I coached her on 10-16 and gave a verbal on 10-21." The
+ * held coaching is an earlier step on a Corrective Action, with the first date after it (a few words between, no full
+ * stop), never another person's ("her coworker, not her") and never on a Coaching Form, where the coaching held is the
+ * form's own date. A held coaching governs only the words up to its own date, so the verbal after it keeps its date
+ * (`sentenceSteps`).
+ */
+const COACHED_HELD = /\b(?:i|we)\s+(?:(?:verbally|formally|also|already|then|just)\s+)?(?:coached|counsel(?:ed|led))\s+(?:her|him|them|the employee)\b/gi;
+const HELD_GAP = /^[^.;\n\d]{0,30}$/;
+const ANOTHER_PERSONS_STEP = /\b(?:her|his|their)\s+(?:co-?workers?|team\s*mates?|colleagues?|friends?|managers?|trainees?)\b|\bnot\s+(?:her|him|them)\b/i;
+const COACHING_FORM_NAMED = /\bcoaching\s+(?:form|document|doc)\b/i;
+
+function heldCoachingSteps(notes: string, today: string): SaidStep[] {
+  if (!notes || COACHING_FORM_NAMED.test(notes)) return [];
+  const steps: SaidStep[] = [];
+  for (const held of notes.matchAll(COACHED_HELD)) {
+    const after = notes.slice(held.index + held[0].length);
+    const first = datesInTextWithYearless(after, today).sort((a, b) => a.index - b.index)[0];
+    if (!first || first.iso >= today) continue;
+    const gap = after.slice(0, first.index);
+    if (!HELD_GAP.test(gap) || ANOTHER_PERSONS_STEP.test(gap)) continue;
+    steps.push({ iso: first.iso, named: held[0] });
+  }
+  return steps;
+}
+
+/** Each held coaching in its place by date: before the first step dated after it, else last. */
+function withHeldCoachings(steps: readonly SaidStep[], held: readonly SaidStep[]): SaidStep[] {
+  const out = [...steps];
+  for (const step of held) {
+    const at = out.findIndex((other) => other.iso > step.iso);
+    out.splice(at < 0 ? out.length : at, 0, step);
+  }
+  return out;
+}
+
 /** The steps the manager dated: `priorSteps`, and with PRIOR_STEP_SENTENCE_ENABLED a step told in a sentence. */
 function stepsSaid(notes: string, today: string): { iso: string; named: string; topic?: string; about?: string }[] {
-  const steps = priorSteps(notes, today);
+  const noComma = priorActionsNoCommaEnabled();
+  const read = priorSteps(notes, today);
+  const steps = noComma ? read.map((step) => ownWordsOnly(step, today)) : read;
   const have = new Set(steps.map((step) => step.iso));
-  const told = priorStepSentenceEnabled() ? [...steps, ...sentenceSteps(notes, today).filter((step) => !have.has(step.iso) && have.add(step.iso))] : steps;
+  const sentences = priorStepSentenceEnabled() ? [...steps, ...sentenceSteps(notes, today).filter((step) => !have.has(step.iso) && have.add(step.iso))] : steps;
+  const told = noComma ? withHeldCoachings(sentences, heldCoachingSteps(notes, today).filter((step) => !have.has(step.iso) && have.add(step.iso))) : sentences;
   // PRIOR_STEP_DATE_LIST_ENABLED: "coaching on 9/8/2026, 9/15/2026 and 9/25/2026" is a row per date.
   if (!priorStepDateListEnabled()) return told;
   return [...told, ...dateListSteps(notes, today).dated.filter((step) => !have.has(step.iso) && have.add(step.iso))];

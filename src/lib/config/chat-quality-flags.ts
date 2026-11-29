@@ -3730,6 +3730,19 @@ export function priorStepDateListEnabled(): boolean {
 }
 
 /**
+ * PRIOR_ACTIONS_NO_COMMA_ENABLED (port of Ask Bubbles #187, QA 26 Oct 2026; same flag in both apps; default off; read
+ * only with PRIOR_ACTIONS_PARSE_ENABLED, as there). "prior coaching verbal 6/25 written 7/28 no deduct" listed "Written
+ * warning — verbal 6/25 — 07/28/2026", "verbal prior coachings 9/8 9/15 9/25" listed "Coaching — 9/8 9/15 —
+ * 09/25/2026", and "… no call no show today. I coached her on 10-16 and gave a verbal on 10-21." listed neither step:
+ * these are the agent loop's prior_steps_said and its prior-date guard (`statedPriorActions`). On: a step holds only the
+ * words since the date before it, and a coaching the manager held, or a step a later clause of the sentence names, is
+ * read with its own date (`forms/prior-actions.ts`). Off, as before.
+ */
+export function priorActionsNoCommaEnabled(): boolean {
+  return envFlag("PRIOR_ACTIONS_NO_COMMA_ENABLED") && envFlag("PRIOR_ACTIONS_PARSE_ENABLED");
+}
+
+/**
  * PROPOSAL_MAKE_IT_ABOUT_ENABLED (coding 5, QA's Sunny flip-9 tester item 9, 8 Nov 2026; same flag in both apps;
  * default off). On a proposal card (no draft yet), "I need you to make it about showing up late and please list
  * the policy make the date for 10/14/26." was read as more account: the card's Observation and the drafting
