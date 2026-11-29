@@ -276,6 +276,7 @@ async function postChat(request: Request, progress?: ProgressChannel) {
       } else try {
         const parsedForLoop = parseAskRequest(body);
         let loopTools: readonly string[] = [];
+        let loopStopped = "";
         /* PR 6 item 5: the loop's tool steps as screen statuses (display only: never the reply, history or a trace). */
         progress?.enable();
         const looped = await (await import("@/lib/ai/agent-loop/run")).runAgentTurn({
@@ -295,6 +296,9 @@ async function postChat(request: Request, progress?: ProgressChannel) {
           onTools: (tools) => {
             loopTools = tools;
           },
+          onStopped: (stopped) => {
+            loopStopped = stopped;
+          },
           ...(progress ? { onProgress: (status: string) => progress.emit(status) } : {}),
         });
         /* What the turn carried that the loop reads another way (`loopCarriedOnly`): noted, never a reason to skip. */
@@ -303,7 +307,8 @@ async function postChat(request: Request, progress?: ProgressChannel) {
         if (loopTrace) loopTrace.slots = { ...(loopTrace.slots ?? {}), agent_loop_carried: carried };
         /* PR 4: the loop's turn is logged by the tools it actually called (never by the message text). */
         const { loopTurnCategory } = await import("@/lib/ai/agent-loop/turn-category");
-        await closeTurn(turnId, { category: loopTurnCategory(loopTools, looped), succeeded: true, latencyMs: Date.now() - askedAt });
+        /* Audit, 29 Nov 2026: a turn that ran out of time or failed is not a success, whatever reply it carries. */
+        await closeTurn(turnId, { category: loopTurnCategory(loopTools, looped), succeeded: loopStopped !== "timeout" && loopStopped !== "error", latencyMs: Date.now() - askedAt });
         /* The owner, 26 Nov 2026: a coaching how-to answer names the closest ready training video, or none (`ai/coaching-video.ts`). */
         const withVideo = await (await import("@/lib/ai/coaching-video")).withCoachingVideo(looped, { question: parsedForLoop.question, history: parsedForLoop.history, role: context.identity.role });
         return NextResponse.json({ ...withVideo, turnId });

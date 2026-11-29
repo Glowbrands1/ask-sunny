@@ -1,6 +1,7 @@
 import "server-only";
 
 import { createNotifications } from "@/lib/notifications/repository";
+import { notifyOps } from "@/lib/ops/alerts";
 import { getSupabaseAdmin } from "@/lib/supabase/server";
 
 /**
@@ -31,6 +32,14 @@ export async function ringBells(
     await createNotifications(rows.filter((row) => row.recipientEmail.length > 0));
   } catch (error) {
     console.error("[hr-approval] could not ring the bell", error instanceof Error ? error.message : error);
+    /* Audit, 29 Nov 2026: the step that rang it still succeeds, so the owner is told; the bell's kind only. */
+    const kinds = [...new Set(rows.map((row) => row.kind))].sort().join(", ");
+    await notifyOps({
+      kind: "hr_approval_bell_failed",
+      title: "HR approval: a bell could not be saved",
+      detail: `An HR approval bell could not be saved (${kinds || "no kind"}), so its recipient was not told.`,
+      href: HR_PENDING_TAB_HREF,
+    });
   }
 }
 

@@ -1,11 +1,13 @@
 import "server-only";
 
+import { notifyOps } from "@/lib/ops/alerts";
 import { getSupabaseAdmin } from "@/lib/supabase/server";
 
 import type { FormsActor } from "./access";
 import {
   HR_COMMENT_KIND,
   HR_DECISION_KIND,
+  HR_PENDING_TAB_HREF,
   HR_REQUEST_KIND,
   HR_SENT_KIND,
   HR_UPDATED_KIND,
@@ -219,7 +221,20 @@ export async function sendForHrApproval(
   // The sender's note is its own entry, so the history reads "sent it for approval", then "added a note" with the text.
   if (senderNote) await recordHrEvent(instanceId, "commented", actor.id, senderNote);
 
-  const [approvers, creator] = await Promise.all([listHrApprovers(), displayName(actor.id)]);
+  const [approversRead, creator] = await Promise.all([readHrApprovers(), displayName(actor.id)]);
+  const approvers = approversRead.ok ? approversRead.approvers : [];
+  /*
+   * Audit, 29 Nov 2026: the manager is told "Sent for HR approval" whatever happens here. When HR could not be read, or
+   * no other active approver exists, nobody's bell rings for this form: the owner is told, codes only.
+   */
+  if (!approversRead.ok || approvers.every((approver) => approver.id === actor.id)) {
+    await notifyOps({
+      kind: "hr_approval_request_not_rung",
+      title: "HR approval: a form was sent but no approver was told",
+      detail: !approversRead.ok ? "A form was sent for HR approval, but the approvers could not be read, so no bell rang (approvers_read_failed)." : "A form was sent for HR approval, but there is no other active HR approver to ring (no_approver).",
+      href: HR_PENDING_TAB_HREF,
+    });
+  }
   await ringBells(
     approvers
       .filter((approver) => approver.id !== actor.id)

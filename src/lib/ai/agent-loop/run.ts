@@ -325,6 +325,11 @@ export interface AgentTurnInput {
   readonly openFormId: string | null;
   /** PR 4: the names of the tools the turn called, once it has finished (the route logs the turn's category from them). */
   readonly onTools?: (tools: readonly string[]) => void;
+  /**
+   * How the turn ended (audit, 29 Nov 2026): the chat route closed a turn that ran out of time or failed as
+   * `succeeded: true`, so the answer rate read better than it was. Called once, before the reply is built.
+   */
+  readonly onStopped?: (stopped: "reply" | "step_limit" | "timeout" | "error") => void;
   /** PR 6 item 5: a short status as each tool starts, for the screen only (`progress.ts`); never the reply, history or trace. */
   readonly onProgress?: (status: string) => void;
   /** ANSWER_MODE_ON_LOOP: the answer mode the manager chose; Quick and Detailed add a length line, Detailed more room. */
@@ -1073,7 +1078,12 @@ async function loop(input: AgentTurnInput): Promise<AskResponse> {
         toolModelCalls += toolCalls;
         hiddenCalls += usesReviser(name, args) ? Math.min(toolCalls, reviserModelCalls()) : toolCalls;
         result = counted ? counted.value : { reason_code: "unknown_tool", error: `There is no tool named ${name}.` };
-      } catch {
+      } catch (error) {
+        /*
+         * Audit, 29 Nov 2026: a tool that threw was swallowed here with nothing logged, so the manager saw "That lookup
+         * failed just now." and nobody else ever knew. One structured line: the tool and the error's class name only.
+         */
+        console.error(JSON.stringify({ event: "agent_loop.tool_threw", level: "error", tool: name, error: error instanceof Error ? error.name : typeof error }));
         result = { reason_code: "tool_threw", error: "That lookup failed just now." };
       }
       /*
@@ -1931,6 +1941,7 @@ async function loop(input: AgentTurnInput): Promise<AskResponse> {
    * the manager saw an error that was never saved and the chat showed no reply for that turn on reload (managers saw blank
    * replies). It is now a normal reply, saved with the chat, saying plainly in one sentence that nothing was changed.
    */
+  input.onStopped?.(stoppedAt);
   const timedOutNothingDone = stoppedAt === "timeout" && !done;
   /*
    * The owner (29 Nov 2026): with MODEL_RETRY_ENABLED on, an overloaded model (529, "overloaded_error") says Sunny is

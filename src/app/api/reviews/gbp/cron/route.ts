@@ -6,6 +6,8 @@ import { SUPABASE_URL_ENV, supabaseSecretKeyConfigured } from "@/lib/config/serv
 import { readSyncMode } from "@/lib/reviews/gbp/config";
 import { buildGbpRuntime } from "@/lib/reviews/gbp/runtime";
 import { runGbpSync } from "@/lib/reviews/gbp/sync";
+import { notifyOps } from "@/lib/ops/alerts";
+import { cronThrewAlert, gbpSyncAlert } from "@/lib/ops/cron-alerts";
 
 /**
  * GET /api/reviews/gbp/cron — the scheduled reconciliation fallback.
@@ -48,6 +50,9 @@ async function handle(request: Request) {
       { requestedMode: "live", scope: "incremental", trigger: "cron" },
       await buildGbpRuntime(),
     );
+    /* A failed or partial run tells the owner before a manager notices stale reviews (audit, 29 Nov 2026). */
+    const alert = gbpSyncAlert(report);
+    if (alert) await notifyOps(alert);
     /* Counts only: no review text and no names leave through a cron response. */
     return NextResponse.json({
       status: report.status,
@@ -57,6 +62,7 @@ async function handle(request: Request) {
       failed: report.locations.filter((l) => l.status !== "ok").map((l) => ({ storeCode: l.storeCode, code: l.errorCode })),
     });
   } catch (error) {
+    await notifyOps(cronThrewAlert("google_reviews_gbp", error));
     return errorResponse(error, "reviews/gbp/cron");
   }
 }

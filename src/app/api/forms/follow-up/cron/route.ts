@@ -3,6 +3,8 @@ import { NextResponse } from "next/server";
 import { authorizeCronRequest, CRON_SECRET_ENV } from "@/lib/api/cron-auth";
 import { SUPABASE_URL_ENV, supabaseSecretKeyConfigured } from "@/lib/config/server-env";
 import { runFollowUpNotices } from "@/lib/forms/follow-up-notices";
+import { notifyOps } from "@/lib/ops/alerts";
+import { cronThrewAlert, followUpNoticesAlert } from "@/lib/ops/cron-alerts";
 
 /**
  * GET /api/forms/follow-up/cron — the daily follow-up notices (`follow-up-notices.ts`): the person who created a form
@@ -31,5 +33,15 @@ export async function GET(request: Request) {
       { status: 503 },
     );
   }
-  return NextResponse.json({ status: "sent", ...(await runFollowUpNotices()) });
+  let outcome;
+  try {
+    outcome = await runFollowUpNotices();
+  } catch (error) {
+    await notifyOps(cronThrewAlert("form_follow_up_notices", error));
+    throw error;
+  }
+  /* A manager who could not be rung is the owner's to know about before the follow-up date passes (audit, 29 Nov 2026). */
+  const alert = followUpNoticesAlert(outcome);
+  if (alert) await notifyOps(alert);
+  return NextResponse.json({ status: "sent", ...outcome });
 }
