@@ -25,24 +25,43 @@ export interface PinCandidate {
   href: string | null;
 }
 
-/** The ids, among these rows, that are pinned now. Fails open: if the forms cannot be read, nothing is pinned. */
-export async function pinnedIds(rows: readonly PinCandidate[]): Promise<Set<string>> {
+/** How many form ids one read asks for: a long `.in()` list makes a URL the database API refuses (audit, 28 Nov 2026). */
+const IDS_PER_READ = 100;
+
+/**
+ * The ids, among these rows, that are pinned now, or `ok: false` when the forms could not be read (audit, 28 Nov 2026,
+ * finding 8): logged `notifications.pinned_read_failed`. The form ids are read in pages of `IDS_PER_READ`.
+ */
+export async function readPinnedIds(rows: readonly PinCandidate[]): Promise<{ ok: true; ids: Set<string> } | { ok: false }> {
   const formOf = new Map<string, string>();
   for (const row of rows) {
     if (row.kind !== PINNED_REQUEST_KIND || !row.href) continue;
     const match = FORM_HREF.exec(row.href);
     if (match) formOf.set(row.id, match[1].toLowerCase());
   }
-  if (formOf.size === 0) return new Set();
-  const { data, error } = await getSupabaseAdmin()
-    .from("form_instances")
-    .select("id")
-    .in("id", [...new Set(formOf.values())])
-    .eq("hr_approval_state", "pending");
-  if (error) {
-    console.error("[notifications] could not read which forms still wait for HR:", error.message);
-    return new Set();
+  if (formOf.size === 0) return { ok: true, ids: new Set() };
+  const forms = [...new Set(formOf.values())];
+  const waiting = new Set<string>();
+  for (let start = 0; start < forms.length; start += IDS_PER_READ) {
+    const { data, error } = await getSupabaseAdmin()
+      .from("form_instances")
+      .select("id")
+      .in("id", forms.slice(start, start + IDS_PER_READ))
+      .eq("hr_approval_state", "pending");
+    if (error) {
+      console.warn(JSON.stringify({ event: "notifications.pinned_read_failed", error: error.message }));
+      return { ok: false };
+    }
+    for (const form of (data ?? []) as { id: string }[]) waiting.add(String(form.id).toLowerCase());
   }
-  const waiting = new Set(((data ?? []) as { id: string }[]).map((form) => String(form.id).toLowerCase()));
-  return new Set([...formOf].filter(([, form]) => waiting.has(form)).map(([id]) => id));
+  return { ok: true, ids: new Set([...formOf].filter(([, form]) => waiting.has(form)).map(([id]) => id)) };
+}
+
+/**
+ * The ids pinned now, for SHOWING the bell: if the forms cannot be read, nothing is shown as pinned (logged). Anything
+ * that CHANGES the bell (mark read, ×, Clear all) uses `readPinnedIds` and changes nothing when the read failed.
+ */
+export async function pinnedIds(rows: readonly PinCandidate[]): Promise<Set<string>> {
+  const read = await readPinnedIds(rows);
+  return read.ok ? read.ids : new Set();
 }

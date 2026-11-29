@@ -86,15 +86,29 @@ export async function listHrApprovers(): Promise<HrApproverAccount[]> {
   return read.ok ? read.approvers : [];
 }
 
-/** The email the bell addresses an account by, or null. */
-export async function accountEmail(appUserId: string): Promise<string | null> {
+/**
+ * The email the bell addresses an account by; null when the account has none. THROWS when the account could not be
+ * read (audit, 28 Nov 2026, finding 6), logged `account_email.read_failed`: a caller that must not count a failed read
+ * as "no recipient" (the follow-up notices) catches it and tries again on its next run.
+ */
+export async function accountEmailOrThrow(appUserId: string): Promise<string | null> {
+  let read: { data: unknown; error: { message?: string } | null };
   try {
-    const { data, error } = await getSupabaseAdmin().from("app_users").select("email").eq("id", appUserId).maybeSingle();
-    if (error || !data || typeof (data as { email?: unknown }).email !== "string") return null;
-    return ((data as { email: string }).email).trim().toLowerCase();
-  } catch {
-    return null;
+    read = await getSupabaseAdmin().from("app_users").select("email").eq("id", appUserId).maybeSingle();
+  } catch (error) {
+    read = { data: null, error: { message: error instanceof Error ? error.message : String(error) } };
   }
+  if (read.error) {
+    console.warn(JSON.stringify({ event: "account_email.read_failed", error: read.error.message ?? "unknown" }));
+    throw new Error(`Could not read the account's email: ${read.error.message ?? "unknown"}`);
+  }
+  const email = (read.data as { email?: unknown } | null)?.email;
+  return typeof email === "string" ? email.trim().toLowerCase() : null;
+}
+
+/** The email the bell addresses an account by, or null (also when the read failed; logged by `accountEmailOrThrow`). */
+export async function accountEmail(appUserId: string): Promise<string | null> {
+  return accountEmailOrThrow(appUserId).catch(() => null);
 }
 
 /**

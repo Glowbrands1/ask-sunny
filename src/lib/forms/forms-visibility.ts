@@ -48,8 +48,26 @@ export interface VisibilityIdentity {
   scope: AccessScope;
 }
 
+/**
+ * THE READS THAT FAILED (audit, 28 Nov 2026, finding 3): each lookup below still fails closed, to fewer salons, but now
+ * says so: the step is logged (`forms_visibility.read_failed`) and recorded here, so the page and the AI can say "couldn't
+ * load all forms just now" instead of showing fewer forms as if they were all.
+ */
+type Failures = string[];
+
+function failed(failures: Failures, step: string, error: unknown): void {
+  failures.push(step);
+  console.warn(
+    JSON.stringify({
+      event: "forms_visibility.read_failed",
+      step,
+      error: error instanceof Error ? error.message : typeof error === "string" ? error : String((error as { message?: unknown } | null)?.message ?? error),
+    }),
+  );
+}
+
 /** Whether an admin-managed designation grants this account all salons. Fails closed. */
-async function isDesignatedAllSalons(subject: string): Promise<boolean> {
+async function isDesignatedAllSalons(subject: string, failures: Failures): Promise<boolean> {
   try {
     const { data, error } = await getSupabaseAdmin()
       .from("forms_all_store_access")
@@ -57,8 +75,10 @@ async function isDesignatedAllSalons(subject: string): Promise<boolean> {
       .eq("app_user_id", subject)
       .is("revoked_at", null)
       .maybeSingle();
+    if (error) failed(failures, "forms_all_store_access", error);
     return !error && data !== null;
-  } catch {
+  } catch (error) {
+    failed(failures, "forms_all_store_access", error);
     return false;
   }
 }
@@ -69,13 +89,14 @@ interface WovenEmployee {
 }
 
 /** The Woven employee behind this account, and the primary salon it maps to. */
-async function wovenEmployee(subject: string): Promise<WovenEmployee | null> {
+async function wovenEmployee(subject: string, failures: Failures): Promise<WovenEmployee | null> {
   try {
     const { data, error } = await getSupabaseAdmin()
       .from("employee_access_preview")
       .select("employee_id, mapped_primary_salon_number")
       .eq("app_user_id", subject)
       .limit(2);
+    if (error) failed(failures, "employee_access_preview", error);
     if (error || !data || data.length !== 1) return null;
     const row = data[0] as { employee_id?: unknown; mapped_primary_salon_number: unknown };
     const number = row.mapped_primary_salon_number;
@@ -83,7 +104,8 @@ async function wovenEmployee(subject: string): Promise<WovenEmployee | null> {
       employeeId: typeof row.employee_id === "string" && row.employee_id.length > 0 ? row.employee_id : null,
       primarySalon: typeof number === "string" && number.length > 0 ? `loc-${number}` : null,
     };
-  } catch {
+  } catch (error) {
+    failed(failures, "employee_access_preview", error);
     return null;
   }
 }
@@ -94,7 +116,7 @@ async function wovenEmployee(subject: string): Promise<WovenEmployee | null> {
  * salon. An unmapped location names no salon and is skipped; any lookup
  * failure returns nothing, so the reader falls back to their primary salon.
  */
-async function wovenAffiliatedSalons(employeeId: string): Promise<string[]> {
+async function wovenAffiliatedSalons(employeeId: string, failures: Failures): Promise<string[]> {
   try {
     const supabase = getSupabaseAdmin();
     const today = businessToday();
@@ -104,6 +126,7 @@ async function wovenAffiliatedSalons(employeeId: string): Promise<string[]> {
       .eq("employee_id", employeeId)
       .eq("active", true)
       .limit(200);
+    if (affiliations.error) failed(failures, "employee_location_affiliations", affiliations.error);
     if (affiliations.error || !affiliations.data) return [];
     const wovenIds = (affiliations.data as { woven_location_id: unknown; expires_on: unknown }[])
       .filter((row) => typeof row.expires_on !== "string" || row.expires_on >= today)
@@ -117,6 +140,7 @@ async function wovenAffiliatedSalons(employeeId: string): Promise<string[]> {
       .in("woven_location_id", wovenIds)
       .eq("status", "mapped")
       .limit(200);
+    if (mapped.error) failed(failures, "woven_location_map", mapped.error);
     if (mapped.error || !mapped.data) return [];
     const salonIds = (mapped.data as { salon_id: unknown }[])
       .map((row) => row.salon_id)
@@ -124,12 +148,14 @@ async function wovenAffiliatedSalons(employeeId: string): Promise<string[]> {
     if (salonIds.length === 0) return [];
 
     const salons = await supabase.from("salons").select("salon_number").in("id", salonIds).limit(200);
+    if (salons.error) failed(failures, "salons", salons.error);
     if (salons.error || !salons.data) return [];
     return (salons.data as { salon_number: unknown }[])
       .map((row) => row.salon_number)
       .filter((number): number is string => typeof number === "string" && number.length > 0)
       .map((number) => `loc-${number}`);
-  } catch {
+  } catch (error) {
+    failed(failures, "woven_affiliations", error);
     return [];
   }
 }
@@ -139,7 +165,7 @@ async function wovenAffiliatedSalons(employeeId: string): Promise<string[]> {
  * region the roster names them on (`roster-manager.ts`; Pau, 26 Nov 2026 —
  * "she should though"). Reads the account's own email and name. Fails closed.
  */
-async function rosterAreaSalons(identity: VisibilityIdentity): Promise<string[]> {
+async function rosterAreaSalons(identity: VisibilityIdentity, failures: Failures): Promise<string[]> {
   if (identity.role !== "district_manager" && identity.role !== "regional_manager") return [];
   try {
     const { data, error } = await getSupabaseAdmin()
@@ -147,6 +173,7 @@ async function rosterAreaSalons(identity: VisibilityIdentity): Promise<string[]>
       .select("email, display_name")
       .eq("id", identity.subject)
       .maybeSingle();
+    if (error) failed(failures, "app_users", error);
     if (error || !data) return [];
     const row = data as { email?: unknown; display_name?: unknown };
     const scope = rosterScopeForManager(
@@ -155,15 +182,27 @@ async function rosterAreaSalons(identity: VisibilityIdentity): Promise<string[]>
       typeof row.display_name === "string" ? row.display_name : null,
     );
     return scope ? authorizedSalonIds(scope) : [];
-  } catch {
+  } catch (error) {
+    failed(failures, "app_users", error);
     return [];
   }
 }
 
 /** The scope this verified identity may READ forms under. */
-export async function resolveFormsVisibility(identity: VisibilityIdentity): Promise<AccessScope> {
+/**
+ * `onIncomplete` is called when a lookup behind the scope failed: the scope may then be narrower than this person's real
+ * access, and whoever shows the forms says it could not load all of them. Never called when every read worked.
+ */
+export async function resolveFormsVisibility(identity: VisibilityIdentity, options: { onIncomplete?: () => void } = {}): Promise<AccessScope> {
+  const failures: Failures = [];
+  const scope = await visibilityWith(identity, failures);
+  if (failures.length > 0) options.onIncomplete?.();
+  return scope;
+}
+
+async function visibilityWith(identity: VisibilityIdentity, failures: Failures): Promise<AccessScope> {
   if (canAccessAdminConsole(identity.role)) return ALL_SALONS;
-  if (await isDesignatedAllSalons(identity.subject)) return ALL_SALONS;
+  if (await isDesignatedAllSalons(identity.subject, failures)) return ALL_SALONS;
 
   /*
    * A `salon` scope IS a store assignment, so its salons are honoured as
@@ -177,9 +216,9 @@ export async function resolveFormsVisibility(identity: VisibilityIdentity): Prom
    */
   const { scope } = identity;
   const assigned =
-    scope && scope.level !== "global" ? authorizedSalonIds(scope) : await rosterAreaSalons(identity);
-  const woven = await wovenEmployee(identity.subject);
-  const affiliated = woven?.employeeId ? await wovenAffiliatedSalons(woven.employeeId) : [];
+    scope && scope.level !== "global" ? authorizedSalonIds(scope) : await rosterAreaSalons(identity, failures);
+  const woven = await wovenEmployee(identity.subject, failures);
+  const affiliated = woven?.employeeId ? await wovenAffiliatedSalons(woven.employeeId, failures) : [];
   const salons = [
     ...new Set([...assigned, ...(woven?.primarySalon ? [woven.primarySalon] : []), ...affiliated]),
   ];

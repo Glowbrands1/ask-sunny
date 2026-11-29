@@ -16,7 +16,7 @@ import { businessToday, formatBusinessTime } from "@/lib/business-date";
 import { appConfig } from "./app-config";
 import { isoDate, monthDayToIso, readDates, sameDate, withoutDates, type ReadDate } from "./dates";
 import { candidateNameWords, chatFormsActor, formDateRangeFromInput, formKindFromText, ofKind } from "@/lib/forms/chat-form-records";
-import { formsOnFileSameDay, sameDayOnFileQuestion, type SameDayOnFile } from "@/lib/forms/same-incident";
+import { formsOnFileSameDay, sameDayOnFileQuestion, SameIncidentUncheckedError, sameIncidentUncheckedLine, type SameDayOnFile } from "@/lib/forms/same-incident";
 import { CURRENT_MESSAGE_ID, holdsPhrase, identifiedTurns, readEvidence, verifyEvidence, withoutMessageIdTags, type IdentifiedTurn } from "./evidence";
 import { personNamedInRequest, requestStart } from "./person-in-request";
 import { keptFormDate } from "./kept-form-date";
@@ -2015,6 +2015,7 @@ async function findFormsInPeriod(context: ToolContext, input: { form?: unknown; 
   const actor = await chatFormsActor(context.actor).catch(() => undefined);
   if (actor === undefined) return { reason_code: "read_failed", error: `${appConfig().formsPageName} could not be read just now. Say so; do not say there are no forms.` };
   if (actor === null) return { reason_code: "scope", error: `This manager's role cannot view ${appConfig().formsPageName}, so past forms cannot be listed.` };
+  if (actor.visibilityIncomplete) visibilityIncompleteFor.add(context);
   try {
     const read = await listInstances(PERIOD_READ_LIMIT, {
       ...instanceListFilterFor(actor),
@@ -2080,6 +2081,7 @@ async function findFormsByTopic(context: ToolContext, input: { form?: unknown; d
   const actor = await chatFormsActor(context.actor).catch(() => undefined);
   if (actor === undefined) return { reason_code: "read_failed", error: `${appConfig().formsPageName} could not be read just now. Say so; do not say there are no forms.` };
   if (actor === null) return { reason_code: "scope", error: `This manager's role cannot view ${appConfig().formsPageName}, so past forms cannot be searched.` };
+  if (actor.visibilityIncomplete) visibilityIncompleteFor.add(context);
   try {
     const read = await listInstances(PERIOD_READ_LIMIT, {
       ...instanceListFilterFor(actor),
@@ -2130,7 +2132,21 @@ async function findFormsByTopic(context: ToolContext, input: { form?: unknown; d
   }
 }
 
-export async function findPastForms(context: ToolContext, input: { employee_name?: unknown; form?: unknown; date?: unknown; date_from?: unknown; date_to?: unknown; about?: unknown; forms_on_file_evidence?: unknown; open?: unknown }, effects?: ToolEffects): Promise<ToolResult> {
+/** The turns whose forms visibility could not be fully read (audit, 28 Nov 2026, finding 3), for find_past_forms' note. */
+const visibilityIncompleteFor = new WeakSet<ToolContext>();
+
+/**
+ * find_past_forms, and when a lookup behind whose forms this manager reads failed (`visibilityIncomplete`), a plain note
+ * that the list may be missing forms (finding 3). Unchanged when every read worked.
+ */
+export async function findPastForms(context: ToolContext, input: Parameters<typeof findPastFormsRead>[1], effects?: ToolEffects): Promise<ToolResult> {
+  visibilityIncompleteFor.delete(context);
+  const result = await findPastFormsRead(context, input, effects);
+  if (!visibilityIncompleteFor.has(context) || "reason_code" in result) return result;
+  return { ...result, visibility_incomplete: `Some of the ${appConfig().locationWord}s this manager can see could not be checked just now, so these forms may not be all of them. Say so plainly; never say a form does not exist because it is not listed.` };
+}
+
+async function findPastFormsRead(context: ToolContext, input: { employee_name?: unknown; form?: unknown; date?: unknown; date_from?: unknown; date_to?: unknown; about?: unknown; forms_on_file_evidence?: unknown; open?: unknown }, effects?: ToolEffects): Promise<ToolResult> {
   const typed = typeof input.employee_name === "string" ? input.employee_name.trim() : "";
   /* FORM_TOPIC_SEARCH_ENABLED (Pau, 21 Nov 2026): a topic with no employee searches every visible form's saved text. */
   const topicAsked = typed === "" && input.open !== true && typeof input.about === "string" && input.about.trim() !== "";
@@ -2163,6 +2179,7 @@ export async function findPastForms(context: ToolContext, input: { employee_name
   const actor = await chatFormsActor(context.actor).catch(() => undefined);
   if (actor === undefined) return { reason_code: "read_failed", error: `${appConfig().formsPageName} could not be read just now. Say so; do not say there are no forms.` };
   if (actor === null) return { reason_code: "scope", error: `This manager's role cannot view ${appConfig().formsPageName}, so past forms cannot be listed.` };
+  if (actor.visibilityIncomplete) visibilityIncompleteFor.add(context);
   /*
    * Batch G (QA's addition 2): the typed name is one roster person's preferred or legal name, so forms under the other
    * one are theirs too ("Jo Quill" finds the forms filed as "Josephine Quill"). Never another roster person's.
@@ -3277,8 +3294,10 @@ async function finalizedPriorsOnFile(context: ToolContext, person: RosterEmploye
 }
 
 /* Port of Ask Bubbles #1123 (Pau's review, 24 Nov 2026 PHT, via QA): this person's form of this kind on file for one date (`same-incident.ts`), by roster id as find_past_forms reads them. The open form being edited is not another one. */
-async function sameDayFormsOnFile(context: ToolContext, person: RosterEmployee, roster: readonly RosterEmployee[], templateKey: string, formDate: string): Promise<SameDayOnFile[]> {
-  const actor = await chatFormsActor(context.actor).catch(() => undefined);
+/* Null when the forms on file could not be read (audit, 28 Nov 2026, finding 5): the card says it could not check. */
+async function sameDayFormsOnFile(context: ToolContext, person: RosterEmployee, roster: readonly RosterEmployee[], templateKey: string, formDate: string): Promise<SameDayOnFile[] | null> {
+  const actor = await chatFormsActor(context.actor).catch(() => "failed" as const);
+  if (actor === "failed") return null;
   if (!actor) return [];
   const names = fullNamesOf(person);
   return formsOnFileSameDay(actor, {
@@ -3287,6 +3306,9 @@ async function sameDayFormsOnFile(context: ToolContext, person: RosterEmployee, 
     templateKey,
     formDate,
     except: [context.openFormId],
+  }).catch((error: unknown) => {
+    if (error instanceof SameIncidentUncheckedError) return null;
+    throw error;
   });
 }
 
@@ -6158,6 +6180,18 @@ export async function proposeForm(
   const sameDayDate = card.formDate ?? null;
   if (sameDayKinds.has(template.key) && sameDayDate && sameDayPerson && !onScreenSameDay && !separateStated) {
     const onFile = await sameDayFormsOnFile(context, sameDayPerson, read.kind === "read" ? read.roster : [], template.key, sameDayDate);
+    /*
+     * THE FORMS ON FILE COULD NOT BE READ (audit, 28 Nov 2026, finding 5): it is not known whether this incident is
+     * already on file, so the card is not made, never silently; the reply says it could not check and to try again.
+     */
+    if (onFile === null) {
+      const ask = sameIncidentUncheckedLine(replyNameFor(card.employeeName ?? employee.name, read.kind === "read" ? read.roster : [], extractEmployeeNames(managerTurns(context)), employee.id ?? null), card.templateName ?? template.name, sameDayDate);
+      effects.replyMustAsk = ask;
+      return {
+        reason_code: "same_incident_unchecked", error: `The forms on file could not be read just now, so it is not known whether ${employee.name} already has this form for ${sameDayDate}. The card was not made. Say so and end your reply with ask_exactly, exactly; never say there is none on file.`,
+        ask_exactly: ask,
+      };
+    }
     if (onFile.length > 0) {
       const ask = sameDayOnFileQuestion(replyNameFor(card.employeeName ?? employee.name, read.kind === "read" ? read.roster : [], extractEmployeeNames(managerTurns(context)), employee.id ?? null), card.templateName ?? template.name, onFile);
       effects.replyMustAsk = ask;

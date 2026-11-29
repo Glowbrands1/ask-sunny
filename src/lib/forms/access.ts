@@ -67,6 +67,11 @@ export interface FormsActor {
    */
   visibility: AccessScope | null;
   /**
+   * A lookup behind `visibility` failed (audit, 28 Nov 2026, finding 3), so it may be narrower than this person's real
+   * access: whoever shows forms read under it says it could not load all of them. Absent when every read worked.
+   */
+  visibilityIncomplete?: true;
+  /**
    * Set in preview mode to the permission this call WOULD have needed, when the
    * preview role does not carry it. Recorded rather than refused — see
    * `authorizeForms`.
@@ -127,13 +132,17 @@ export async function authorizeForms(
 ): Promise<FormsActor> {
   if (!isDemoMode()) {
     const context = await authorizeRequest(request, permission);
+    let incomplete = false;
+    const visibility = context.identity.verified ? await resolveFormsVisibility(context.identity, { onIncomplete: () => (incomplete = true) }) : null;
     return {
       id: context.identity.subject,
       role: context.identity.role,
       // The whole point of this remediation: the assignment travels with the
       // actor, so a form-creating path can check it.
       scope: context.identity.scope,
-      visibility: context.identity.verified ? await resolveFormsVisibility(context.identity) : null,
+      visibility,
+      // A lookup behind the visibility failed (audit, 28 Nov 2026, finding 3): the list says it could not load all forms.
+      ...(incomplete ? { visibilityIncomplete: true as const } : {}),
       // `authorizeRequest` refuses anything a production-grade provider did not
       // vouch for, so reaching here means the identity really was verified —
       // but the flag is carried from the identity rather than asserted, so the

@@ -97,6 +97,7 @@ import {
   payrollDeductChecked,
 } from "@/lib/forms/payroll-deduct";
 import type { Permission } from "@/types";
+import { FORMS_VISIBILITY_INCOMPLETE_NOTICE } from "@/lib/forms/page-scope";
 
 /**
  * GET    /api/forms/instances   Form Monitoring's history, and what a demo
@@ -166,6 +167,8 @@ export async function GET(request: Request) {
         deletable: visibleInstances(actor, sweep.deletable).length,
         protected: visibleInstances(actor, sweep.protected).length,
       },
+      // A lookup behind whose forms failed (audit, 28 Nov 2026, finding 3): the list may be missing forms, and says so.
+      ...(actor.visibilityIncomplete ? { visibilityIncomplete: true, notice: FORMS_VISIBILITY_INCOMPLETE_NOTICE } : {}),
     });
   } catch (error) {
     return errorResponse(error, "forms/instances");
@@ -307,20 +310,30 @@ export async function POST(request: Request) {
       const sameDayKinds = settledNames ? settledNames.sameIncidentKinds() : new Set<string>();
       const saveDate = isIsoCalendarDate(body.formDate) ? body.formDate : businessToday();
       if (settlement && sameDayKinds.has(body.templateKey) && settlement.sameIncidentChecked !== saveDate) {
-        const [{ formsOnFileSameDay, sameDayOnFileQuestion }, { candidateNameWords }, { samePerson }] = await Promise.all([
+        const [{ formsOnFileSameDay, sameDayOnFileQuestion, SameIncidentUncheckedError, sameIncidentUncheckedMessage }, { candidateNameWords }, { samePerson }] = await Promise.all([
           import("@/lib/forms/same-incident"),
           import("@/lib/forms/chat-form-records"),
           import("@/lib/forms/proposal"),
         ]);
         const cardName = body.employeeName ?? "";
+        const first = cardName.trim().split(/\s+/)[0] || cardName;
+        /*
+         * THE FORMS ON FILE COULD NOT BE READ (audit, 28 Nov 2026, finding 5): nothing is created, and the manager is
+         * told to try again (503), never a second form for the same incident made without the question.
+         */
         const onFile = await formsOnFileSameDay(actor, {
           nameWords: candidateNameWords(cardName),
           isPerson: (name) => samePerson(name, cardName) || settlement.isSettledName(name),
           templateKey: body.templateKey,
           formDate: saveDate,
+        }).catch((error: unknown) => {
+          if (error instanceof SameIncidentUncheckedError) return null;
+          throw error;
         });
+        if (onFile === null) {
+          return NextResponse.json({ error: sameIncidentUncheckedMessage(first, template.name, saveDate), code: "same_incident_unchecked" }, { status: 503 });
+        }
         if (onFile.length > 0) {
-          const first = cardName.trim().split(/\s+/)[0] || cardName;
           return NextResponse.json({ error: sameDayOnFileQuestion(first, template.name, onFile), code: "same_incident_on_file" }, { status: 409 });
         }
       }

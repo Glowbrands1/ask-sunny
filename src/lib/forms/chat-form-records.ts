@@ -599,6 +599,10 @@ export const FORM_RECORDS_UNAVAILABLE_BLOCK = `${FORM_RECORDS_HEADING}
 
 Form Monitoring could not be read for this question. Say you could not check Form Monitoring just now and that the manager can look in Forms → Form Monitoring directly. Never guess whether any form exists.`;
 
+/** Added to the block when a lookup behind whose forms failed (audit, 28 Nov 2026, finding 3). */
+export const FORM_RECORDS_VISIBILITY_INCOMPLETE =
+  "Some of the salons this manager can see could not be checked just now, so the forms above may not be all of them. Say so plainly; never say a form does not exist or that there are none because it is not listed.";
+
 /* ---------------------------------------------------------------- loader --- */
 
 /** The authenticated caller, as this lookup needs it. */
@@ -620,17 +624,23 @@ export const FORM_RECORDS_PERMISSION = "view_form_monitoring" as const;
 export async function chatFormsActor(actor: FormRecordsActor): Promise<FormsActor | null> {
   if (!actor.verified || !actor.subject || !actor.role || !actor.scope) return null;
   if (!hasPermission(activePermissionMatrix(), actor.role, FORM_RECORDS_PERMISSION)) return null;
-  const visibility = await resolveFormsVisibility({
-    subject: actor.subject,
-    role: actor.role,
-    scope: actor.scope,
-  });
+  let incomplete = false;
+  const visibility = await resolveFormsVisibility(
+    {
+      subject: actor.subject,
+      role: actor.role,
+      scope: actor.scope,
+    },
+    { onIncomplete: () => (incomplete = true) },
+  );
   return {
     id: actor.subject,
     role: actor.role,
     verified: true,
     scope: actor.scope,
     visibility,
+    // A lookup behind the visibility failed (audit, 28 Nov 2026, finding 3): the AI says it could not load all forms.
+    ...(incomplete ? { visibilityIncomplete: true as const } : {}),
     hrApprover: await resolveHrApprover(actor.subject),
   };
 }
@@ -680,6 +690,8 @@ export async function loadFormRecords(input: {
   try {
     const formsActor = (await chatFormsActor(actor))!;
     const visibility = formsActor.visibility!;
+    // A lookup behind whose forms failed (audit, 28 Nov 2026, finding 3): the block says the list may be missing forms.
+    const noted = (block: string) => (formsActor.visibilityIncomplete ? `${block}\n\n${FORM_RECORDS_VISIBILITY_INCOMPLETE}` : block);
     const filter = instanceListFilterFor(formsActor);
 
     const narrowing = input.narrowFromQuestion === true || input.range != null || input.kind != null;
@@ -716,7 +728,7 @@ export async function loadFormRecords(input: {
         const counted = allMatches
           ? { counts: countFormsOnFile([...allMatches.named, ...allMatches.possible]), listed: matches.named.length + matches.possible.length, of: allMatches.named.length + allMatches.possible.length, complete: found.length < COUNTED_READ_LIMIT }
           : null;
-        return { block: renderFormRecordsBlock({ visibility, words, matches, recent: [], today, viewerId, narrowed: counting && narrowed ? { ...narrowed, limit: NARROWED_LIMIT } : narrowed, counted }) };
+        return { block: noted(renderFormRecordsBlock({ visibility, words, matches, recent: [], today, viewerId, narrowed: counting && narrowed ? { ...narrowed, limit: NARROWED_LIMIT } : narrowed, counted })) };
       }
     }
 
@@ -728,7 +740,7 @@ export async function loadFormRecords(input: {
         ? [...found].sort((a, b) => (b.formDate ?? "").localeCompare(a.formDate ?? "") || a.employeeName.localeCompare(b.employeeName)).slice(0, NARROWED_LIMIT)
         : found.slice(0, NARROWED_LIMIT);
       const counted = counting ? { counts: countFormsOnFile(found), listed: rows.length, of: found.length, complete: read.length < COUNTED_READ_LIMIT } : null;
-      return { block: renderFormRecordsBlock({ viewerId, visibility, words, matches: null, recent: rows, today, narrowed: counting ? { ...narrowed, limit: counted!.complete ? Number.POSITIVE_INFINITY : NARROWED_LIMIT } : narrowed, counted }) };
+      return { block: noted(renderFormRecordsBlock({ viewerId, visibility, words, matches: null, recent: rows, today, narrowed: counting ? { ...narrowed, limit: counted!.complete ? Number.POSITIVE_INFINITY : NARROWED_LIMIT } : narrowed, counted })) };
     }
 
     const recent = visibleInstances(formsActor, await listInstances(privateAwareLimit(RECENT_LIMIT), filter)).slice(0, RECENT_LIMIT);
@@ -739,7 +751,7 @@ export async function loadFormRecords(input: {
      */
     const named = words.length > 0 && looksLikeItNamesSomebody(nameSource);
     return {
-      block: renderFormRecordsBlock({
+      block: noted(renderFormRecordsBlock({
         viewerId,
         visibility,
         words,
@@ -747,7 +759,7 @@ export async function loadFormRecords(input: {
         recent,
         today,
         narrowed: named ? narrowed : null,
-      }),
+      })),
     };
   } catch {
     return { block: FORM_RECORDS_UNAVAILABLE_BLOCK };
