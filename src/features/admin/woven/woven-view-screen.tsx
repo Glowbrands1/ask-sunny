@@ -64,6 +64,8 @@ export function WovenViewScreen({
         <AccessPreview
           planState={content.data.plan}
           accessMode={content.data.accessMode}
+          accessModeProblem={content.data.accessModeProblem ?? null}
+          lastApplyRun={content.data.lastApplyRun ?? null}
           actionFilter={content.data.actionFilter}
           loginEmailDomains={content.data.loginEmailDomains}
           sampleRows={content.data.sampleRows}

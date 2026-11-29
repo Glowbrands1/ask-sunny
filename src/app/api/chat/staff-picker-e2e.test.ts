@@ -50,6 +50,8 @@ const state = vi.hoisted(() => ({
   toolCalls: 0,
   chatModelCalls: 0,
   directory: [] as unknown[],
+  /** A directory outage, as production has it: the never-throwing readers give nothing, `readScopedRoster` throws. */
+  rosterFails: false,
 }));
 
 vi.mock("@/lib/supabase/server", () => ({ getSupabaseAdmin: () => fakeSupabase(store) }));
@@ -283,12 +285,16 @@ vi.mock("@/lib/forms/employee-roster", async (importOriginal) => {
     readDirectoryFacts: async (scope: AccessScope | null) =>
       // No position on record unless the case gives one: the title is the manager's or asked.
       // Woven's position for each person, as the directory read returns it.
-      actual.scopeRoster(state.directory as never, scope).map((person) => ({
+      (state.rosterFails ? [] : actual.scopeRoster(state.directory as never, scope)).map((person) => ({
         ...person,
         title: (state.directory as { id: string; positionName?: string | null }[]).find((row) => row.id === person.id)?.positionName ?? null,
         primaryLocationName: "Kearney",
       })),
-    loadScopedRoster: async (scope: AccessScope | null) => actual.scopeRoster(state.directory as never, scope),
+    loadScopedRoster: async (scope: AccessScope | null) => (state.rosterFails ? [] : actual.scopeRoster(state.directory as never, scope)),
+    readScopedRoster: async (scope: AccessScope) => {
+      if (state.rosterFails) throw new Error("The employee directory could not be read.");
+      return actual.scopeRoster(state.directory as never, scope);
+    },
   };
 });
 
@@ -743,4 +749,48 @@ describe("STAFF_PICKER_STORE_TITLES: the salon's staff, not the office", () => {
 
 afterEach(() => {
   said.answer = null;
+  state.rosterFails = false;
+});
+
+/*
+ * PORTED FROM THE SIBLING APP (its audit of 29 Nov 2026, item 5): the picker runs before the agent loop, and its readers
+ * never throw, so "a coaching form for my whole staff" while the directory could not be read said "I couldn't find
+ * anyone on the directory for **<salon>**". The manager's words, through POST /api/chat.
+ */
+describe('"a coaching form for my whole staff" while the staff list cannot be read', () => {
+  const ASK = "a coaching form for my whole staff";
+
+  it("says the staff list couldn't be checked right now and to try again, never that nobody is at the salon", async () => {
+    flags(true);
+    directory();
+    setScope(LOCATION_SCOPE);
+    state.rosterFails = true;
+    state.toolCalls = 0;
+    state.chatModelCalls = 0;
+    const reply = await new Thread().say(ASK, { templateKey: "coaching" });
+    expect(reply.formProposal).toBeUndefined();
+    expect(reply.content, reply.content).toMatch(/staff list couldn't be checked right now/);
+    expect(reply.content, reply.content).toMatch(/try again in a moment/);
+    expect(reply.content, reply.content).toContain("**NE Kearney**");
+    expect(reply.content, reply.content).not.toMatch(/couldn't find anyone/);
+    expect(state.toolCalls + state.chatModelCalls).toBe(0);
+  });
+
+  it("the list reads again once the directory answers: the salon's staff, as before", async () => {
+    flags(true);
+    directory();
+    setScope(LOCATION_SCOPE);
+    const reply = await new Thread().say(ASK, { templateKey: "coaching" });
+    expect(reply.content).toContain("Marnie Holloway");
+    expect(reply.content).not.toMatch(/couldn't be checked/);
+  });
+
+  it("a salon the directory reads with nobody on it is still \"couldn't find anyone\" (an empty salon is not an outage)", async () => {
+    flags(true);
+    state.directory = [];
+    setScope(LOCATION_SCOPE);
+    const reply = await new Thread().say(ASK, { templateKey: "coaching" });
+    expect(reply.content, reply.content).toMatch(/couldn't find anyone on the directory for \*\*NE Kearney\*\*/);
+    expect(reply.content).not.toMatch(/couldn't be checked/);
+  });
 });

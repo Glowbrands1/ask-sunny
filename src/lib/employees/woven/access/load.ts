@@ -9,6 +9,7 @@ import { classifyStatusError } from "../status";
 import { plannerAccount, plannerEmployee, plannerLocation, plannerPosition } from "./adapters";
 import { buildAccessPlan, type AccessPlan } from "./build";
 import type { DirectoryRunFacts, MappingCounts } from "./guards";
+import { appliedFromCounts, type LastApplyRun, type LastApplyRunState } from "./last-apply-run";
 import { readNewHireConfig } from "./new-hire";
 import { readPositionSyncConfig } from "@/lib/admin/position-sync";
 import type { AuthOnlyUser } from "./types";
@@ -107,4 +108,50 @@ export async function loadAccessPlan(now: Date = new Date()): Promise<AccessPlan
     },
     { runs: runFacts.runs, mappingBaseline, directoryRunId: runFacts.latestSuccessId, now },
   );
+}
+
+/**
+ * THE LATEST APPLY RUN, as it really went (owner, 29 Nov 2026): the run row and its failed steps' codes, for the
+ * Access Preview. Never throws: a read that fails is `unavailable`, said on the page, never "no run".
+ */
+export async function loadLastApplyRun(): Promise<LastApplyRunState> {
+  try {
+    const db = getSupabaseAdmin();
+    const { data, error } = await db
+      .from("employee_access_runs")
+      .select("id, status, guard_codes, counts, created_at, finished_at")
+      .eq("mode", "apply")
+      .order("created_at", { ascending: false })
+      .limit(1);
+    if (error) return { state: "unavailable" };
+    const row = (data ?? [])[0] as
+      | { id: string; status: LastApplyRun["status"]; guard_codes: string[] | null; counts: unknown; created_at: string; finished_at: string | null }
+      | undefined;
+    if (!row) return { state: "ready", run: null };
+    const failed = await db
+      .from("employee_access_actions")
+      .select("action, result_code")
+      .eq("access_run_id", row.id)
+      .eq("result", "failed")
+      .limit(1000);
+    if (failed.error) return { state: "unavailable" };
+    const byCode = new Map<string, number>();
+    for (const action of (failed.data ?? []) as { action: string; result_code: string | null }[]) {
+      const code = `${action.action}:${action.result_code ?? "failed"}`;
+      byCode.set(code, (byCode.get(code) ?? 0) + 1);
+    }
+    return {
+      state: "ready",
+      run: {
+        status: row.status,
+        startedAt: row.created_at,
+        finishedAt: row.finished_at,
+        guardCodes: row.guard_codes ?? [],
+        applied: appliedFromCounts(row.counts),
+        failures: [...byCode].sort(([a], [b]) => a.localeCompare(b)).map(([code, count]) => ({ code, count })),
+      },
+    };
+  } catch {
+    return { state: "unavailable" };
+  }
 }

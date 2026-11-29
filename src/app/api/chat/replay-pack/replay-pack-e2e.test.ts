@@ -689,7 +689,8 @@ vi.mock("@/lib/forms/employee-roster", async (importOriginal) => {
     readDirectoryFacts: async (scope: AccessScope | null) =>
       // No position on record unless the case gives one: the title is the manager's or asked.
       // Woven's position for each person, as the directory read returns it.
-      actual.scopeRoster(state.directory as never, scope).map((person) => ({
+      // `t.rosterFails()`: an outage, as production's reader has it (it never throws; it gives nothing).
+      (loop.rosterFails ? [] : actual.scopeRoster(state.directory as never, scope)).map((person) => ({
         ...person,
         title: (state.directory as { id: string; positionName?: string | null }[]).find((row) => row.id === person.id)?.positionName ?? null,
         primaryLocationName: "Kearney",
@@ -699,7 +700,12 @@ vi.mock("@/lib/forms/employee-roster", async (importOriginal) => {
           : {}),
       })),
     // The turn's roster limit (`withRosterLimit`), as production's loadScopedRoster applies it.
-    loadScopedRoster: async (scope: AccessScope | null) => actual.withinRosterLimit(actual.scopeRoster(state.directory as never, scope)),
+    /*
+     * `t.rosterFails()`: a directory outage, as production has it (ported from the sibling app's pack, its audit of 29 Nov
+     * 2026, item 5). The never-throwing readers give an empty list, as production's do; this stand-in used to keep
+     * returning the staff, so the outage's "I couldn't find anyone on the directory" reply was never seen here.
+     */
+    loadScopedRoster: async (scope: AccessScope | null) => (loop.rosterFails ? [] : actual.withinRosterLimit(actual.scopeRoster(state.directory as never, scope))),
     // AGENT_LOOP_ENABLED: find_staff's roster read, the same people (`t.rosterFails()` makes it fail, as a directory outage would).
     readScopedRoster: async (scope: AccessScope) => {
       if (loop.rosterFails) throw new Error("The employee directory could not be read.");

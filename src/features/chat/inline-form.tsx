@@ -14,6 +14,7 @@ import { FinalizedChangePanel } from "./finalized-change-panel";
 import { HrApprovalPanel, type HrApprovalPanelView } from "@/features/forms/hr-approval-panel";
 import { FollowUpOwnerPicker } from "@/features/forms/follow-up-owner-picker";
 import { downloadFormPdf, formsFetch, FormsFetchError, printFormPdf } from "@/features/forms/forms-fetch";
+import { reloadIfAlreadyRevised } from "@/form-revisions/already-revised";
 import { onFormUpdate } from "./form-update-events";
 import {
   ResponsiveForm,
@@ -688,6 +689,8 @@ export function InlineForm({
       setAction({ kind: "idle" });
       showRecord(result.instance.id, result.instance.templateName || loaded.instance.templateName);
     } catch (error) {
+      // REVISED_FORM_POINTS_TO_NEWER_ENABLED: replaced elsewhere since this card loaded; it re-reads and shows the link.
+      reloadIfAlreadyRevised(error, instanceId);
       setAction({ kind: "error", message: (error as Error).message });
     }
   }
