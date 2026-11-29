@@ -27,6 +27,7 @@ import {
   type DiscoveryOutcome,
 } from "./discovery";
 import { normaliseApifyDataset, readPlaceFacts } from "./normalise";
+import { applyRemovalPlan, readHeldReviews, removalPlan } from "./removed";
 import type { ApifyLocationMapping, ApifyRunKind, ApifyTriggerResult } from "./types";
 
 /**
@@ -676,6 +677,9 @@ export interface CompletionResult {
   locationsReturned: number;
   missingStoreCodes: string[];
   message: string;
+  /** Held reviews this run found gone from Google and marked (`removed.ts`), and ones it found back. */
+  removedFromGoogle?: number;
+  restoredOnGoogle?: number;
 }
 
 interface LedgerRow {
@@ -684,12 +688,15 @@ interface LedgerRow {
   status: string;
   kind: ApifyRunKind;
   locations_requested: number;
+  /** The run's own window (removal reads it): its cutoff, and its cap per listing. */
+  reviews_since?: string | null;
+  reviews_limit_per_location?: number | null;
 }
 
 async function readLedgerRun(runId: string): Promise<LedgerRow | null> {
   const { data, error } = await getSupabaseAdmin()
     .from("google_review_apify_runs")
-    .select("id,apify_run_id,status,kind,locations_requested")
+    .select("id,apify_run_id,status,kind,locations_requested,reviews_since,reviews_limit_per_location")
     .eq("id", runId)
     .maybeSingle();
 
@@ -1001,6 +1008,32 @@ export async function completeApifyRun(askSunnyRunId: string): Promise<Completio
   }
 
   /*
+   * REVIEWS GOOGLE NO LONGER SHOWS (owner, 29 Nov 2026; `removed.ts`). After this run's reviews are filed, a held
+   * review inside the window the run read that the run did not return is marked removed, and a marked one it did
+   * return is restored. Every count leaves a marked review out. A failed read or write changes nothing and is said.
+   */
+  let removedFromGoogle = 0;
+  let restoredOnGoogle = 0;
+  try {
+    const storeCodes = locations.map((location) => location.storeCode);
+    const plan = removalPlan({
+      held: await readHeldReviews(storeCodes),
+      returned: normalised.reviews.map((review) => ({ externalReviewId: review.externalReviewId, storeCode: review.storeCode, publishedAt: review.googleAbsoluteDate ?? null })),
+      storeCodes,
+      since: ledger.reviews_since ?? null,
+      limitPerLocation: ledger.reviews_limit_per_location ?? null,
+    });
+    if (plan.refused !== null) problems.push({ code: "removed_from_google_capped" });
+    await applyRemovalPlan(plan);
+    removedFromGoogle = plan.remove.length;
+    restoredOnGoogle = plan.restore.length;
+    for (const storeCode of Object.keys(plan.removedByStore).sort()) problems.push({ code: "removed_from_google", storeCode });
+  } catch (error) {
+    console.warn(JSON.stringify({ event: "reviews.apify.removed_unchecked", error: error instanceof Error ? error.message : String(error) }));
+    problems.push({ code: "removed_from_google_unchecked" });
+  }
+
+  /*
    * PARTIAL IS A REAL OUTCOME AND IS NAMED AS ONE. A run that answered for
    * thirteen of fifteen listings is not a success, and calling it one is how a
    * mapping that silently broke stays broken.
@@ -1037,6 +1070,8 @@ export async function completeApifyRun(askSunnyRunId: string): Promise<Completio
     storedAsHistorical: historical,
     locationsReturned: returned.size,
     missingStoreCodes: missing,
+    removedFromGoogle,
+    restoredOnGoogle,
     message:
       status === "succeeded"
         ? `All ${locations.length} locations answered. ${created} new, ${updated} updated, ${duplicates} already held.`

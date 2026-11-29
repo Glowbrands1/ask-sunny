@@ -145,6 +145,8 @@ export async function POST(request: Request) {
       storedAsHistorical: result.storedAsHistorical,
       locationsReturned: result.locationsReturned,
       missingStoreCodes: result.missingStoreCodes,
+      removedFromGoogle: result.removedFromGoogle ?? 0,
+      restoredOnGoogle: result.restoredOnGoogle ?? 0,
     });
   } catch (error) {
     return errorResponse(error, "reviews/apify/webhook");
