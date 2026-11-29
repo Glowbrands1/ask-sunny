@@ -5377,7 +5377,7 @@ export function latestIncidentDateEnabled(): boolean {
  * of an earlier one went through the forms-on-file privacy gates as if the manager had never opened it. On, the chat
  * sends every form open in it (`openFormInstancesFor`); the loop is told of each (form, person, state), and reading or
  * editing one of them is working on a form on screen. Each is still re-checked against the caller's own access. Off, as
- * before. See `ai/agent-loop/run.ts`, `prompt.ts` and `tools.ts`.
+ * before. See the agent loop's `run.ts`, `prompt.ts` and `tools.ts`.
  */
 export function openFormsInChatEnabled(): boolean {
   return envFlag("OPEN_FORMS_IN_CHAT_ENABLED");
