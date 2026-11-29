@@ -212,7 +212,7 @@ import {
   withGeneralAdviceRule,
   type GroundingChunk,
 } from "./prompts";
-import { ASKS_FOR_WRITING, generalAdviceVerdict, restrictedTopic, settledGeneralAdvice } from "./general-advice";
+import { ASKS_FOR_WRITING, generalAdviceVerdict, restrictedTopic, settledGeneralAdvice, settledGeneralPractice } from "./general-advice";
 import { retrievalQueryFor } from "./retrieval-query";
 import { slotOnlyRetrievalTopic } from "./slot-only-turn";
 import { carriedPolicyTopic } from "./policy-carry-retrieval";
@@ -2171,7 +2171,22 @@ async function answerQuestionUntraced(
         drafting: ASKS_FOR_WRITING.test(request.question),
       })
     : null;
-  const spoken = adviceVerdict ? settledGeneralAdvice(checkedSpoken, adviceVerdict, ACTIVE_BRAND.brandName) : checkedSpoken;
+  const advised = adviceVerdict ? settledGeneralAdvice(checkedSpoken, adviceVerdict, ACTIVE_BRAND.brandName) : checkedSpoken;
+  /*
+   * GENERAL_ADVICE_ENABLED (the owner, 28 Nov 2026: "ok good" to the same rule for the older chat's unlabelled "as a
+   * general approach…" lines): unlabelled general practice is cut from a cited answer, a restricted topic or a form turn
+   * (the cited text and the closing form offer stay), and labelled in an answer that cites nothing (`general-advice.ts`).
+   */
+  const spoken = generalAdvice
+    ? settledGeneralPractice({
+        reply: advised,
+        words: adviceWords,
+        brand: ACTIVE_BRAND.brandName,
+        formTurn: Boolean(request.openForm),
+        sourceTitles: [...grounding.map((chunk) => chunk.documentTitle), ...(checked?.citations ?? []).map((citation) => citation.documentTitle)],
+        drafting: ASKS_FOR_WRITING.test(request.question),
+      })
+    : advised;
   const markers = extractUsedMarkers(spoken, grounding.map((chunk) => chunk.marker));
   // EXCERPT_EMPTY_CARD_DROP_ENABLED: no empty card, none labelled with the sibling company (`empty-card-drop.ts`).
   /*
