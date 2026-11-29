@@ -27,7 +27,7 @@ import type {
 } from "@/types";
 import {
   CREATE_FORM_FROM_CONVERSATION,
-  activeFormInstanceFor,
+  activeFormInstanceFor, openFormInstancesFor,
   continuationFor,
 } from "@/lib/forms/proposal-continuation";
 import { announceFormUpdate, openedFormReference } from "./form-update-events";
@@ -352,6 +352,7 @@ export function ChatScreen() {
            * location to salon 24" can correct it. Revalidated server-side.
            */
           activeFormInstanceId: activeFormInstanceFor(history),
+          openFormInstanceIds: openFormInstancesFor(history),
           /*
            * Which conversation this is, so what Sunny recalls from the
            * manager's EARLIER conversations leaves this one out — it is

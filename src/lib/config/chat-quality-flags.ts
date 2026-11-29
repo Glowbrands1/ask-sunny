@@ -5371,6 +5371,19 @@ export function latestIncidentDateEnabled(): boolean {
 }
 
 /**
+ * OPEN_FORMS_IN_CHAT (owner, 29 Nov 2026: "When i opne a form, and open another one, shnny gets bugged and not respond
+ * properly bec it sees the ither form is still open"; default off; same flag in both apps). Every form created or opened
+ * in a chat stays on screen as its own live editor, but the loop was told only of the newest, and read_form / edit_form
+ * of an earlier one went through the forms-on-file privacy gates as if the manager had never opened it. On, the chat
+ * sends every form open in it (`openFormInstancesFor`); the loop is told of each (form, person, state), and reading or
+ * editing one of them is working on a form on screen. Each is still re-checked against the caller's own access. Off, as
+ * before. See `ai/agent-loop/run.ts`, `prompt.ts` and `tools.ts`.
+ */
+export function openFormsInChatEnabled(): boolean {
+  return envFlag("OPEN_FORMS_IN_CHAT_ENABLED");
+}
+
+/**
  * PRIOR_FORMS_UP_TO_TODAY (Pau, 24 Nov 2026; default off; same flag in both apps; port from Ask Bubbles): "it needs to
  * add all past forms". The forms on file listed for "List previously received coaching and/or corrective action with
  * date signed" (the draft) and offered by the agent loop are every finalized Coaching and Corrective Action up to today,

@@ -288,6 +288,7 @@ async function postChat(request: Request, progress?: ProgressChannel) {
           today: businessToday(),
           conversationId: parsedForLoop.conversationId,
           openFormId: parsedForLoop.activeFormInstanceId ?? null,
+          chatOpenFormIds: parsedForLoop.openFormInstanceIds ?? [],
           /* ANSWER_MODE_ON_LOOP: a Quick or Detailed turn reaches the loop only with the flag on (`agentLoopSkipReason`). */
           answerMode: parsedForLoop.mode,
           /* The files attached to this question: the model reads them with it (`lib/chat/attachments.server.ts`). */
@@ -1316,6 +1317,10 @@ function parseAskRequest(body: Partial<AskRequest>): AskRequest {
     // An id and nothing more; malformed ones are dropped rather than looked up.
     activeFormInstanceId: UUID.test(String(body.activeFormInstanceId ?? ""))
       ? String(body.activeFormInstanceId)
+      : undefined,
+    // OPEN_FORMS_IN_CHAT_ENABLED: ids and nothing more, at most six; malformed ones are dropped, each is re-checked before use.
+    openFormInstanceIds: Array.isArray(body.openFormInstanceIds)
+      ? [...new Set((body.openFormInstanceIds as unknown[]).map(String).filter((id) => UUID.test(id)))].slice(0, 6)
       : undefined,
     // SAME_FORM_COPY_NEW_PERSON_ENABLED: an id and nothing more, re-checked before it is used.
     pendingCopyFromInstanceId: UUID.test(String(body.pendingCopyFromInstanceId ?? ""))

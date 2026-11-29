@@ -14,6 +14,7 @@ import { cardTurns, personKey, readLoopRecords, replyTurns, type CardRecord, typ
 import { CLAUDE_EFFORT, CLAUDE_MAX_TOKENS, CLAUDE_MODEL } from "@/lib/config/models";
 import { MissingConfigurationError, requireEnv } from "@/lib/config/server-env";
 import { mainAnswerTimeoutMs, streamGapTimeoutMs } from "@/lib/config/ai-timeouts";
+import { openFormsInChatEnabled } from "@/lib/config/chat-quality-flags";
 import { chatTraceEnabled, editSeesSavedFormEnabled, formsGuideEnabled, generalAdviceEnabled, openFormStateInLoopEnabled, parallelReadsEnabled, statedPlanStepsEnabled, terminationIntakeEnabled, thinkingHeadroomEnabled } from "@/lib/config/chat-quality-flags";
 import { held } from "../held-promise";
 import { ASKS_FOR_WRITING, generalAdviceNote, generalAdviceVerdict, restrictedTopic, settledGeneralAdvice, settledGeneralPractice } from "@/lib/ai/general-advice";
@@ -323,6 +324,8 @@ export interface AgentTurnInput {
   readonly today: string;
   readonly conversationId?: string;
   readonly openFormId: string | null;
+  /** OPEN_FORMS_IN_CHAT_ENABLED: every form open in this chat, newest first (the chat's own list; re-checked here). */
+  readonly chatOpenFormIds?: readonly string[];
   /** PR 4: the names of the tools the turn called, once it has finished (the route logs the turn's category from them). */
   readonly onTools?: (tools: readonly string[]) => void;
   /** PR 6 item 5: a short status as each tool starts, for the screen only (`progress.ts`); never the reply, history or trace. */
@@ -891,6 +894,25 @@ async function loop(input: AgentTurnInput): Promise<AskResponse> {
   const teamAsked = lastReplyIndex >= 0 ? (replyTurns(input.history, teamConfirms).get(lastReplyIndex) ?? null) : null;
   /* QA's Bubbles re-run (22 Nov 2026, A11): the last reply asked which listed form to open (the record, never the reply's text). */
   const whichFormAsked = lastReplyIndex >= 0 && !input.openFormId ? (replyTurns(input.history, whichForms).get(lastReplyIndex) ?? null) : null;
+  /*
+   * OPEN_FORMS_IN_CHAT_ENABLED (owner, 29 Nov 2026): the forms open further up this chat besides the newest. Each is
+   * re-read under the caller's own access (one the caller cannot view is dropped), so the list the chat sent is never
+   * trusted as it stands.
+   */
+  const chatOpenForms = openFormsInChatEnabled() && (input.chatOpenFormIds ?? []).length > 0
+    ? (await Promise.all(
+        [...new Set(input.chatOpenFormIds)].filter((id) => id !== input.openFormId).slice(0, 5).map(async (id) => {
+          try {
+            const { authorizeInstance } = await import("@/lib/forms/instance-scope");
+            const { loaded } = await authorizeInstance(input.request, id, "view");
+            const row = loaded.instance;
+            return { id, form: row.templateName, employee: row.employeeName?.trim() || null, formDate: row.formDate ?? null, status: String(row.status) };
+          } catch {
+            return null;
+          }
+        }),
+      )).filter((form): form is NonNullable<typeof form> => form !== null)
+    : [];
   const context: ToolContext = {
     request: input.request,
     actor: input.actor,
@@ -901,6 +923,7 @@ async function loop(input: AgentTurnInput): Promise<AskResponse> {
     scopeId: input.scopeId,
     today: input.today,
     openFormId: input.openFormId,
+    chatOpenFormIds: chatOpenForms.map((form) => form.id),
     cardOnScreen,
     earlierCard: records.at(-1) ?? null,
     turn,
@@ -1167,6 +1190,7 @@ async function loop(input: AgentTurnInput): Promise<AskResponse> {
   const adviceWords = [[...input.history].reverse().find((turn) => turn.role === "user")?.content ?? "", input.question].map((part) => String(part)).join("\n");
   const dynamic = agentLoopSystem({
     openFormState,
+    ...(chatOpenForms.length > 0 ? { otherOpenForms: chatOpenForms } : {}),
     cardOpen: cardOpenAtStart,
     cardOpenForm: cardOnScreen?.templateName ?? null,
     managerName: input.actor.displayName,
