@@ -4211,6 +4211,16 @@ export function anotherRequestLeadEnabled(): boolean {
 }
 
 /**
+ * BARE_COACHING_REQUEST_LEAD_ENABLED (coding 6, 12 Nov 2026; default off; QA, Sunny round 31 live). "create a coaching
+ * for <A>, she told a client …" put the request words at the head of the card's Observation: "coaching" without "form"
+ * was not read as the form in the request lead. On: it is, only when "for" follows (`ai/remap-incident.ts`). Off, as
+ * before.
+ */
+export function bareCoachingRequestLeadEnabled(): boolean {
+  return envFlag("BARE_COACHING_REQUEST_LEAD_ENABLED");
+}
+
+/**
  * STEP_B_MAKE_IT_ABOUT_ACCOUNT_ENABLED (ported from Ask Bubbles; QA's live draft test there, 8 Nov 2026; default off; same
  * flag in both apps). On a saved draft, "I need you to make it about showing up late" was read as the Other topic alone,
  * and the account stayed about the old incident. A turn that says what the form is about, whose patch does not set the
