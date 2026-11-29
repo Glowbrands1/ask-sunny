@@ -14,7 +14,9 @@ import { cardTurns, personKey, readLoopRecords, replyTurns, type CardRecord, typ
 import { CLAUDE_EFFORT, CLAUDE_MAX_TOKENS, CLAUDE_MODEL } from "@/lib/config/models";
 import { MissingConfigurationError, requireEnv } from "@/lib/config/server-env";
 import { mainAnswerTimeoutMs, streamGapTimeoutMs } from "@/lib/config/ai-timeouts";
-import { chatTraceEnabled, editSeesSavedFormEnabled, statedPlanStepsEnabled } from "@/lib/config/chat-quality-flags";
+import { chatTraceEnabled, editSeesSavedFormEnabled, generalAdviceEnabled, parallelReadsEnabled, statedPlanStepsEnabled, thinkingHeadroomEnabled } from "@/lib/config/chat-quality-flags";
+import { held } from "../held-promise";
+import { ASKS_FOR_WRITING, generalAdviceNote, generalAdviceVerdict, restrictedTopic, settledGeneralAdvice, settledGeneralPractice } from "@/lib/ai/general-advice";
 import { countModelCalls } from "../model-call-scope";
 import { authorizedSalonIds } from "@/lib/forms/location-scope";
 import { rosterSalonName } from "@/lib/forms/salon-mention";
@@ -39,6 +41,7 @@ import { replyWithShortName } from "@/lib/forms/short-name";
 import { agentLoopRules, agentLoopSystem } from "./prompt";
 import { generatedId, identifiedTurns, messageIdTag, withoutMessageIdTags } from "./evidence";
 import { agentLoopStepLimit } from "./switch";
+import { loopMaxOutputTokens, stepThinkingTokens } from "./thinking-headroom";
 import { asksCoachingHowTo, asksHistoryFirstAdvice, coachingAnswerShape, coachingHowToNote, completeShape, historyFirstNote, partsOf } from "@/lib/ai/coaching-how-to";
 
 import { adviceNotForm, onlyAsksWho } from "./advice-not-form";
@@ -765,7 +768,7 @@ export function __setAgentLoopModelForTests(model: unknown): void {
   modelForTests = model;
 }
 
-type StepUsage = { inputTokens?: number; outputTokens?: number; inputTokenDetails?: { noCacheTokens?: number; cacheReadTokens?: number; cacheWriteTokens?: number } };
+type StepUsage = { inputTokens?: number; outputTokens?: number; inputTokenDetails?: { noCacheTokens?: number; cacheReadTokens?: number; cacheWriteTokens?: number }; outputTokenDetails?: { reasoningTokens?: number } };
 
 /** An AI SDK step's usage in Anthropic's names: uncached input, output, cache reads, cache writes. */
 function tokensOf(usage: StepUsage | undefined) {
@@ -819,6 +822,30 @@ export function searchedWords(tool: string, args: unknown): string | null {
   return parts.length > 0 ? parts.join("; ") : null;
 }
 
+/**
+ * PARALLEL_READS_ENABLED: the turn's setup reads that need nothing of each other or of the loop records, started
+ * together: the open form as saved (`formBeforeTurn`, with a form open), the form library (`templateChoices`), the
+ * attached files, and the AI SDK's modules. The same calls, with the same inputs, as where `loop` awaits them; every one
+ * is awaited on the turn (none of them throws a turn away before its await), and a rejection is held until that await
+ * (`held-promise.ts`). The policy manual already starts first (`manualFor`); the chat's loop records start right after.
+ */
+function setupReads(input: AgentTurnInput) {
+  const noop = input.openFormId ? held(import("@/lib/forms/form-noop-reply")) : null;
+  const attached = input.attachments && input.attachments.length > 0 ? held(import("@/lib/chat/attachments.server")) : null;
+  return {
+    noop,
+    openBefore: noop && input.openFormId ? held(noop.then((module) => module.formBeforeTurn(input.openFormId!, input.request))) : null,
+    templates: held(templateChoices(input.actor.role)),
+    attached,
+    attachedRead: attached ? held(attached.then((module) => module.readAttachments(input.attachments))) : null,
+    /*
+     * The AI SDK's modules start loading here, still only dynamically (`form-patch-flags-off.test.ts`): `loop` awaits them
+     * where it always did, with `await import(...)`, which gets this same load (a module loads once).
+     */
+    modules: held(Promise.all([import("ai"), ...(modelForTests ? [] : [import("@ai-sdk/anthropic")])])),
+  };
+}
+
 async function loop(input: AgentTurnInput): Promise<AskResponse> {
   /*
    * A CARD IS OPEN (Pau, 15:00Z 14 Nov 2026: a mid-form question is answered and the open card stays): the last reply
@@ -828,6 +855,13 @@ async function loop(input: AgentTurnInput): Promise<AskResponse> {
   /* PR 6: the turn's one read of the policy manual starts first, beside the chat's record read (`turnManual`). */
   const turn: TurnReads = {};
   turn.manual = manualFor(input.scopeId, turn);
+  /*
+   * PARALLEL_READS_ENABLED (the owner, 29 Nov 2026; the chat latency report: ~1.5 s p50 before the first model call, the
+   * setup reads one after another): the setup reads that need nothing of each other start here, beside the chat's loop
+   * records and the manual (`setupReads`). Each is awaited where it was, with the same inputs; a rejection is held until
+   * that await, so a failed read fails there as before. Off, null: each runs where it is awaited, as before.
+   */
+  const early = parallelReadsEnabled() ? setupReads(input) : null;
   const { cards: records, nameQuestions, personAsked, sameIncidents, exitOffers, teamConfirms, whichForms, turns: turnRecords } = await readLoopRecords(input.conversationId, input.actor.subject, input.history.filter((turn) => turn.role === "user" && typeof turn.id === "string").map((turn) => turn.id), {
     /* Port of Ask Bubbles #1079 (duplicate tab): only this tab's own records (`card-record.ts`, `ThisTab`). */
     messageIds: input.history.filter((turn) => turn.role === "user" && typeof turn.id === "string").map((turn) => turn.id!),
@@ -872,8 +906,8 @@ async function loop(input: AgentTurnInput): Promise<AskResponse> {
   };
   const effects: ToolEffects = { proposal: null, formUpdate: null };
   /* The open form as saved before the turn, for the no-false-"updated" guard below (FORM_EDIT_NOOP_GUARD's snapshot). */
-  const noop = input.openFormId ? await import("@/lib/forms/form-noop-reply") : null;
-  const openBefore = noop && input.openFormId ? await noop.formBeforeTurn(input.openFormId, input.request) : null;
+  const noop = input.openFormId ? await (early?.noop ?? import("@/lib/forms/form-noop-reply")) : null;
+  const openBefore = noop && input.openFormId ? await (early?.openBefore ?? noop.formBeforeTurn(input.openFormId, input.request)) : null;
   const steps: AgentLoopStep[] = [];
   /* The turn's tool steps under a name no inner `steps` shadows (the coaching check reads whether search_knowledge ran). */
   const turnSteps = steps;
@@ -890,7 +924,16 @@ async function loop(input: AgentTurnInput): Promise<AskResponse> {
   /* The tools this turn called so far (the hand-backs' too), for the item 7 check below. */
   const calledThisTurn = (tool: string) => steps.some((step) => step.tool === tool);
   /* Each model call's tokens and ms, for the trace (numbers only). */
-  const modelSteps: { step: number; ms: number; stop: string | null; input_tokens: number; output_tokens: number; cache_read_input_tokens: number; cache_creation_input_tokens: number }[] = [];
+  const modelSteps: { step: number; ms: number; stop: string | null; input_tokens: number; output_tokens: number; cache_read_input_tokens: number; cache_creation_input_tokens: number; thinking_tokens?: number }[] = [];
+  /* THINKING_HEADROOM_ENABLED: the turn's thinking tokens, summed over the steps that reported them (null: none did, or off). */
+  let thinkingTokens: number | null = null;
+  /* A step's thinking tokens on its trace step, and into the turn's sum; nothing with the flag off (`stepThinkingTokens`). */
+  const thinkingOf = (stepUsage: StepUsage | undefined): { thinking_tokens?: number } => {
+    const thought = stepThinkingTokens(stepUsage);
+    if (thought === null) return {};
+    thinkingTokens = (thinkingTokens ?? 0) + thought;
+    return { thinking_tokens: thought };
+  };
   /*
    * PR 6 item 3: ONE BUDGET FOR THE TURN'S MODEL CALLS. AGENT_LOOP_MAX_STEPS counts the loop's own calls AND the model
    * calls a tool made (the reviser's form-patch call and check rounds; `model-call-scope.ts`). noop.replyFromSavedDiff
@@ -1085,9 +1128,15 @@ async function loop(input: AgentTurnInput): Promise<AskResponse> {
   };
 
   /* PR 6: the turn's one read of the policy manual, shared with read_policy and propose_form (`turnManual`). */
-  const [templates, manual] = await Promise.all([templateChoices(input.actor.role), turnManual(context)]);
+  const [templates, manual] = await Promise.all([early?.templates ?? templateChoices(input.actor.role), turnManual(context)]);
   /* CREATE_FORM_BUTTON_PICKS_FORM (Pau, 25 Nov 2026): the rail's button, by the app's own sentence (`create-form-button.ts`). */
   const buttonPressed = isCreateFormButtonTurn(input.question);
+  /*
+   * GENERAL_ADVICE (the owner, 28 Nov 2026): the manager's words this turn and the message before (a follow-up keeps its
+   * topic), read for the topics general advice never touches.
+   */
+  const generalAdvice = generalAdviceEnabled();
+  const adviceWords = [[...input.history].reverse().find((turn) => turn.role === "user")?.content ?? "", input.question].map((part) => String(part)).join("\n");
   const dynamic = agentLoopSystem({
     cardOpen: cardOpenAtStart,
     cardOpenForm: cardOnScreen?.templateName ?? null,
@@ -1101,6 +1150,7 @@ async function loop(input: AgentTurnInput): Promise<AskResponse> {
     answeringWhoQuestion: whoAsked ? (templates.find((row) => row.key === whoAsked.templateKey)?.name ?? "form") : null,
     createFormButton: buttonPressed ? (input.openFormId ? { kind: "draft_open" } : cardOnScreen ? { kind: "card_open", form: cardOnScreen.templateName ?? null } : { kind: "nothing" }) : null,
     ...(input.answerMode && input.answerMode !== "standard" ? { answerMode: input.answerMode } : {}),
+    ...(generalAdvice ? { generalAdvice: { topic: restrictedTopic(adviceWords, appConfig().brandName) } } : {}),
   });
 
   /*
@@ -1108,10 +1158,11 @@ async function loop(input: AgentTurnInput): Promise<AskResponse> {
    * the turn (the loop's, a step asked again, the self-check), ahead of their words: images and PDFs as they are, Word
    * and text as text (`lib/chat/attachments.server.ts`). Never in the trace.
    */
-  const attached = input.attachments && input.attachments.length > 0 ? await import("@/lib/chat/attachments.server") : null;
-  const attachedRead = attached ? await attached.readAttachments(input.attachments) : [];
+  const attached = input.attachments && input.attachments.length > 0 ? await (early?.attached ?? import("@/lib/chat/attachments.server")) : null;
+  const attachedRead = attached ? await (early?.attachedRead ?? attached.readAttachments(input.attachments)) : [];
   const conversation = () => withAttachedFiles(conversationOf(input.history, input.question, input.questionMessageId, cards), attached && attachedRead.length > 0 ? [...attached.attachmentModelParts(attachedRead), { type: "text", text: attached.attachmentsLead(attachedRead) }] : []);
 
+  /* PARALLEL_READS_ENABLED: these two modules were already started loading by `setupReads`; this awaits the same load. */
   const { jsonSchema, streamText, tool } = await import("ai");
   const model = modelForTests ?? (await import("@ai-sdk/anthropic")).createAnthropic({ apiKey: requireEnv("ANTHROPIC_API_KEY") })(CLAUDE_MODEL);
   let stepNumber = 1;
@@ -1201,7 +1252,8 @@ async function loop(input: AgentTurnInput): Promise<AskResponse> {
         /* PR 6 item 3: the loop stops when its steps and the tools' own model calls reach the limit. */
         stopWhen: ({ steps: done }) => done.length + hiddenCalls >= limit,
         prepareStep: ({ messages }) => ({ messages: withLastMessageCached(messages) }),
-        maxOutputTokens: input.answerMode === "detailed" ? CLAUDE_MAX_TOKENS.detailed : CLAUDE_MAX_TOKENS.standard,
+        /* THINKING_HEADROOM_ENABLED: the answer allowance plus room to think (`thinking-headroom.ts`); off, as before. */
+        maxOutputTokens: loopMaxOutputTokens(input.answerMode === "detailed" ? CLAUDE_MAX_TOKENS.detailed : CLAUDE_MAX_TOKENS.standard),
         maxRetries: timed.maxRetries,
         abortSignal: timed.signal,
         providerOptions: LOOP_PROVIDER_OPTIONS,
@@ -1230,7 +1282,7 @@ async function loop(input: AgentTurnInput): Promise<AskResponse> {
             cacheReadTokens: used.cache_read_input_tokens,
             cacheWriteTokens: used.cache_creation_input_tokens,
           });
-          modelSteps.push({ step: stepNumber, ms: Math.round(performance.now() - stepStarted), stop: step.finishReason ?? null, ...used });
+          modelSteps.push({ step: stepNumber, ms: Math.round(performance.now() - stepStarted), stop: step.finishReason ?? null, ...used, ...thinkingOf(step.usage as StepUsage) });
           modelCalls += 1;
           stepNumber += 1;
           stepStarted = performance.now();
@@ -1291,7 +1343,7 @@ async function loop(input: AgentTurnInput): Promise<AskResponse> {
                 providerOptions: LOOP_PROVIDER_OPTIONS,
               }
             : {}),
-          maxOutputTokens: CLAUDE_MAX_TOKENS.standard * 2,
+          maxOutputTokens: loopMaxOutputTokens(CLAUDE_MAX_TOKENS.standard * 2),
           maxRetries: timed.maxRetries,
           abortSignal: timed.signal,
           onError: () => {},
@@ -1303,7 +1355,7 @@ async function loop(input: AgentTurnInput): Promise<AskResponse> {
             const used = tokensOf(step.usage as StepUsage);
             for (const key of Object.keys(usage) as (keyof typeof usage)[]) usage[key] += used[key];
             activeSpendMeter()?.calls.push({ model: CLAUDE_MODEL, inputTokens: used.input_tokens, outputTokens: used.output_tokens, cacheReadTokens: used.cache_read_input_tokens, cacheWriteTokens: used.cache_creation_input_tokens });
-            modelSteps.push({ step: stepNumber, ms: 0, stop: step.finishReason ?? null, ...used });
+            modelSteps.push({ step: stepNumber, ms: 0, stop: step.finishReason ?? null, ...used, ...thinkingOf(step.usage as StepUsage) });
             modelCalls += 1;
             stepNumber += 1;
           },
@@ -1344,7 +1396,7 @@ async function loop(input: AgentTurnInput): Promise<AskResponse> {
            */
           prepareStep: ({ messages }) => ({ messages: withLastMessageCached(messages) }),
           providerOptions: LOOP_PROVIDER_OPTIONS,
-          maxOutputTokens: input.answerMode === "detailed" ? CLAUDE_MAX_TOKENS.detailed : CLAUDE_MAX_TOKENS.standard,
+          maxOutputTokens: loopMaxOutputTokens(input.answerMode === "detailed" ? CLAUDE_MAX_TOKENS.detailed : CLAUDE_MAX_TOKENS.standard),
           maxRetries: timed.maxRetries,
           abortSignal: timed.signal,
           onError: () => {},
@@ -1356,7 +1408,7 @@ async function loop(input: AgentTurnInput): Promise<AskResponse> {
             const used = tokensOf(step.usage as StepUsage);
             for (const key of Object.keys(usage) as (keyof typeof usage)[]) usage[key] += used[key];
             activeSpendMeter()?.calls.push({ model: CLAUDE_MODEL, inputTokens: used.input_tokens, outputTokens: used.output_tokens, cacheReadTokens: used.cache_read_input_tokens, cacheWriteTokens: used.cache_creation_input_tokens });
-            modelSteps.push({ step: stepNumber, ms: 0, stop: step.finishReason ?? null, ...used });
+            modelSteps.push({ step: stepNumber, ms: 0, stop: step.finishReason ?? null, ...used, ...thinkingOf(step.usage as StepUsage) });
             modelCalls += 1;
             stepNumber += 1;
             watch.attempt();
@@ -1682,6 +1734,41 @@ async function loop(input: AgentTurnInput): Promise<AskResponse> {
             text = withLibraryForms(text, outside, templates.map((row) => row.name));
           }
         }
+        /*
+         * GENERAL_ADVICE (the owner, 28 Nov 2026: labelled general advice when the documents have nothing; "Never for
+         * policy, pay or legal."). The label on a restricted topic, beside a citation or on a form turn, or general advice
+         * from memory on a restricted topic, goes back once; if it comes back, the code settles it (`general-advice.ts`):
+         * the labelled part is cut, a restricted topic gets "not in the documents" and HR or their manager. General advice
+         * on a turn that only searched the documents and cites nothing gets the label, with no model call.
+         */
+        if (stoppedAt === "reply" && generalAdvice) {
+          const brand = appConfig().brandName;
+          const verdictOf = (reply: string) => generalAdviceVerdict({
+            reply,
+            words: adviceWords,
+            brand,
+            formTurn: Boolean(effects.proposal || effects.formUpdate || effects.formOpened || effects.reminderProposal),
+            sourceTitles: (effects.sources ?? []).map((source) => source.documentTitle),
+            searchedOnly: turnSteps.some((step) => step.tool === "search_knowledge" || step.tool === "read_policy") && turnSteps.every((step) => step.tool === "search_knowledge" || step.tool === "read_policy") && !(input.attachments?.length),
+            drafting: ASKS_FOR_WRITING.test(input.question),
+          });
+          const verdict = verdictOf(text);
+          if (verdict.kind === "label_missing") text = settledGeneralAdvice(text, verdict, brand);
+          else if (verdict.kind !== "ok") {
+            const again = await handBack(generalAdviceNote(verdict, brand));
+            const second = again ? verdictOf(again) : verdict;
+            text = settledGeneralAdvice(again || text, second, brand);
+          }
+          // Unlabelled "as a general approach…" practice: cut beside a citation, a restricted topic or a form; labelled otherwise.
+          text = settledGeneralPractice({
+            reply: text,
+            words: adviceWords,
+            brand,
+            formTurn: Boolean(effects.proposal || effects.formUpdate || effects.formOpened || effects.reminderProposal),
+            sourceTitles: (effects.sources ?? []).map((source) => source.documentTitle),
+            drafting: ASKS_FOR_WRITING.test(input.question),
+          });
+        }
       }
     });
   } catch (error) {
@@ -1719,10 +1806,12 @@ async function loop(input: AgentTurnInput): Promise<AskResponse> {
   const latencyMs = Math.round(performance.now() - started);
   noteModelCall({
     model: CLAUDE_MODEL,
-    maxTokens: CLAUDE_MAX_TOKENS.standard,
+    /* THINKING_HEADROOM_ENABLED: the ceiling the turn's steps asked for (`loopMaxOutputTokens`); off, as before. */
+    maxTokens: thinkingHeadroomEnabled() ? loopMaxOutputTokens(input.answerMode === "detailed" ? CLAUDE_MAX_TOKENS.detailed : CLAUDE_MAX_TOKENS.standard) : CLAUDE_MAX_TOKENS.standard,
     stopReason: stoppedAt === "reply" ? "end_turn" : stoppedAt,
     latencyMs,
-    usage,
+    /* THINKING_HEADROOM_ENABLED: the turn's thinking tokens, in Anthropic's name, for the trace's thinking_tokens column. */
+    usage: thinkingTokens === null ? usage : { ...usage, output_tokens_details: { thinking_tokens: thinkingTokens } },
     ...(stoppedAt === "timeout" ? { subtype: "timeout" as const } : stoppedAt === "error" ? { subtype: "model_failed" as const } : {}),
   });
   input.onTools?.(steps.map((step) => step.tool));

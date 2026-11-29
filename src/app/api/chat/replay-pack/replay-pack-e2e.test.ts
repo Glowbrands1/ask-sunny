@@ -208,7 +208,23 @@ vi.mock("@/lib/forms/form-patch-call", () => ({
  * `t.failSavesOf` (QA, 9 Nov 2026): a save of the form's values that includes the named field returns an error, as a
  * failed database write would, so a case can make a turn throw part-way.
  */
-const faults = vi.hoisted(() => ({ field: null as string | null, strayDraftField: null as string | null, deleteTable: null as string | null }));
+const faults = vi.hoisted(() => ({ field: null as string | null, strayDraftField: null as string | null, deleteTable: null as string | null, formsOnFile: false }));
+
+/*
+ * `t.formsOnFileFail` (audit, 28 Nov 2026): a read of one person's forms on file (a forms list read by the person's
+ * name, as the Corrective Action history reads them) throws, as a database outage would. Every other read is the real one.
+ */
+vi.mock("@/lib/forms/instances", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/forms/instances")>();
+  return {
+    ...actual,
+    listInstances: ((...args: Parameters<typeof actual.listInstances>) => {
+      const filter = args[1] as { employeeNameWords?: readonly string[] } | undefined;
+      if (faults.formsOnFile && filter?.employeeNameWords?.length) return Promise.reject(new Error("replay fault: the forms on file could not be read"));
+      return actual.listInstances(...args);
+    }) as typeof actual.listInstances,
+  };
+});
 /** AGENT_LOOP_ENABLED: the case's stand-in (`t.loopModel`) and the roster fault (`t.rosterFails`). */
 const loop = vi.hoisted(() => ({ standIn: null as import("./loop-stand-in").LoopStandIn | null, rosterFails: false, users: undefined as string | undefined, listed: false }));
 /** `t.summaryWrites`: what the long-context summary model returns; none by default (the summary call fails, as unscripted). */
@@ -1008,6 +1024,7 @@ beforeEach(async () => {
   patchScript.delayMs = 0;
   faults.field = null;
   faults.deleteTable = null;
+  faults.formsOnFile = false;
   summaries.reply = null;
   faults.strayDraftField = null;
   draftReplies.length = 0;
@@ -1243,6 +1260,9 @@ function context(): ReplayContext {
     },
     failDeletesOf: (table) => {
       faults.deleteTable = table;
+    },
+    formsOnFileFail: () => {
+      faults.formsOnFile = true;
     },
     summaryWrites: (summary) => {
       summaries.reply = summary;

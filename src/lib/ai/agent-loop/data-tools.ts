@@ -9,6 +9,7 @@ import type { RoleGroundingResult } from "@/lib/knowledge/role-grounding";
 import { pagesToolLine, type PageReaderTool } from "@/config/ai-readable-pages";
 import { WHATS_NEW, whatsNewFor, type WhatsNewRelease } from "@/config/whats-new";
 import { whatsNewVisibleFor, wovenHrNotifyFor } from "@/lib/whats-new/whats-new-access";
+import { MANAGER_RESOURCES_ENABLED } from "@/config/manager-resources";
 import { PRODUCTION_RESOURCES } from "@/data/resources";
 import { RESOURCE_CATEGORY_LABEL } from "@/data/resource-taxonomy";
 import { VIDEO_CATEGORY_LABEL } from "@/lib/videos/categories";
@@ -1657,12 +1658,20 @@ export function dataToolSpecs(config: AppConfig) {
       required: [],
     },
   },
-  {
-    name: "read_manager_resources",
-    description:
-      "The Manager Resources page's links (name, what it is, category, link). Use it for \"what manager resources do we have?\", \"where's the link to <tool>?\". The page may list none yet; then say so and never invent a link." + pagesToolLine(config.readablePages, "read_manager_resources"),
-    input_schema: { type: "object", properties: {}, required: [] },
-  },
+  /*
+   * Only while the Manager Resources page is on: the owner hid it from everyone on 28 Nov 2026 ("hide this to everyone
+   * since i think all inside are placeholders"), so the model is not offered a tool for a page nobody can open.
+   */
+  ...(MANAGER_RESOURCES_ENABLED
+    ? ([
+        {
+          name: "read_manager_resources",
+          description:
+            "The Manager Resources page's links (name, what it is, category, link). Use it for \"what manager resources do we have?\", \"where's the link to <tool>?\". The page may list none yet; then say so and never invent a link." + pagesToolLine(config.readablePages, "read_manager_resources"),
+          input_schema: { type: "object", properties: {}, required: [] },
+        },
+      ] as const)
+    : []),
   {
     name: "read_knowledge_documents",
     description:
@@ -1722,7 +1731,8 @@ export function dataToolHandlers(
     read_meeting: (args) => readMeeting(context, args, deps),
     read_whats_new: (args) => readWhatsNew(context, args),
     read_videos: (args) => readVideos(context, args, deps),
-    read_manager_resources: () => readManagerResources(context, deps),
+    /* Hidden from everyone (the owner, 28 Nov 2026): no handler while the page is off (`src/config/manager-resources.ts`). */
+    ...(MANAGER_RESOURCES_ENABLED ? { read_manager_resources: () => readManagerResources(context, deps) } : {}),
     read_ai_training: (args) => readAiTraining(context, args, deps),
     read_knowledge_documents: (args) => readKnowledgeDocuments(context, args, deps),
   };

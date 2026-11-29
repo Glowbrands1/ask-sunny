@@ -85,6 +85,9 @@ vi.mock("@/lib/api/respond", () => ({
 
 vi.mock("@/lib/forms/instance-scope", () => ({
   InstanceNotVisibleError: class InstanceNotVisibleError extends Error {},
+  // The forms-on-file read's filter and check (see `listInstances` below): this manager sees every row it returns.
+  instanceListFilterFor: () => ({}),
+  visibleInstances: (_actor: unknown, rows: unknown[]) => rows,
   authorizeInstance: async () => {
     const seed = TEMPLATE_SEEDS.find((entry) => entry.key === state.templateKey)!;
     const document = parseFormDocument(seed.document);
@@ -166,6 +169,12 @@ vi.mock("@/lib/knowledge", () => ({
 vi.mock("@/lib/forms/instances", async () =>
   (await import("@/test/forms/saved-form-instances")).savedFormInstances(
     {
+  /*
+   * The forms on file for the employee: none, read successfully (as production reads them). Added on purpose (audit, 28
+   * Nov 2026): without it the history read failed in this stand-in, and a failed read now leaves Prior actions to the
+   * manager instead of keeping a "None" line.
+   */
+  listInstances: async () => [],
   // MODEL_WARNING_LEVEL_DISCARDED_ENABLED: a level the manager said is written as their statement, before the model runs.
   applyStatedFacts: async (_id: string, stated: { values?: Record<string, string>; checked?: Record<string, string[]> }) => [
     ...Object.keys(stated.values ?? {}),

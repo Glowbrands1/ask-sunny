@@ -23,6 +23,7 @@ import {
   REPORTS_DEFAULT_PATH,
   REPORTS_SECTION_PATH,
 } from "@/features/reports/reports-routes";
+import { MANAGER_RESOURCES_ENABLED } from "@/config/manager-resources";
 import type { Permission } from "@/types";
 
 export interface NavItem {
@@ -219,14 +220,21 @@ export const NAV_SECTIONS: NavSection[] = [
   {
     id: "tools",
     label: "Tools",
-    items: [
-      {
-        label: "Manager Resources",
-        href: "/resources",
-        icon: Wrench,
-        permission: "view_manager_resources",
-      },
-    ],
+    /*
+     * HIDDEN FROM EVERYONE (the owner, 28 Nov 2026: "hide this to everyone since i think all inside are placeholders").
+     * Its only entry is Manager Resources; with it off the section has no items, and the rail drops an empty section.
+     * Turned back on by MANAGER_RESOURCES_ENABLED (`src/config/manager-resources.ts`).
+     */
+    items: MANAGER_RESOURCES_ENABLED
+      ? [
+          {
+            label: "Manager Resources",
+            href: "/resources",
+            icon: Wrench,
+            permission: "view_manager_resources",
+          },
+        ]
+      : [],
   },
   {
     id: "admin",
