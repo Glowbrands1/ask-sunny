@@ -47,7 +47,8 @@ export const NOV28_GENERAL_APPROACH_LABEL_CASES: ReplayCase[] = [
     id: "nov28-general-approach-cited-dropped",
     title: "The chat's path: a cited policy answer with the live \"As a general approach…\" paragraph reaches the manager without it; the cited text and the closing form offer stay",
     report: REPORT,
-    status: { open: "the unlabelled \"As a general approach…\" paragraph reaches the manager inside the cited policy answer" },
+    // Fixed in production 29 Nov 2026: GENERAL_ADVICE_ENABLED is ON in Vercel production.
+    status: "fixed",
     fixFlags: [FLAG],
     async run(t) {
       start(t, [NAME_TAG_POLICY]);
@@ -67,7 +68,8 @@ export const NOV28_GENERAL_APPROACH_LABEL_CASES: ReplayCase[] = [
     id: "nov28-general-approach-uncited-labelled",
     title: "The chat's path: \"how do I run a good team huddle?\" answered with an unlabelled \"As a general approach…\" paragraph and nothing cited: it gets the exact label",
     report: REPORT,
-    status: { open: "the uncited \"As a general approach…\" paragraph reaches the manager with no label" },
+    // Fixed in production 29 Nov 2026: GENERAL_ADVICE_ENABLED is ON in Vercel production.
+    status: "fixed",
     fixFlags: [FLAG],
     async run(t) {
       start(t);
@@ -80,7 +82,8 @@ export const NOV28_GENERAL_APPROACH_LABEL_CASES: ReplayCase[] = [
     id: "nov28-general-approach-pay-dropped",
     title: "The chat's path: \"what should I pay a new hire starting next week?\" answered with an unlabelled \"In general…\" line: it never reaches the manager, and is never labelled",
     report: REPORT,
-    status: { open: "the unlabelled pay advice (\"most salons start a little above minimum wage\") reaches the manager" },
+    // Fixed in production 29 Nov 2026: GENERAL_ADVICE_ENABLED is ON in Vercel production.
+    status: "fixed",
     fixFlags: [FLAG],
     async run(t) {
       start(t);

@@ -1,4 +1,5 @@
 import { AiError } from "@/lib/ai/errors";
+import { MODEL_BUSY_MESSAGE } from "@/lib/ai/model-retry";
 import type { ChatTurnError } from "@/types";
 
 /**
@@ -92,6 +93,10 @@ export function toChatTurnError(error: unknown, question: string): ChatTurnError
       case "model_failed":
         // AI TIME LIMITS (QA, 14 Nov 2026): a call that ran out of time says so, in the server's short message.
         if (error.status === 504 && error.message) {
+          return { kind: "model_failed", message: error.message, retryable: true, question };
+        }
+        // MODEL_RETRY_ENABLED (29 Nov 2026): an overloaded model says Sunny is busy and to send it again, in the server's words.
+        if (error.status === 503 && error.message === MODEL_BUSY_MESSAGE) {
           return { kind: "model_failed", message: error.message, retryable: true, question };
         }
         return {

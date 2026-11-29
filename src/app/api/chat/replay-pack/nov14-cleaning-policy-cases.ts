@@ -46,7 +46,9 @@ export const NOV14_CLEANING_POLICY_CASES: ReplayCase[] = [
     id: `nov14-cleaning-policy-${slug}`,
     title: `"${said}": cites Care and Cleaning of Equipment and Facilities p.21, as "care and cleaning policy" does`,
     report: REPORT,
-    status: { open: 'the card says the manual has no section for "cleaning"' },
+    // Changed on purpose (flag now on in production, 29 Nov): CLEANING_POLICY_IS_CARE_AND_CLEANING_ENABLED is on in Vercel
+    // production, so this holds there; it was open ('the card says the manual has no section for "cleaning"').
+    status: "fixed",
     fixFlags: [FLAG],
     async run(t) {
       const reply = await card(t, said);
@@ -58,7 +60,9 @@ export const NOV14_CLEANING_POLICY_CASES: ReplayCase[] = [
     id: "nov14-cleaning-policy-sanitation-asks",
     title: '"…violating the sanitation policy, she did not do the sanitation": Pau\'s Other line, and "Did you mean Care and Cleaning … (page 21)?"',
     report: `${REPORT}: QA's ruling (b) for a word that is not the heading's`,
-    status: { open: "Other, with no question about Care and Cleaning" },
+    // Changed on purpose (flag now on in production, 29 Nov): CLEANING_POLICY_IS_CARE_AND_CLEANING_ENABLED is on in Vercel
+    // production, so this holds there; it was open ("Other, with no question about Care and Cleaning").
+    status: "fixed",
     fixFlags: [FLAG],
     async run(t) {
       const reply = await card(t, "create a ca for Odalys Brackwen for violating the sanitation policy, she did not do the sanitation");

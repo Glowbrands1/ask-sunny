@@ -83,7 +83,8 @@ export const NOV11_SANITATION_OTHER_CASES: ReplayCase[] = [
     id: "nov11-sanitation-account-typos-mended",
     title: `"${SAID}": the card's Observation reads "not doing the 10-minute sanitation" (the manager's words, slips mended)`,
     report: `${REPORT} (C: typos on the card)`,
-    status: { open: "the card's Observation is \"not doing th e10 minute sanitaion\"" },
+    // Fixed in production 29 Nov 2026: ACCOUNT_TYPOS_FIXED_ENABLED is ON in Vercel production.
+    status: "fixed",
     fixFlags: ["ACCOUNT_TYPOS_FIXED_ENABLED"],
     async run(t) {
       vi.setSystemTime(new Date("2026-11-10T18:49:00Z"));

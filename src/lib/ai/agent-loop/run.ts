@@ -25,6 +25,7 @@ import type { ChatFormProposal, ChatMessage } from "@/types";
 import { finishChatTrace, openChatTrace, redactTraceText } from "../chat-trace";
 import { chatTraceDraft } from "../chat-trace-store";
 import { AiError } from "../errors";
+import { modelBusyError } from "../model-retry";
 import { noteModelCall } from "../model-failure";
 import { activeSpendMeter } from "../spend-meter";
 import { isAiTimeLimitError, logAiFailure, msLeftForCleanup, withStreamTimeLimit, type StreamWatch } from "../time-limit";
@@ -1222,6 +1223,8 @@ async function loop(input: AgentTurnInput): Promise<AskResponse> {
     return reply;
   };
   let stoppedAt = "step_limit" as "reply" | "step_limit" | "timeout" | "error";
+  /* MODEL_RETRY_ENABLED (29 Nov 2026): the model call's error, so an overloaded API gets the busy wording (`modelBusyError`). */
+  let modelError: unknown = null;
   const usage = { input_tokens: 0, output_tokens: 0, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 };
   let modelCalls = 0;
   let selfReview: { mismatched: string[]; fixed: boolean } | null = null;
@@ -1776,6 +1779,11 @@ async function loop(input: AgentTurnInput): Promise<AskResponse> {
     // A timeout already wrote its log line (`withStreamTimeLimit`).
     stoppedAt = isAiTimeLimitError(error) ? "timeout" : "error";
     if (stoppedAt === "error") logAiFailure("agent_loop", performance.now() - started, error);
+    /*
+     * The API's own error: a first step that fails makes `result.steps` reject with the AI SDK's NoOutputGeneratedError,
+     * which carries no status, so the error `onError` noted (`streamError`) is the one that says "overloaded".
+     */
+    if (stoppedAt === "error") modelError = streamError ?? error;
   }
   activeWatch = null;
   /*
@@ -1896,7 +1904,11 @@ async function loop(input: AgentTurnInput): Promise<AskResponse> {
    * replies). It is now a normal reply, saved with the chat, saying plainly in one sentence that nothing was changed.
    */
   const timedOutNothingDone = stoppedAt === "timeout" && !done;
-  if (stoppedAt === "error" && !done) throw new AiError("model_failed", LOOP_FAILED_REPLY, 502);
+  /*
+   * The owner (29 Nov 2026): with MODEL_RETRY_ENABLED on, an overloaded model (529, "overloaded_error") says Sunny is
+   * busy and to send it again, as call-claude's path does; off, or any other failure, the loop's own line as before.
+   */
+  if (stoppedAt === "error" && !done) throw modelBusyError(modelError) ?? new AiError("model_failed", LOOP_FAILED_REPLY, 502);
 
   /*
    * The reply is the model's own (Pau, 14 Nov 2026: "code may refuse or inform, never rewrite"; the code-check audit's

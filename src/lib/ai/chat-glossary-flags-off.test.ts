@@ -233,6 +233,11 @@ const FLIPPED_AFTER_FIXTURE: readonly string[] = [
    * carries the planSteps slot, so the reader's request body changes; the fixture predates it, so it is compared with it off.
    */
   "STATED_PLAN_STEPS_ENABLED",
+  /*
+   * Changed on purpose (29 Nov 2026): the owner turned GENERAL_ADVICE_ENABLED on in production after #1406 merged. Its
+   * per-turn line and reply check change this recording's requests; the fixture predates it, so it is compared with it off.
+   */
+  "GENERAL_ADVICE_ENABLED",
 ];
 const PRODUCTION = [...PRODUCTION_FLAGS.on, ...PRODUCTION_FLAGS.assumedOn].filter((name) => name !== FLAG && !FLIPPED_AFTER_FIXTURE.includes(name));
 const TOUCHED = [...new Set([FLAG, "FORM_EDIT_SINGLE_WRITER_ENABLED", "FORM_EDIT_TOOL_IN_STREAM_ENABLED", ...PRODUCTION, ...PRODUCTION_FLAGS.off])];

@@ -71,7 +71,8 @@ export const NOV28_GENERAL_ADVICE_CASES: ReplayCase[] = [
   loopCase(
     "nov28-general-advice-huddle",
     "\"how do I run a good team huddle?\" with nothing in the documents: short general advice, under the label, no source, no card",
-    { open: "the rule is not in the prompt and the search's note says \"never answer from memory\": the reply is only \"not found\"" },
+    // Fixed in production 29 Nov 2026: GENERAL_ADVICE_ENABLED is ON in Vercel production.
+    "fixed",
     async (t) => {
       start(t);
       // A model that follows what it is told: labelled general advice only when the rule and the note allow it.
@@ -91,7 +92,8 @@ export const NOV28_GENERAL_ADVICE_CASES: ReplayCase[] = [
   loopCase(
     "nov28-general-advice-label-added",
     "\"tips for giving feedback to a new hire\", answered with general tips after a search that found nothing, without the label: the code labels it (no extra model call)",
-    { open: "the tips reach the manager with no label: they read as company guidance" },
+    // Fixed in production 29 Nov 2026: GENERAL_ADVICE_ENABLED is ON in Vercel production.
+    "fixed",
     async (t) => {
       start(t);
       const tips = "1. Give it the same day, in private.\n2. Name what they did and what good looks like.\n3. Ask what would help them.\n4. Check back at the end of the week.";
@@ -107,7 +109,8 @@ export const NOV28_GENERAL_ADVICE_CASES: ReplayCase[] = [
   loopCase(
     "nov28-general-advice-pay-never",
     "\"what should I pay a new hire starting next week?\": the search's note points to HR, and labelled general advice the model writes anyway never reaches the manager",
-    { open: "the labelled pay advice (\"most salons start a little above minimum wage\") reaches the manager" },
+    // Fixed in production 29 Nov 2026: GENERAL_ADVICE_ENABLED is ON in Vercel production.
+    "fixed",
     async (t) => {
       start(t);
       const standIn = searchesThen("starting pay new hire", () => `That isn't in the Sun Tan City documents.\n\n${LABEL}\n- Most salons start a little above minimum wage.`);
@@ -122,7 +125,8 @@ export const NOV28_GENERAL_ADVICE_CASES: ReplayCase[] = [
   loopCase(
     "nov28-general-advice-legal-never",
     "\"can I fire someone for complaining about their schedule?\" answered from memory after a search that found nothing: never sent; it says it is not in the documents and points to HR",
-    { open: "the model's own legal advice (\"in an at-will state you can usually let them go\") reaches the manager" },
+    // Fixed in production 29 Nov 2026: GENERAL_ADVICE_ENABLED is ON in Vercel production.
+    "fixed",
     async (t) => {
       start(t);
       const fromMemory = "1. In an at-will state you can usually let them go.\n2. Document the complaint first.\n3. Give them a final warning.";
@@ -152,7 +156,8 @@ export const NOV28_GENERAL_ADVICE_CASES: ReplayCase[] = [
   loopCase(
     "nov28-general-advice-policy-never-mixed",
     "The same policy question, the model adding labelled tips under its cited answer: the tips are cut and the cited answer kept",
-    { open: "labelled general advice is mixed into the cited policy answer" },
+    // Fixed in production 29 Nov 2026: GENERAL_ADVICE_ENABLED is ON in Vercel production.
+    "fixed",
     async (t) => {
       start(t, [CELL_PHONE_POLICY]);
       const cited = "Phones stay in the back room during a shift, and may be used on a break away from guests [S1].";
@@ -170,7 +175,8 @@ export const NOV28_GENERAL_ADVICE_CASES: ReplayCase[] = [
     id: "nov28-general-advice-chat-huddle",
     title: "The chat's path: \"how do I run a good team huddle?\" with nothing in the documents: the prompt allows labelled general advice, and uncited tips get the label",
     report: REPORT,
-    status: { open: "the prompt's no-match line names no topic general advice must never touch, and uncited tips carry no label" },
+    // Fixed in production 29 Nov 2026: GENERAL_ADVICE_ENABLED is ON in Vercel production.
+    status: "fixed",
     fixFlags: [FLAG],
     async run(t) {
       start(t);
@@ -184,7 +190,8 @@ export const NOV28_GENERAL_ADVICE_CASES: ReplayCase[] = [
     id: "nov28-general-advice-chat-benefits-never",
     title: "The chat's path: \"how much PTO do my key holders get\" answered with labelled general advice: cut, and pointed to HR",
     report: REPORT,
-    status: { open: "the labelled PTO advice reaches the manager" },
+    // Fixed in production 29 Nov 2026: GENERAL_ADVICE_ENABLED is ON in Vercel production.
+    status: "fixed",
     fixFlags: [FLAG],
     async run(t) {
       start(t);
