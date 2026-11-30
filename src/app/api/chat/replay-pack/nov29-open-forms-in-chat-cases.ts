@@ -64,7 +64,8 @@ export const NOV29_OPEN_FORMS_IN_CHAT_CASES: ReplayCase[] = [
     id: "nov29-open-forms-edit-the-earlier-form",
     title: `two forms created in one chat (<A>'s Coaching, then <B>'s CA); "${CHANGE}" changes <A>'s form, which is still on screen`,
     report: REPORT,
-    status: { open: "edit_form of the earlier form is refused as a form on file (privacy), so the change never lands" },
+    // On in production since 30 Nov 2026 (owner: "Yes both"); it was open: edit_form of the earlier form is refused as a form on file (privacy), so the change never lands.
+    status: "fixed",
     fixFlags: [FLAG],
     async run(t) {
       if (!t.loopOn?.() || process.env.AGENT_LOOP_LIVE === "1") return;
@@ -83,7 +84,8 @@ export const NOV29_OPEN_FORMS_IN_CHAT_CASES: ReplayCase[] = [
     id: "nov29-open-forms-read-the-earlier-form",
     title: `two forms created in one chat; "${READ}" reads <A>'s form without a forms-on-file question`,
     report: REPORT,
-    status: { open: "read_form of the earlier form is refused as a form on file (privacy)" },
+    // On in production since 30 Nov 2026 (owner: "Yes both"); it was open: read_form of the earlier form is refused as a form on file (privacy).
+    status: "fixed",
     fixFlags: [FLAG],
     async run(t) {
       if (!t.loopOn?.() || process.env.AGENT_LOOP_LIVE === "1") return;
