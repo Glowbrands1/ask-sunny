@@ -35,12 +35,17 @@ function clothingOnShift(sentence: string): boolean {
   return WORN.test(sentence) && ON_SHIFT.test(sentence);
 }
 
+/** The manual's Dress Code headings, as the manual prints them (none: []). */
+export function dressCodeHeadings(headings: readonly string[]): string[] {
+  return headings.filter((heading) => DRESS_CODE.test(heading));
+}
+
 /**
  * The manual's Dress Code headings when the manager's words describe a dress-code offense, else null. `headings` are the
  * manual's section titles as the manual prints them.
  */
 export function dressCodeFit(managerWords: string, headings: readonly string[]): string[] | null {
-  const fits = headings.filter((heading) => DRESS_CODE.test(heading));
+  const fits = dressCodeHeadings(headings);
   if (fits.length === 0 || NOT_DRESS_CODE.test(managerWords)) return null;
   const sentences = managerWords.split(/(?<=[.!?])\s+|\n+/);
   const said = DRESS_CODE.test(managerWords) || sentences.some(clothingOnShift);

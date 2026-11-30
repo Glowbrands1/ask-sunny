@@ -752,6 +752,8 @@ const NEW_FLAGS = [
   "TITLE_BEFORE_NAME_ENABLED",
   // Port from Ask Bubbles (70a8a8c7c): NEGATED_LATENESS_TOPIC (its QA, 26 Oct 2026; default off).
   "NEGATED_LATENESS_TOPIC_ENABLED",
+  // Port from Ask Bubbles (cf9e1aa84): WORN_CLOTHING_IS_DRESS_CODE (its QA's 17i live test, 11 Nov 2026; default off).
+  "WORN_CLOTHING_IS_DRESS_CODE_ENABLED",
 ] as const;
 
 const PROTECTED = [

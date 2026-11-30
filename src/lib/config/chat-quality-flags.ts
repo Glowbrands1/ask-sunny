@@ -5572,3 +5572,15 @@ export function titleBeforeNameEnabled(): boolean {
 export function negatedLatenessTopicEnabled(): boolean {
   return envFlag("NEGATED_LATENESS_TOPIC_ENABLED");
 }
+
+/**
+ * WORN_CLOTHING_IS_DRESS_CODE_ENABLED (port from Ask Bubbles cf9e1aa84 and 2c620bed5; its QA's 17i live test, 11 Nov 2026;
+ * default off; same flag in both apps). "can you make a CA for <C> for wearing a hoodie to work?" made a Corrective Action
+ * card with no Policy line. On: a garment the person wore ("wearing a hoodie", "wore sweats", "came to work in joggers")
+ * reads as the Dress Code, read from the request, unless the manager names a policy (`forms/ca-policy.ts`); and the agent
+ * loop's propose_form takes that reading as a dress-code fit, so a card citing another heading, Other alone, or no
+ * policy is refused with this manual's own Dress Code headings (`agent-loop/tools.ts`). Off, as before.
+ */
+export function wornClothingIsDressCodeEnabled(): boolean {
+  return envFlag("WORN_CLOTHING_IS_DRESS_CODE_ENABLED");
+}
