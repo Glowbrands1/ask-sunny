@@ -22,6 +22,7 @@ import {
   conductIncidentCitesPageEnabled,
   registerAccuracyConductEnabled,
   notFollowingIsViolationEnabled,
+  negatedLatenessTopicEnabled,
 } from "@/lib/config/chat-quality-flags";
 
 import { JOIN } from "./bounded-context";
@@ -36,6 +37,7 @@ import {
   type ManualSection,
 } from "./official-policy-manual";
 import { statesMetricShortfall } from "./metric-shortfall";
+import { withoutNegatedLateness } from "./negated-lateness";
 import { CURRENT_CA_OFFENSE_KEYS, offeredOffenseKey, offeredOffenseKeys } from "./offense-keys";
 import { detectTemplateIntent } from "./template-intent";
 
@@ -359,6 +361,14 @@ export function cleaningUndonePhrase(rawText: string, options?: { readonly rules
  */
 const ATTENDANCE =
   /\b(?:arrived|came in|showed up|clocked in|was|were|is|been|running)\s+(?:\S+\s+){0,2}?late\b|\b(?:tardy|tardiness|lateness|left early|leaving early|clocked out early|absent|absence|absences|absenteeism|no[- ]call|no[- ]show|called (?:out|off)|call[- ]?off|missed (?:her|his|their|a|the) shift)\b/;
+
+/**
+ * NEGATED_LATENESS_TOPIC_ENABLED (port from Ask Bubbles 70a8a8c7c; default off): "she was not late" is no attendance
+ * account; a lateness the manager denies is blanked before the pattern is read (`negated-lateness.ts`). Off, as before.
+ */
+function readsAsAttendance(sentence: string): boolean {
+  return ATTENDANCE.test(negatedLatenessTopicEnabled() ? withoutNegatedLateness(sentence) : sentence);
+}
 
 const TARGET =
   /\b(?:sales|quota|ppta|upgrades?|conversions?|close rate|closing rate|kpis?|metrics|scorecard|revenue|(?:her|his|their|the) numbers|(?:sales|membership|monthly|weekly) goals?|below (?:goal|target)|(?:hit|hitting|meet|meeting|missed|missing) (?:her|his|their|the) (?:goal|goals|target|targets))\b/;
@@ -954,7 +964,8 @@ function withSalesPolicy(reading: CaPolicyReading, rawText: string): CaPolicyRea
   // REGISTER_ACCURACY_CONDUCT_ENABLED: a sale rung up inaccurately is the Standards of Conduct (Pau, 4 Nov 2026).
   const register = registerAccuracyConductEnabled() && sentences.some((sentence) => REGISTER_MISTAKE.test(sentence));
   if (!msb && !target && !register) return reading;
-  if (reading.stated === null && sentences.some((s) => ATTENDANCE.test(s))) return reading;
+  // NEGATED_LATENESS_TOPIC: a denied lateness is no attendance account (readsAsAttendance).
+  if (reading.stated === null && sentences.some(readsAsAttendance)) return reading;
   return {
     ...reading,
     stated: null,
@@ -1047,7 +1058,7 @@ function readCaPolicyFromWords(rawText: string): CaPolicyReading {
 
   const alternatives: CaPolicyReading["alternatives"] = [];
   if (topics.length > 0) {
-    if (missedEvent || sentences.some((s) => ATTENDANCE.test(s))) alternatives.push("attendance");
+    if (missedEvent || sentences.some(readsAsAttendance)) alternatives.push("attendance");
     // Revision 8: the current form has no Under Performance box (it is the Standards of Conduct), so a target is no other reading.
     if (sentences.some((s) => TARGET.test(s)) && CURRENT_CA_OFFENSE_KEYS.includes("under_performance")) alternatives.push("under_performance");
   }
