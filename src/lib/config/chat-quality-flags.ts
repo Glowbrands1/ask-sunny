@@ -5587,6 +5587,9 @@ export function separatedCardKeepsDateEnabled(): boolean {
  */
 export function titleBeforeNameEnabled(): boolean {
   return envFlag("TITLE_BEFORE_NAME_ENABLED");
+}
+
+/**
  * NEGATED_LATENESS_TOPIC_ENABLED (port from Ask Bubbles 70a8a8c7c; its QA tester 2, 26 Oct 2026, production; default
  * off; same flag in both apps). "coaching form for <employee>, she was not late today" came back with Topic of Coaching
  * "Other: Punctuality". On: a Coaching draft whose notes mention lateness only to deny it ("not late", "wasn't late",
@@ -5609,6 +5612,9 @@ export function negatedLatenessTopicEnabled(): boolean {
  */
 export function wornClothingIsDressCodeEnabled(): boolean {
   return envFlag("WORN_CLOTHING_IS_DRESS_CODE_ENABLED");
+}
+
+/**
  * HEADING_DISTINCTIVE_WORDS_ENABLED (port from Ask Bubbles 3bb6a3bdb; its QA, 13 Nov 2026; default off; same flag in both
  * apps): "create a verbal ca for <P> for violating the retaliation policy" (and "retaliaton") named no section, and the
  * tool loop told the model `policy_not_in_manual: "retaliation"`, because the manual's "Retaliation is Prohibited"
