@@ -1,4 +1,10 @@
-import { animalAnywhereEnabled, cleaningPolicyIsCareAndCleaningEnabled, closeSpellingMatchEnabled, wovenTrainingConductEnabled } from "@/lib/config/chat-quality-flags";
+import {
+  animalAnywhereEnabled,
+  cleaningPolicyIsCareAndCleaningEnabled,
+  closeSpellingMatchEnabled,
+  headingDistinctiveWordsEnabled,
+  wovenTrainingConductEnabled,
+} from "@/lib/config/chat-quality-flags";
 
 import { closeWordDistance } from "./close-spelling";
 
@@ -81,6 +87,24 @@ const OPTIONAL_HEADING_WORDS = new Set([
   "usage", "use", "procedure", "procedures", "guidelines", "requirements", "expectations", "workplace",
 ]);
 
+/*
+ * HEADING_DISTINCTIVE_WORDS_ENABLED (port from Ask Bubbles 3bb6a3bdb; its QA, 13 Nov 2026, from the 17s live check:
+ * "violating the retaliaton policy", and even "retaliation policy", named no section, because "Retaliation is Prohibited"
+ * wanted "is prohibited" said too). A heading is named by its distinctive words; these generic heading words may be left
+ * off as well ("procedures", "guidelines", "requirements" already may). Of this app's 166 JBA Policy Manual headings
+ * (`src/test/fixtures/jba-manual-production-151.json`) this changes two: "Retaliation is Prohibited" (→ "retaliation")
+ * and "Emergency Situation Notification Requirement" (→ "emergency situation notification"). "standards" is
+ * deliberately not here: Standards of Conduct stays with `ca-policy.ts`'s own reading. A distinctive word two headings
+ * share still names neither (`manualSectionNamedBy`). The tool loop reads the same readers (`agent-loop/tools.ts`:
+ * policy_not_in_manual, confirm_policy, the G18 policy question). Off, as before.
+ */
+const GENERIC_HEADING_WORDS = new Set(["is", "are", "prohibited", "requirement"]);
+
+/** A heading word the manager may leave off. */
+function optionalHeadingWord(word: string): boolean {
+  return OPTIONAL_HEADING_WORDS.has(word) || (headingDistinctiveWordsEnabled() && GENERIC_HEADING_WORDS.has(word));
+}
+
 function words(text: string): string[] {
   return text
     .toLowerCase()
@@ -116,7 +140,7 @@ export function namesHeading(phrase: string, heading: string): boolean {
   const printed = words(heading);
   if (said.length === 0 || printed.length === 0) return false;
   const covered = (part: readonly string[]) =>
-    part.every((word) => OPTIONAL_HEADING_WORDS.has(word) || said.some((other) => sameWord(word, other)));
+    part.every((word) => optionalHeadingWord(word) || said.some((other) => sameWord(word, other)));
   return (
     said.every((word) => printed.some((other) => sameWord(word, other))) &&
     (covered(printed) || headingAlternatives(heading).some((part) => part.length > 0 && covered(part)))
@@ -341,7 +365,7 @@ function closeHeadingScore(phrase: string, heading: string): { off: number; far:
     }
   }
   const covered = printed.every(
-    (word) => OPTIONAL_HEADING_WORDS.has(word) || said.some((other) => distance(other, word) !== null),
+    (word) => optionalHeadingWord(word) || said.some((other) => distance(other, word) !== null),
   );
   return covered ? { off, far } : null;
 }

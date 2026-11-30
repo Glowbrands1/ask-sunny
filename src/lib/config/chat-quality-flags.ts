@@ -675,6 +675,21 @@ export function priorActionsParseEnabled(): boolean {
 }
 
 /**
+ * PRIOR_ACTIONS_NO_COMMA_ENABLED (ported from Ask Bubbles 2ff056c0f, 8093b9efb, 226548870; QA, 26 Oct 2026, both
+ * apps; same flag in both apps; default off). Prior actions typed with no comma between them: "prior coaching verbal
+ * 6/25 written 7/28 no deduct" read the second line as "Written warning — verbal 6/25 — 07/28/2026". On, after a
+ * labelled earlier step, an item that names a step and is set off only by spaces continues the list, as a comma or
+ * "and" does, and keeps only its own words; "… verbal prior coachings 9/8 9/15 9/25" is one step per date, each with
+ * only its own date; and "… no call no show today. I coached her on 10-16 and gave a verbal on 10-21" lists both as
+ * prior actions, and neither is "it happened on" (`lib/forms/form-date-answer.ts` `priorSteps`, which the agent loop's
+ * propose_form reads through `statedPriorActions` for prior_steps_said and the form's date). Server-only. Read as on
+ * only with PRIOR_ACTIONS_PARSE_ENABLED, which it extends. Off, prior actions read exactly as before.
+ */
+export function priorActionsNoCommaEnabled(): boolean {
+  return envFlag("PRIOR_ACTIONS_NO_COMMA_ENABLED") && envFlag("PRIOR_ACTIONS_PARSE_ENABLED");
+}
+
+/**
  * Words that are not a person never become the employee: a placeholder
  * ("blank", "n/a", "unknown"), a phrase that starts with a verb ("require
  * practice"), a product or service this business sells, a place on the
@@ -5006,6 +5021,17 @@ export function stepBSectionSpacingEnabled(): boolean {
 }
 
 /**
+ * ADD_OUT_OF_OTHER_SECTIONS_ENABLED (ported from Ask Bubbles 1f481b675; QA's Bubbles round-16b live test, 10 Nov 2026;
+ * same flag in both apps; default off). "can you add that she was reminded of the policy" was written glued onto the
+ * Expectation paragraph of a Details of Coaching written in sections. On: a whole-text write (the agent loop's
+ * edit_form, through the one writer) that only adds an account to the end of one section other than Observed puts those
+ * words under Observed instead (`forms/outline-sections.ts`, `forms/form-write.ts`). Off, as before.
+ */
+export function addOutOfOtherSectionsEnabled(): boolean {
+  return envFlag("ADD_OUT_OF_OTHER_SECTIONS_ENABLED");
+}
+
+/**
  * DRAFT_WROTE_NOTHING_NOTICE_ENABLED (coding 6, 10 Nov 2026; default off;
  * QA's r21 live check). A name-only Coaching card's Create saved only the
  * Name and Date and said nothing: no account, so the drafting model wrote no
@@ -5546,4 +5572,69 @@ export function openFormStateInLoopEnabled(): boolean {
  */
 export function separatedCardKeepsDateEnabled(): boolean {
   return envFlag("SEPARATED_CARD_KEEPS_DATE_ENABLED");
+}
+
+/**
+ * TITLE_BEFORE_NAME_ENABLED (ported from Ask Bubbles 0b5233f7, 28955d83, bf3f8971; its QA's 17h live test, 11 Nov 2026;
+ * same flag in both apps; default off). "Corrective action for Tanning Consultant <name>" (or "… for TC <name>", "… for
+ * Salon Director <name>"): the agent loop makes the card for <name>, and Create refused it, "the conversation now says
+ * the form is for Tanning Consultant <name>, not <name>". On: a job title (or its short form, never a roster salon's
+ * state code) straight after "for" and before a name is not part of the name (`forms/title-before-name.ts`): Create's
+ * check takes "<title> <name>" as the card's <name> when the request said so (`forms/proposal-currency.ts`), the form
+ * request's reader skips the title (`forms/template-intent.ts`), the roster step and the off-roster offer read the name
+ * after it (`forms/roster-only-names.ts`), and the draft never takes "<title> <name>" as the account
+ * (`forms/draft-never-blank.ts`). Off, as before.
+ */
+export function titleBeforeNameEnabled(): boolean {
+  return envFlag("TITLE_BEFORE_NAME_ENABLED");
+}
+
+/**
+ * NEGATED_LATENESS_TOPIC_ENABLED (port from Ask Bubbles 70a8a8c7c; its QA tester 2, 26 Oct 2026, production; default
+ * off; same flag in both apps). "coaching form for <employee>, she was not late today" came back with Topic of Coaching
+ * "Other: Punctuality". On: a Coaching draft whose notes mention lateness only to deny it ("not late", "wasn't late",
+ * "never late", "was on time") and name no other attendance problem keeps no Punctuality "Other" topic
+ * (`forms/negated-lateness.ts`, in the draft route, a loop card's Create included), and the Corrective Action policy
+ * reader does not read a denied lateness as attendance (`forms/ca-policy.ts`, which the loop's propose_form reads). Off,
+ * as before.
+ */
+export function negatedLatenessTopicEnabled(): boolean {
+  return envFlag("NEGATED_LATENESS_TOPIC_ENABLED");
+}
+
+/**
+ * WORN_CLOTHING_IS_DRESS_CODE_ENABLED (port from Ask Bubbles cf9e1aa84 and 2c620bed5; its QA's 17i live test, 11 Nov 2026;
+ * default off; same flag in both apps). "can you make a CA for <C> for wearing a hoodie to work?" made a Corrective Action
+ * card with no Policy line. On: a garment the person wore ("wearing a hoodie", "wore sweats", "came to work in joggers")
+ * reads as the Dress Code, read from the request, unless the manager names a policy (`forms/ca-policy.ts`); and the agent
+ * loop's propose_form takes that reading as a dress-code fit, so a card citing another heading, Other alone, or no
+ * policy is refused with this manual's own Dress Code headings (`agent-loop/tools.ts`). Off, as before.
+ */
+export function wornClothingIsDressCodeEnabled(): boolean {
+  return envFlag("WORN_CLOTHING_IS_DRESS_CODE_ENABLED");
+}
+
+/**
+ * HEADING_DISTINCTIVE_WORDS_ENABLED (port from Ask Bubbles 3bb6a3bdb; its QA, 13 Nov 2026; default off; same flag in both
+ * apps): "create a verbal ca for <P> for violating the retaliation policy" (and "retaliaton") named no section, and the
+ * tool loop told the model `policy_not_in_manual: "retaliation"`, because the manual's "Retaliation is Prohibited"
+ * wanted "is prohibited" said too. On: a manual heading is named by its distinctive words; the generic heading words
+ * "is", "are", "prohibited" and "requirement" may be left off, as "procedures" and "guidelines" already may
+ * (`forms/named-policy-section.ts`, the exact match and the close-spelling score). Off, every heading word but the
+ * optional ones must be said, as before.
+ */
+export function headingDistinctiveWordsEnabled(): boolean {
+  return envFlag("HEADING_DISTINCTIVE_WORDS_ENABLED");
+}
+
+/**
+ * EXIT_NOTICE_STATED_ONLY_ENABLED (port from Ask Bubbles e5472d016; its QA's 17j live test, 12 Nov 2026; default off; same
+ * flag in both apps): "exit form for <A>, she resigned 11/8" put "Date that notice was given: November 8" on the exit
+ * card though the manager gave only the resignation date: "resigned" is a notice-given cue. On: the notice date is
+ * filled only when the manager's words state notice (notice, two weeks, 14 / 30 days, a resignation letter, gave /
+ * submitted / turned in a resignation); the date stays the Resignation Date (`forms/exit-facts.ts`, read by the tool
+ * loop's exit card and by the draft). Off, as before.
+ */
+export function exitNoticeStatedOnlyEnabled(): boolean {
+  return envFlag("EXIT_NOTICE_STATED_ONLY_ENABLED");
 }

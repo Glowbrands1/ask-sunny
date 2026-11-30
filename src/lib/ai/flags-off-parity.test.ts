@@ -627,6 +627,8 @@ const NEW_FLAGS = [
   // coding 5: CORRECTED_DATE_KEPT (default off): forced off with the others in the child run.
   "CORRECTED_DATE_KEPT_ENABLED",
   "DATE_QUESTION_KEPT_ENABLED",
+  // PRIOR_ACTIONS_NO_COMMA (ported from Ask Bubbles 2ff056c0f, 8093b9efb, 226548870; QA, 26 Oct 2026; default off).
+  "PRIOR_ACTIONS_NO_COMMA_ENABLED",
   // coding 5: MISSED_SHIFT_NOT_LATENESS (default off): forced off with the others in the child run.
   "MISSED_SHIFT_NOT_LATENESS_ENABLED",
   // coding 4: ONE_CARD_ONE_PAGE (QA, Sunny round 9, 9 Nov 2026; default off): forced off with the others in the child run.
@@ -710,6 +712,8 @@ const NEW_FLAGS = [
   "REQUEST_ISSUE_KEPT_ENABLED",
   // coding 4: STEP_B_SECTION_SPACING (ported from Ask Bubbles; split out of #662, 12 Nov 2026; default off).
   "STEP_B_SECTION_SPACING_ENABLED",
+  // ADD_OUT_OF_OTHER_SECTIONS (ported from Ask Bubbles 1f481b675, QA's round-16b live test; default off).
+  "ADD_OUT_OF_OTHER_SECTIONS_ENABLED",
   "DRAFT_NO_INVENTED_PLAN_ENABLED",
   "GROUP_WORDS_NOT_A_NAME_ENABLED",
   // coding 6: CARD_PLAN_MATCHES_CREATE (ported from Ask Bubbles, QA's 17l, 12 Nov 2026; default off).
@@ -748,6 +752,16 @@ const NEW_FLAGS = [
   "NEXT_PUBLIC_UNANSWERED_TURN_ASK_AGAIN_ENABLED",
   "LATEST_INCIDENT_DATE_ENABLED",
   "OPEN_FORMS_IN_CHAT_ENABLED",
+  // coding 4: TITLE_BEFORE_NAME (ported from Ask Bubbles 0b5233f7; its QA's 17h live test, 11 Nov 2026; default off).
+  "TITLE_BEFORE_NAME_ENABLED",
+  // Port from Ask Bubbles (70a8a8c7c): NEGATED_LATENESS_TOPIC (its QA, 26 Oct 2026; default off).
+  "NEGATED_LATENESS_TOPIC_ENABLED",
+  // Port from Ask Bubbles (cf9e1aa84): WORN_CLOTHING_IS_DRESS_CODE (its QA's 17i live test, 11 Nov 2026; default off).
+  "WORN_CLOTHING_IS_DRESS_CODE_ENABLED",
+  // HEADING_DISTINCTIVE_WORDS (port from Ask Bubbles 3bb6a3bdb, its QA 13 Nov 2026; default off).
+  "HEADING_DISTINCTIVE_WORDS_ENABLED",
+  // EXIT_NOTICE_STATED_ONLY (port from Ask Bubbles e5472d016, its QA's 17j live test, 12 Nov 2026; default off).
+  "EXIT_NOTICE_STATED_ONLY_ENABLED",
 ] as const;
 
 const PROTECTED = [

@@ -4,6 +4,7 @@ import type { AskResponse } from "@/lib/ai/types";
 import { payrollAmounts } from "@/lib/ai/intent-slots";
 import { businessToday } from "@/lib/business-date";
 import {
+  addOutOfOtherSectionsEnabled,
   formEditNoopGuardEnabled,
   formEditTouchesUpdatedAtEnabled,
   formPatchReaderFixesEnabled,
@@ -48,7 +49,7 @@ import { NO_PRIOR_ACTION, POLICY_MANUAL_SIGNED_KEY, PRIOR_ACTIONS_KEY } from "./
 import { takeReaderFoundNothing } from "./reader-found-nothing";
 import { draftableCheckboxGroups, draftableFields, type DraftValues } from "./responsibility";
 import { copiedContent } from "./same-form-copy";
-import { withSectionSpacing } from "./outline-sections";
+import { addUnderObserved, hasSections, insertedInOtherSection, readsAsAccount, withSectionSpacing } from "./outline-sections";
 import { editableDraftNow } from "./hr-edit-scope";
 
 /**
@@ -549,6 +550,20 @@ export async function writeFormEdits(instanceId: string, ops: readonly FormEditO
       how[op.field] = op.op === "append" ? "add" : op.reword ? "reword" : "replace";
     }
     evidence[op.field] = op.evidence ?? latest;
+  }
+  /*
+   * ADD_OUT_OF_OTHER_SECTIONS_ENABLED (ported from Ask Bubbles 1f481b675; QA's round-16b live test, 10 Nov 2026): a
+   * whole-text write (the agent loop's edit_form, the revision path) that keeps every section and only glues an account
+   * onto the end of Expectation / Going Forward has those words moved under Observed. Off, as before.
+   */
+  if (addOutOfOtherSectionsEnabled()) {
+    for (const key of Object.keys(set)) {
+      const value = set[key];
+      const current = before[key]?.value;
+      if (typeof value !== "string" || typeof current !== "string" || how[key] !== "replace" || !hasSections(current)) continue;
+      const inserted = insertedInOtherSection(current, value);
+      if (inserted !== null && readsAsAccount(inserted)) set[key] = addUnderObserved(current, inserted);
+    }
   }
   /*
    * STEP_B_SECTION_SPACING_ENABLED (ported from Ask Bubbles; QA's live draft test, 8 Nov 2026): a field written in

@@ -22,6 +22,8 @@ import {
   conductIncidentCitesPageEnabled,
   registerAccuracyConductEnabled,
   notFollowingIsViolationEnabled,
+  negatedLatenessTopicEnabled,
+  wornClothingIsDressCodeEnabled,
 } from "@/lib/config/chat-quality-flags";
 
 import { JOIN } from "./bounded-context";
@@ -36,6 +38,7 @@ import {
   type ManualSection,
 } from "./official-policy-manual";
 import { statesMetricShortfall } from "./metric-shortfall";
+import { withoutNegatedLateness } from "./negated-lateness";
 import { CURRENT_CA_OFFENSE_KEYS, offeredOffenseKey, offeredOffenseKeys } from "./offense-keys";
 import { detectTemplateIntent } from "./template-intent";
 
@@ -360,6 +363,14 @@ export function cleaningUndonePhrase(rawText: string, options?: { readonly rules
 const ATTENDANCE =
   /\b(?:arrived|came in|showed up|clocked in|was|were|is|been|running)\s+(?:\S+\s+){0,2}?late\b|\b(?:tardy|tardiness|lateness|left early|leaving early|clocked out early|absent|absence|absences|absenteeism|no[- ]call|no[- ]show|called (?:out|off)|call[- ]?off|missed (?:her|his|their|a|the) shift)\b/;
 
+/**
+ * NEGATED_LATENESS_TOPIC_ENABLED (port from Ask Bubbles 70a8a8c7c; default off): "she was not late" is no attendance
+ * account; a lateness the manager denies is blanked before the pattern is read (`negated-lateness.ts`). Off, as before.
+ */
+function readsAsAttendance(sentence: string): boolean {
+  return ATTENDANCE.test(negatedLatenessTopicEnabled() ? withoutNegatedLateness(sentence) : sentence);
+}
+
 const TARGET =
   /\b(?:sales|quota|ppta|upgrades?|conversions?|close rate|closing rate|kpis?|metrics|scorecard|revenue|(?:her|his|their|the) numbers|(?:sales|membership|monthly|weekly) goals?|below (?:goal|target)|(?:hit|hitting|meet|meeting|missed|missing) (?:her|his|their|the) (?:goal|goals|target|targets))\b/;
 
@@ -468,6 +479,22 @@ const NAMED: { name: CaPolicyName; pattern: RegExp; alwaysAPolicy: boolean; enab
 ];
 const POLICY_FRAME =
   /\b(?:polic(?:y|ies)|violat\w*|falls? under|under|use|it'?s|it is|should be|applies|apply|is the|was the)\b/;
+/**
+ * WORN_CLOTHING_IS_DRESS_CODE_ENABLED (port from Ask Bubbles cf9e1aa84 and 2c620bed5; its QA's 17i live test, 11 Nov
+ * 2026, and its gate's notes, 12 Nov 2026): a garment the person wore, after a wearing verb ("wearing a hoodie", "wore
+ * sweatpants"), or after a person coming or showing up in it ("she keeps coming in hoodies", "came to work in sweats").
+ * Only clothes a dress code rules out; "uniform", "shirt" and "apron" are what an employee is meant to wear and say
+ * nothing on their own. "the order comes in hoodies" has no person wearing them.
+ */
+const WORN_CLOTHING =
+  /(?:\b(?:wearing|wore|wears|wear)|\b(?:she|he|they|she's|he's|they're|who)\s+(?:keeps\s+|kept\s+|always\s+)?(?:showed|shows|showing|show|came|comes|coming|come)\s+(?:up\s+|in\s+)?(?:to\s+work\s+)?in|\b(?:showed|shows|showing|show|came|comes|coming|come)\s+(?:up\s+|in\s+)?to\s+work\s+in)\s+(?:a\s+|an\s+|her\s+|his\s+|their\s+|the\s+)?(?:hoodies?|hooded\s+sweatshirts?|sweatshirts?|sweatpants|sweats|joggers|yoga\s+pants|pajamas?|pyjamas?|flip[- ]?flops|crop\s+tops?)\b/;
+
+/**
+ * WORN_CLOTHING_IS_DRESS_CODE_ENABLED (the sibling's gate, 12 Nov 2026): an account that names a policy of its own
+ * ("…for wearing a hoodie, violating the cell phone policy") is that policy's, even when it is not one of the form's
+ * boxes: the garment never reads it as the Dress Code.
+ */
+const NAMES_A_POLICY = /\bpolic(?:y|ies)\b/;
 /* "wore jeans against dress code" — the policy broken, straight after "against" (QA, 22 Oct 2026, round 3). */
 const AGAINST_BEFORE = /\b(?:against|breaking|broke|breaks)\s+(?:the\s+|our\s+|company\s+)?$/;
 const NEGATED_BEFORE = /\b(?:not|never|isn't|is not|wasn't|was not|no)\s+(?:\S+\s+){0,2}$/;
@@ -560,7 +587,8 @@ export function policiesNamedIn(sentence: string): { name: CaPolicyName; start: 
 export function readCaPolicy(rawText: string): CaPolicyReading {
   const said = managerWords(rawText);
   // Merge of main into #595: WOVEN_TRAINING_CONDUCT's reading (default off) before AS_YOU_SAID_APP_READ's fallback, on the manager's words.
-  return withLateOpeningDescribed(withMissedShift(withLateIsAttendance(withAppReading(withWovenWork(withCleaningOther(withSalesPolicy(readCaPolicyFromWords(said), said), said), said), rawText, said), said), said), said);
+  // WORN_CLOTHING_IS_DRESS_CODE (port from Ask Bubbles cf9e1aa84, default off) last, as there: only a reading with no policy.
+  return withWornClothing(withLateOpeningDescribed(withMissedShift(withLateIsAttendance(withAppReading(withWovenWork(withCleaningOther(withSalesPolicy(readCaPolicyFromWords(said), said), said), said), rawText, said), said), said), said), said);
 }
 
 /*
@@ -648,6 +676,21 @@ export function withPlanOnReadPolicy<T extends { content: string; formProposal?:
   const read = READ_POLICY_LINE.exec(answer.content)?.[1]?.trim();
   if (!read || !GENERIC_PLAN.test(answer.content)) return answer;
   return { ...answer, content: answer.content.replace(GENERIC_PLAN, (_all, lead: string, tail: string) => `${lead}the ${read} policy${tail}`) };
+}
+
+/**
+ * WORN_CLOTHING_IS_DRESS_CODE_ENABLED (port from Ask Bubbles cf9e1aa84): "can you make a CA for <C> for wearing a hoodie to
+ * work?" named no policy, so the card had no Policy line. An account that names no policy and says the person wore
+ * clothes a dress code rules out is the Dress Code, read from the request (`readFromApp`; the card says so, never "as you
+ * said"). The agent loop's propose_form reads this reading as a dress-code fit (`agent-loop/tools.ts`). Off, the reading
+ * as it was.
+ */
+function withWornClothing(reading: CaPolicyReading, said: string): CaPolicyReading {
+  if (!wornClothingIsDressCodeEnabled()) return reading;
+  if (reading.stated !== null || reading.suggestion !== null || reading.ambiguous || reading.other || reading.missedEvent || reading.readFromApp) return reading;
+  const text = said.toLowerCase();
+  if (NAMES_A_POLICY.test(text)) return reading;
+  return WORN_CLOTHING.test(text) ? { ...reading, readFromApp: "dress_code" } : reading;
 }
 
 function withMissedShift(reading: CaPolicyReading, said: string): CaPolicyReading {
@@ -954,7 +997,8 @@ function withSalesPolicy(reading: CaPolicyReading, rawText: string): CaPolicyRea
   // REGISTER_ACCURACY_CONDUCT_ENABLED: a sale rung up inaccurately is the Standards of Conduct (Pau, 4 Nov 2026).
   const register = registerAccuracyConductEnabled() && sentences.some((sentence) => REGISTER_MISTAKE.test(sentence));
   if (!msb && !target && !register) return reading;
-  if (reading.stated === null && sentences.some((s) => ATTENDANCE.test(s))) return reading;
+  // NEGATED_LATENESS_TOPIC: a denied lateness is no attendance account (readsAsAttendance).
+  if (reading.stated === null && sentences.some(readsAsAttendance)) return reading;
   return {
     ...reading,
     stated: null,
@@ -1047,7 +1091,7 @@ function readCaPolicyFromWords(rawText: string): CaPolicyReading {
 
   const alternatives: CaPolicyReading["alternatives"] = [];
   if (topics.length > 0) {
-    if (missedEvent || sentences.some((s) => ATTENDANCE.test(s))) alternatives.push("attendance");
+    if (missedEvent || sentences.some(readsAsAttendance)) alternatives.push("attendance");
     // Revision 8: the current form has no Under Performance box (it is the Standards of Conduct), so a target is no other reading.
     if (sentences.some((s) => TARGET.test(s)) && CURRENT_CA_OFFENSE_KEYS.includes("under_performance")) alternatives.push("under_performance");
   }

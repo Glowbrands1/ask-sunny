@@ -59,6 +59,7 @@ import {
   formNameCloseSpellingEnabled,
   separatedCardKeepsDateEnabled,
   parallelReadsEnabled,
+  wornClothingIsDressCodeEnabled,
 } from "@/lib/config/chat-quality-flags";
 import { correctedText } from "@/lib/forms/typo-match";
 import { typedEmployeeName } from "@/lib/forms/typed-employee-name";
@@ -69,7 +70,7 @@ import { sectionWording } from "@/lib/forms/policy-citation";
 import { buildProposal, extractEmployeeNames, extractJobTitle, isJobTitlePhrase, JOB_TITLES, managerContext, samePerson, tidyTypedName } from "@/lib/forms/proposal";
 import { foldName } from "@/lib/forms/fold-name";
 import { cleaningUndonePhrase, namesCareAndCleaning, readCaPolicy } from "@/lib/forms/ca-policy";
-import { citesMustSee, dressCodeFit, namesMustSee, saysMustSee } from "./policy-fit";
+import { citesMustSee, dressCodeFit, dressCodeHeadings, namesMustSee, saysMustSee } from "./policy-fit";
 import { fieldStates, mergeSaved, refusedFields, savedDiff, type SavedChange } from "@/lib/ai/agent-loop/saved-diff";
 import { turnsFromThisPersonsRequest } from "@/lib/forms/this-persons-turns";
 import { closeHeadingReading, closePolicyQuestion, namedPolicies, namesHeading } from "@/lib/forms/named-policy-section";
@@ -5170,18 +5171,28 @@ export async function proposeForm(
    * c207: "Other — Must See Behaviors" with no MSB said is refused (Pau's ruling, 16 Nov 2026: MSB only when said).
    */
   if (manual && template.key === appConfig().formKeys.corrective) {
-    const dressFits = dressCodeFit(requestWords, manual.headings);
     const reading = readCaPolicy(requestWords);
+    /*
+     * WORN_CLOTHING_IS_DRESS_CODE_ENABLED (port from Ask Bubbles cf9e1aa84; its QA's 17i live test, 11 Nov 2026): "can you
+     * make a CA for <C> for wearing a hoodie to work?" — "to work" is no on-shift word, so the fit above did not read the
+     * hoodie, and a card under the Standards of Conduct, or under no policy, was made. The policy reader's worn-clothing
+     * reading ("Dress Code — read from this request", `forms/ca-policy.ts`) is a dress-code fit too; with it, a card with
+     * no policy is refused the same way. Off, as before.
+     */
+    const wornClothing = wornClothingIsDressCodeEnabled() && reading.readFromApp === "dress_code";
+    const wornFits = wornClothing ? dressCodeHeadings(manual.headings) : [];
+    const dressFits = dressCodeFit(requestWords, manual.headings) ?? (wornFits.length > 0 ? wornFits : null);
     const namedAnother = (reading.source === "stated" && reading.stated !== null && reading.stated !== "dress_code") ||
       namedPolicies(requestWords).some((named) => !dressFits?.some((heading) => namesHeading(named.phrase, heading)));
     const otherOnly = !policyHeading && /^other\b/i.test(askedPolicyWhole) && !saysMustSee(requestWords) && !cleaningUndonePhrase(requestWords, { rulesAreNotDuties: true });
-    if (dressFits && !namedAnother && ((policyHeading && !cardHeadings.some((heading) => dressFits.includes(heading))) || otherOnly)) {
+    const wornNoPolicy = wornClothing && !policyHeading && askedPolicyWhole === "";
+    if (dressFits && !namedAnother && ((policyHeading && !cardHeadings.some((heading) => dressFits.includes(heading))) || otherOnly || wornNoPolicy)) {
       /*
        * Pau's ruling (20 Nov 2026; c091): the heading the model chose may be a second offense the manager also describes
        * ("not in dress code … did not have a goal sheet"): then both are cited, never the dress code alone in its place.
        */
       const beside = policyHeading && !secondHeading ? ` If the manager also describes a second offense that ${policyHeading} covers, cite both: policy "${dressFits[0]}; ${policyHeading}${askedOther ? `; ${askedOther}` : ""}".` : "";
-      return { reason_code: "dress_code_heading", error: `The manager's words describe a dress-code offense (dress code, or clothing worn on shift), which the manual's Dress Code section covers, not "${askedPolicyWhole}". Propose the card again with policy "${dressFits[0]}"${dressFits.length > 1 ? ` (or ${dressFits.slice(1).map((heading) => `"${heading}"`).join(", ")})` : ""}.${beside}`, fits_headings: dressFits };
+      return { reason_code: "dress_code_heading", error: `The manager's words describe a dress-code offense (dress code, or clothing worn on shift), which the manual's Dress Code section covers, ${askedPolicyWhole ? `not "${askedPolicyWhole}"` : "and this card has no policy"}. Propose the card again with policy "${dressFits[0]}"${dressFits.length > 1 ? ` (or ${dressFits.slice(1).map((heading) => `"${heading}"`).join(", ")})` : ""}.${beside}`, fits_headings: dressFits };
     }
     const { saidOnlyOther, headings: { conduct: conductRole } } = appConfig().policyGuards;
     if (saidOnlyOther && citesMustSee(askedPolicyWhole) && !saysMustSee(requestWords)) {

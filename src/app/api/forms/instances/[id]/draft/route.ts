@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { withoutTopicPrefix } from "@/lib/forms/coaching-topic-prefix";
 import { keptPlanSteps, withPlanSteps } from "@/lib/forms/stated-plan-steps";
-import { allFieldsRequiredEnabled, priorFormsUpToTodayEnabled, statedPlanStepsEnabled } from "@/lib/config/chat-quality-flags";
+import { allFieldsRequiredEnabled, negatedLatenessTopicEnabled, priorFormsUpToTodayEnabled, statedPlanStepsEnabled } from "@/lib/config/chat-quality-flags";
 import { loopWriteUpSections } from "@/lib/forms/loop-write-up-sections";
 import { withAccountFactsKept } from "@/lib/forms/account-facts-kept";
 import { TERMINATION_OPTION, withTerminationPlan } from "@/lib/forms/termination-stated";
@@ -261,6 +261,7 @@ import {
 } from "@/lib/forms/coaching-framing";
 import { offenseBasisProperty, readOffenseBasis, withoutUnreasonedConduct, type OffenseBasis } from "@/lib/forms/ca-conduct-reason";
 import { guardOtherWriteIn } from "@/lib/forms/other-write-in";
+import { withoutNegatedLatenessTopic } from "@/lib/forms/negated-lateness";
 import { withoutRequestInObservation } from "@/lib/forms/request-observation";
 import {
   MANAGER_FOLLOW_UP_RULES,
@@ -1773,8 +1774,14 @@ async function postFormsDraft(request: Request, context: { params: Promise<{ id:
     const framed = isCoachingFamily
       ? guardCoachingFraming({ values: followUp.values, checked: followUp.checked }, notes)
       : { values: followUp.values, checked: followUp.checked, adjusted: [] as string[], underperformanceRefused: false };
+    /*
+     * NEGATED_LATENESS_TOPIC_ENABLED (port from Ask Bubbles 70a8a8c7c; its QA, 26 Oct 2026): notes that mention lateness
+     * only to deny it ("she was not late today") do not come back ticked "Other: Punctuality". Before the write-in guard,
+     * so a cleared Other is not refilled; on every Create, a loop card's included. See `negated-lateness.ts`.
+     */
+    const topical = isCoachingFamily && negatedLatenessTopicEnabled() ? withoutNegatedLatenessTopic(framed, notes) : framed;
     // OTHER_WRITE_IN_GUARD_ENABLED: a ticked "Other" gets its write-in in the manager's words, or is unticked.
-    const otherWritten = guardOtherWriteIn(framed, notes, new Set(fields.map((field) => field.key)), loaded.instance.employeeName, typeof body.cardTopic === "string" && body.cardTopic.trim() ? body.cardTopic.trim().slice(0, 120) : body.cardFromLoop === true ? cardOtherTopic(body.cardPolicyLine) : null, body.cardFromLoop === true);
+    const otherWritten = guardOtherWriteIn(topical, notes, new Set(fields.map((field) => field.key)), loaded.instance.employeeName, typeof body.cardTopic === "string" && body.cardTopic.trim() ? body.cardTopic.trim().slice(0, 120) : body.cardFromLoop === true ? cardOtherTopic(body.cardPolicyLine) : null, body.cardFromLoop === true);
     /*
      * Pau via QA (20 Nov 2026, item 14): a loop coaching card's Create saves Observed as what was seen, an Expectation
      * about the employee, and no Type of Coaching the manager did not name. See `loop-coaching-write-up.ts`.
