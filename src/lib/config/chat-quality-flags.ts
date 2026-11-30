@@ -5006,6 +5006,17 @@ export function stepBSectionSpacingEnabled(): boolean {
 }
 
 /**
+ * ADD_OUT_OF_OTHER_SECTIONS_ENABLED (ported from Ask Bubbles 1f481b675; QA's Bubbles round-16b live test, 10 Nov 2026;
+ * same flag in both apps; default off). "can you add that she was reminded of the policy" was written glued onto the
+ * Expectation paragraph of a Details of Coaching written in sections. On: a whole-text write (the agent loop's
+ * edit_form, through the one writer) that only adds an account to the end of one section other than Observed puts those
+ * words under Observed instead (`forms/outline-sections.ts`, `forms/form-write.ts`). Off, as before.
+ */
+export function addOutOfOtherSectionsEnabled(): boolean {
+  return envFlag("ADD_OUT_OF_OTHER_SECTIONS_ENABLED");
+}
+
+/**
  * DRAFT_WROTE_NOTHING_NOTICE_ENABLED (coding 6, 10 Nov 2026; default off;
  * QA's r21 live check). A name-only Coaching card's Create saved only the
  * Name and Date and said nothing: no account, so the drafting model wrote no

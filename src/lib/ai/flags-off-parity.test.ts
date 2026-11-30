@@ -710,6 +710,8 @@ const NEW_FLAGS = [
   "REQUEST_ISSUE_KEPT_ENABLED",
   // coding 4: STEP_B_SECTION_SPACING (ported from Ask Bubbles; split out of #662, 12 Nov 2026; default off).
   "STEP_B_SECTION_SPACING_ENABLED",
+  // ADD_OUT_OF_OTHER_SECTIONS (ported from Ask Bubbles 1f481b675, QA's round-16b live test; default off).
+  "ADD_OUT_OF_OTHER_SECTIONS_ENABLED",
   "DRAFT_NO_INVENTED_PLAN_ENABLED",
   "GROUP_WORDS_NOT_A_NAME_ENABLED",
   // coding 6: CARD_PLAN_MATCHES_CREATE (ported from Ask Bubbles, QA's 17l, 12 Nov 2026; default off).
