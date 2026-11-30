@@ -105,6 +105,8 @@ const ANALYTICS_MIGRATION_FRAGMENTS = [
   // `report_ingestions` exactly as the view it restates.
   "activity_app_areas",
   "app_usage_days",
+  // Accounts left out of Analytics (Pau, 30 Nov 2026): restates leader_directory, which reads `salons`.
+  "analytics_hidden_users",
 ] as const;
 
 function analyticsFiles(): { name: string; sql: string }[] {

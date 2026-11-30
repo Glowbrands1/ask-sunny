@@ -17,6 +17,7 @@ import { AnalyticsFilterBar } from "./filter-bar";
 import { AnalyticsKpiRow } from "./kpi-row";
 import { UsageByRoleChart, UsageTrendChart } from "./charts";
 import { LeadersTable, LocationsTable, PeopleUsageTable } from "./tables";
+import { CollapsibleSection } from "./collapsible-section";
 import { FeatureUsagePanel, UsageTypesPanel } from "./usage-types";
 import { ConversationFeedbackSummary } from "./feedback-summary";
 import { FeedbackQueue } from "./feedback-queue";
@@ -248,17 +249,18 @@ export function AnalyticsScreen({
             role chart says which titles use the app; this says which people, and in which areas: chat, forms, Form
             Monitoring, L10 meetings, AI Training, Google Reviews and Calendar.
           */}
-          <section className="space-y-0">
-            <SectionHeader
-              title="Usage by person"
-              description={`Everybody on the roster, by name, and what they did in each area of Ask Sunny in ${window.label.toLowerCase()}. L10, Form Monitoring, AI Training, Google Reviews and Calendar count each day the person opened them plus what those pages record.`}
-            />
+          {/* Folded by default on Overview (Pau, 30 Nov 2026: "make this collapsable"): it is the longest table here. */}
+          <CollapsibleSection
+            title="Usage by person"
+            count={peopleCount(snapshot.leaders.length)}
+            description={`Everybody on the roster, by name, and what they did in each area of Ask Sunny in ${window.label.toLowerCase()}. L10, Form Monitoring, AI Training, Google Reviews and Calendar count each day the person opened them plus what those pages record.`}
+          >
             <PeopleUsageTable
               rows={snapshot.leaders}
               filters={filters}
               base={`${ANALYTICS_BASE}/leaders`}
             />
-          </section>
+          </CollapsibleSection>
 
           <section className="space-y-0">
             <SectionHeader
@@ -416,17 +418,18 @@ export function AnalyticsScreen({
             />
           </section>
 
-          <section className="space-y-0">
-            <SectionHeader
-              title="Usage by person"
-              description={`What each person did in each area of Ask Sunny in ${window.label.toLowerCase()}.`}
-            />
+          <CollapsibleSection
+            title="Usage by person"
+            count={peopleCount((filters.inactiveOnly ? inactiveLeaders : snapshot.leaders).length)}
+            description={`What each person did in each area of Ask Sunny in ${window.label.toLowerCase()}.`}
+            defaultOpen
+          >
             <PeopleUsageTable
               rows={filters.inactiveOnly ? inactiveLeaders : snapshot.leaders}
               filters={filters}
               base={`${ANALYTICS_BASE}/leaders`}
             />
-          </section>
+          </CollapsibleSection>
         </>
       ) : null}
 
@@ -602,4 +605,8 @@ function timezoneLabel(): string {
   } catch {
     return BUSINESS_TIMEZONE;
   }
+}
+
+function peopleCount(n: number): string {
+  return `${formatNumber(n)} ${n === 1 ? "person" : "people"}`;
 }

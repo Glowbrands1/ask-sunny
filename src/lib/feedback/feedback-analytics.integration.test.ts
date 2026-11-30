@@ -78,7 +78,11 @@ const LATER_ANALYTICS_MIGRATIONS: readonly { name: string; standIn: string }[] =
         id uuid primary key default gen_random_uuid(), user_subject text not null, created_at timestamptz not null default now());
       create table public.calendar_reminders (
         id uuid primary key default gen_random_uuid(), owner_subject text not null, created_at timestamptz not null default now());`,
-  },
+  },  /*
+   *   20261130001000  `analytics_hidden_users`, and leader_directory, activity_attributed and feedback_attributed
+   *                   skipping its accounts (Pau, 30 Nov 2026: "hide my name and my test"). Reads nothing skipped.
+   */
+  { name: "20261130001000_analytics_hidden_users", standIn: "" },
 ];
 
 /** Supabase platform objects the earlier migrations reach for. */
@@ -470,6 +474,34 @@ describe("Admin → Analytics counts a form only once HR has approved it", () =>
     }
     await harness.db.query(`update public.form_instances set hr_approval_state = 'approved' where id = '7b1d0c4e-1f2a-4b3c-8d4e-5f6a7b8c9d01'`);
     expect(await forms()).toBe(before + 2);
+  });
+});
+
+describe("Admin → Analytics leaves out hidden accounts (Pau, 30 Nov 2026: \"hide my name and my test\")", () => {
+  it("drops a hidden account from the roster, its activity and its ratings, and brings it all back when unhidden", async () => {
+    const count = async (sql: string, params: unknown[] = []) =>
+      (await harness.db.query<{ n: number }>(sql, params)).rows[0]!.n;
+    const roster = () => count(`select count(*)::int as n from public.leader_directory where user_id = $1`, [PEOPLE.admin.id]);
+    const activity = () => count(`select count(*)::int as n from public.activity_attributed where actor_user_id = $1`, [PEOPLE.admin.id]);
+    const ratings = () => count(`select count(*)::int as n from public.feedback_attributed where user_id = $1`, [PEOPLE.admin.id]);
+
+    const before = { roster: await roster(), activity: await activity(), ratings: await ratings() };
+    expect(before.roster).toBe(1);
+    expect(before.activity).toBeGreaterThan(0);
+    expect(before.ratings).toBe(1);
+    const responsesBefore = (await queries.loadFeedbackAnalytics(filters.EMPTY_FILTERS)).summary.responses;
+
+    await harness.db.query(`insert into public.analytics_hidden_users (user_id, reason) values ($1, 'test account')`, [PEOPLE.admin.id]);
+    expect(await roster()).toBe(0);
+    expect(await activity()).toBe(0);
+    expect(await ratings()).toBe(0);
+    expect((await queries.loadFeedbackAnalytics(filters.EMPTY_FILTERS)).summary.responses).toBe(responsesBefore - 1);
+    // Nothing is deleted: the account and its rating are still there.
+    expect(await count(`select count(*)::int as n from public.app_users where id = $1`, [PEOPLE.admin.id])).toBe(1);
+    expect(await count(`select count(*)::int as n from public.ask_sunny_feedback where user_id = $1`, [PEOPLE.admin.id])).toBe(1);
+
+    await harness.db.query(`delete from public.analytics_hidden_users where user_id = $1`, [PEOPLE.admin.id]);
+    expect({ roster: await roster(), activity: await activity(), ratings: await ratings() }).toEqual(before);
   });
 });
 
