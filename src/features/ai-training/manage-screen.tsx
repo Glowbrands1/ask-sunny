@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useMemo, useState, useTransition } from "react";
-import { ArrowDown, ArrowLeft, ArrowUp, Eye, EyeOff, Pencil, Plus, Trash2, Upload } from "lucide-react";
+import { ArrowDown, ArrowLeft, ArrowUp, Eye, EyeOff, Pencil, Plus, Send, Trash2, Upload } from "lucide-react";
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -29,6 +29,7 @@ import {
   deleteLessonAction,
   importTableAction,
   moveLessonAction,
+  publishEverythingToHubAction,
   reviewSubmissionAction,
   saveModuleAction,
   savePageAction,
@@ -37,7 +38,7 @@ import {
 } from "./actions";
 import { ModuleTitle } from "./module-title";
 import { STATUS_TONE, SubmissionBody, formatWhen } from "./submission-list";
-import { PublishToOtherBox, SaveOutcome, usePublishToOther } from "./publish-to-other";
+import { PublishToOtherBox, SaveOutcome, usePublishToHub, usePublishToOther } from "./publish-to-other";
 import { TrainingMarkdown } from "./training-markdown";
 
 export interface ManageData {
@@ -74,12 +75,15 @@ export function ManageScreen({
   problem,
   data,
   otherAppName = null,
+  hubName = null,
   initialTab,
 }: {
   problem: string | null;
   data: ManageData | null;
   /** The sibling app's name when publishing to it is set up; null hides the box. */
   otherAppName?: string | null;
+  /** "Leadership Hub" when publishing there is set up; null hides its box and "Publish everything". */
+  hubName?: string | null;
   /** "submissions" from the bell's link; anything else opens the usual first tab. */
   initialTab?: string;
 }) {
@@ -100,8 +104,8 @@ export function ManageScreen({
             <TabsTrigger value="submissions">Submissions{waiting ? ` (${waiting} to review)` : ""}</TabsTrigger>
             <TabsTrigger value="import">Import</TabsTrigger>
           </TabsList>
-          <TabsContent value="lessons"><LessonsTab catalog={data.catalog} otherAppName={otherAppName} /></TabsContent>
-          <TabsContent value="pages"><PagesTab pages={data.pages} otherAppName={otherAppName} /></TabsContent>
+          <TabsContent value="lessons"><LessonsTab catalog={data.catalog} otherAppName={otherAppName} hubName={hubName} /></TabsContent>
+          <TabsContent value="pages"><PagesTab pages={data.pages} otherAppName={otherAppName} hubName={hubName} /></TabsContent>
           <TabsContent value="submissions"><SubmissionsTab submissions={data.submissions} /></TabsContent>
           <TabsContent value="import"><ImportTab /></TabsContent>
         </Tabs>
@@ -112,13 +116,14 @@ export function ManageScreen({
 
 /* ---------------- lessons ---------------- */
 
-function LessonsTab({ catalog, otherAppName }: { catalog: TrainingCatalog; otherAppName: string | null }) {
+function LessonsTab({ catalog, otherAppName, hubName }: { catalog: TrainingCatalog; otherAppName: string | null; hubName: string | null }) {
   const [trackId, setTrackId] = useState(catalog.tracks[0]?.id ?? "");
   const track = catalog.tracks.find((t) => t.id === trackId) ?? catalog.tracks[0];
   const groups = useMemo(() => (track ? groupTrackLessons(catalog, track.id) : []), [catalog, track]);
   const modules = catalog.modules.filter((m) => m.trackId === track?.id).sort((a, b) => a.sortOrder - b.sortOrder);
   const { pending, error, warning, run } = useRun();
   const [publishToOther, setPublishToOther] = usePublishToOther();
+  const [publishToHub, setPublishToHub] = usePublishToHub();
 
   return (
     <div className="space-y-6">
@@ -144,15 +149,19 @@ function LessonsTab({ catalog, otherAppName }: { catalog: TrainingCatalog; other
           ) : null}
         </div>
       </div>
-      {otherAppName ? (
+      {otherAppName || hubName ? (
         <div className="rounded-md border border-border p-3">
-          <PublishToOtherBox otherAppName={otherAppName} checked={publishToOther} onChange={setPublishToOther} />
+          <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
+            <PublishToOtherBox otherAppName={otherAppName} checked={publishToOther} onChange={setPublishToOther} />
+            <PublishToOtherBox otherAppName={hubName} checked={publishToHub} onChange={setPublishToHub} />
+          </div>
           <p className="mt-1 text-xs text-muted-foreground">Applies to Publish, Unpublish and module changes on this tab. Deleting and reordering stay in this app.</p>
+          {hubName ? <PublishEverything hubName={hubName} /> : null}
         </div>
       ) : null}
       <SaveOutcome error={error} warning={warning} />
 
-      {track ? <Modules trackId={track.id} modules={modules} publishToOther={publishToOther} /> : null}
+      {track ? <Modules trackId={track.id} modules={modules} publishToOther={publishToOther} publishToHub={publishToHub} /> : null}
 
       {track ? (
         groups.length ? (
@@ -185,7 +194,7 @@ function LessonsTab({ catalog, otherAppName }: { catalog: TrainingCatalog; other
                         variant="ghost"
                         size="sm"
                         disabled={pending}
-                        onClick={() => run(() => setLessonStatusAction(lesson.id, lesson.status === "published" ? "draft" : "published", publishToOther))}
+                        onClick={() => run(() => setLessonStatusAction(lesson.id, lesson.status === "published" ? "draft" : "published", publishToOther, publishToHub))}
                       >
                         {lesson.status === "published" ? <><EyeOff aria-hidden /> Unpublish</> : <><Eye aria-hidden /> Publish</>}
                       </Button>
@@ -213,6 +222,40 @@ function LessonsTab({ catalog, otherAppName }: { catalog: TrainingCatalog; other
           <EmptyState compact title="No lessons in this track yet" description="Add one with New lesson." />
         )
       ) : null}
+    </div>
+  );
+}
+
+/**
+ * "PUBLISH EVERYTHING TO LEADERSHIP HUB": sends every track, module, lesson
+ * (drafts included) and page in one go, for setting the Hub up or catching it
+ * up. Nothing changes in this app, so the page is not refreshed.
+ */
+function PublishEverything({ hubName }: { hubName: string }) {
+  const [pending, start] = useTransition();
+  const [done, setDone] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  return (
+    <div className="mt-3 space-y-2 border-t border-border pt-3">
+      <Button
+        variant="secondary"
+        size="sm"
+        disabled={pending}
+        onClick={() => {
+          if (!window.confirm(`Send every track, module, lesson (drafts included, as they are) and page to ${hubName}? Lessons there with the same id are updated.`)) return;
+          setDone(null);
+          setError(null);
+          start(async () => {
+            const result = await publishEverythingToHubAction();
+            if (result.ok) setDone(result.value ?? null);
+            else setError(result.message);
+          });
+        }}
+      >
+        <Send aria-hidden /> {pending ? `Publishing to ${hubName}…` : `Publish everything to ${hubName}`}
+      </Button>
+      {done ? <p className="text-sm text-muted-foreground" role="status">{done}</p> : null}
+      {error ? <p className="text-sm text-status-failed" role="alert">{error}</p> : null}
     </div>
   );
 }
@@ -247,7 +290,13 @@ function AddTrack() {
   );
 }
 
-function Modules({ trackId, modules, publishToOther }: { trackId: string; modules: TrainingCatalog["modules"]; publishToOther: boolean }) {
+/** The two "Also publish to…" choices, passed down to every save on the Lessons tab. */
+interface PublishTo {
+  publishToOther: boolean;
+  publishToHub: boolean;
+}
+
+function Modules({ trackId, modules, publishToOther, publishToHub }: { trackId: string; modules: TrainingCatalog["modules"] } & PublishTo) {
   const [title, setTitle] = useState("");
   const [adminOnly, setAdminOnly] = useState(false);
   const { pending, error, warning, run } = useRun();
@@ -258,7 +307,7 @@ function Modules({ trackId, modules, publishToOther }: { trackId: string; module
         {modules.length ? (
           <ul className="space-y-2">
             {modules.map((m) => (
-              <ModuleRow key={m.id} module={m} publishToOther={publishToOther} />
+              <ModuleRow key={m.id} module={m} publishToOther={publishToOther} publishToHub={publishToHub} />
             ))}
           </ul>
         ) : (
@@ -268,7 +317,7 @@ function Modules({ trackId, modules, publishToOther }: { trackId: string; module
           className="flex flex-wrap items-center gap-2 border-t border-border pt-3"
           onSubmit={(e) => {
             e.preventDefault();
-            run(() => saveModuleAction({ id: null, trackId, title, adminOnly, publishToOther }), () => {
+            run(() => saveModuleAction({ id: null, trackId, title, adminOnly, publishToOther, publishToHub }), () => {
               setTitle("");
               setAdminOnly(false);
             });
@@ -284,7 +333,7 @@ function Modules({ trackId, modules, publishToOther }: { trackId: string; module
   );
 }
 
-function ModuleRow({ module, publishToOther }: { module: TrainingCatalog["modules"][number]; publishToOther: boolean }) {
+function ModuleRow({ module, publishToOther, publishToHub }: { module: TrainingCatalog["modules"][number] } & PublishTo) {
   const [title, setTitle] = useState(module.title);
   const [adminOnly, setAdminOnly] = useState(module.adminOnly);
   const { pending, error, warning, run } = useRun();
@@ -295,7 +344,7 @@ function ModuleRow({ module, publishToOther }: { module: TrainingCatalog["module
         className="flex flex-wrap items-center gap-2"
         onSubmit={(e) => {
           e.preventDefault();
-          run(() => saveModuleAction({ id: module.id, trackId: module.trackId, title, adminOnly, publishToOther }));
+          run(() => saveModuleAction({ id: module.id, trackId: module.trackId, title, adminOnly, publishToOther, publishToHub }));
         }}
       >
         <Input value={title} onChange={(e) => setTitle(e.target.value)} aria-label="Module name" className="min-w-64 flex-1" />
@@ -309,7 +358,7 @@ function ModuleRow({ module, publishToOther }: { module: TrainingCatalog["module
 
 /* ---------------- pages ---------------- */
 
-function PagesTab({ pages, otherAppName }: { pages: TrainingPage[]; otherAppName: string | null }) {
+function PagesTab({ pages, otherAppName, hubName }: { pages: TrainingPage[]; otherAppName: string | null; hubName: string | null }) {
   const keys = [...TRAINING_PAGE_KEYS, ...pages.map((p) => p.key).filter((k) => !(TRAINING_PAGE_KEYS as readonly string[]).includes(k))];
   const [key, setKey] = useState<string>(keys[0]);
   const current = pages.find((p) => p.key === key);
@@ -328,24 +377,35 @@ function PagesTab({ pages, otherAppName }: { pages: TrainingPage[]; otherAppName
           The Announcement shows at the top of AI Training. The Welcome text is kept from the old app and is not shown.
         </p>
       </div>
-      <PageEditor key={key} pageKey={key} page={current} otherAppName={otherAppName} />
+      <PageEditor key={key} pageKey={key} page={current} otherAppName={otherAppName} hubName={hubName} />
     </div>
   );
 }
 
-function PageEditor({ pageKey, page, otherAppName }: { pageKey: string; page: TrainingPage | undefined; otherAppName: string | null }) {
+function PageEditor({
+  pageKey,
+  page,
+  otherAppName,
+  hubName,
+}: {
+  pageKey: string;
+  page: TrainingPage | undefined;
+  otherAppName: string | null;
+  hubName: string | null;
+}) {
   const [title, setTitle] = useState(page?.title ?? (TRAINING_PAGE_LABEL as Record<string, string>)[pageKey] ?? pageKey);
   const [body, setBody] = useState(page?.bodyMd ?? "");
   const [saved, setSaved] = useState(false);
   const { pending, error, warning, run } = useRun();
   const [publishToOther, setPublishToOther] = usePublishToOther();
+  const [publishToHub, setPublishToHub] = usePublishToHub();
   return (
     <form
       className="space-y-3"
       onSubmit={(e) => {
         e.preventDefault();
         setSaved(false);
-        run(() => savePageAction({ key: pageKey, title, bodyMd: body, publishToOther }), () => setSaved(true));
+        run(() => savePageAction({ key: pageKey, title, bodyMd: body, publishToOther, publishToHub }), () => setSaved(true));
       }}
     >
       <div className="max-w-md">
@@ -356,6 +416,7 @@ function PageEditor({ pageKey, page, otherAppName }: { pageKey: string; page: Tr
       <SaveOutcome error={error} warning={warning} />
       <div className="flex flex-wrap items-center gap-3">
         <PublishToOtherBox otherAppName={otherAppName} checked={publishToOther} onChange={setPublishToOther} />
+        <PublishToOtherBox otherAppName={hubName} checked={publishToHub} onChange={setPublishToHub} />
         <Button type="submit" disabled={pending}>{pending ? "Saving…" : "Save page"}</Button>
         {saved ? <span className="text-sm text-muted-foreground">Saved.</span> : null}
       </div>

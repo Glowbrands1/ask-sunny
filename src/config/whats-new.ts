@@ -132,9 +132,8 @@ export const WHATS_NEW: readonly WhatsNewRelease[] = [
         image: { src: "/whats-new/2026-11-28/woven-notices.webp", alt: "The Notifications panel open on its Unread tab, with a new-hire notice and a termination notice for sample employees, each with their position and salon." },
       },
       {
-        tag: "New",
+        tag: "Improved",
         title: "New managers get their sign-in link by email",
-        before: "A new manager could sign in only after an administrator set up their account and sent them a link.",
         now: "When Woven records a new Salon Director, Assistant Salon Director or District Manager, or moves someone into one of those positions, Ask Sunny sets up their account and emails their sign-in link to the email address on their Woven record. One goes out an hour, so on a busy day some arrive a few hours later. Tanning Consultants do not get one.",
         howToUse: "Nothing to do. Tell a new manager to look in the inbox of the email Woven has for them, spam included. If the link has not arrived, an administrator can press Send sign-in link next to them in Users.",
         audience: "Admin and HR only",

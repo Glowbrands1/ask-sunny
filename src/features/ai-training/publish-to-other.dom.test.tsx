@@ -3,7 +3,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/re
 import { renderToString } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { PublishToOtherBox, SaveOutcome, resetPublishToOtherForTests, usePublishToOther } from "./publish-to-other";
+import { PublishToOtherBox, SaveOutcome, resetPublishToOtherForTests, usePublishToHub, usePublishToOther } from "./publish-to-other";
 
 /** THE "ALSO PUBLISH TO <OTHER APP>" BOX on the AI Training editing screens. */
 
@@ -88,11 +88,58 @@ describe("PublishToOtherBox", () => {
   });
 });
 
+function BothBoxes({ otherAppName, hubName }: { otherAppName: string | null; hubName: string | null }) {
+  const [toOther, setToOther] = usePublishToOther();
+  const [toHub, setToHub] = usePublishToHub();
+  return (
+    <>
+      <PublishToOtherBox otherAppName={otherAppName} checked={toOther} onChange={setToOther} />
+      <PublishToOtherBox otherAppName={hubName} checked={toHub} onChange={setToHub} />
+    </>
+  );
+}
+
+const ticked = (box: HTMLElement) => box.getAttribute("aria-checked") ?? String((box as HTMLInputElement).checked);
+
+describe("the Leadership Hub's box", () => {
+  it("is not shown when publishing to the Hub is not set up, while the other app's box still is", () => {
+    render(<BothBoxes otherAppName="Ask Bubbles" hubName={null} />);
+    expect(screen.getByRole("checkbox", { name: "Also publish to Ask Bubbles" })).toBeTruthy();
+    expect(screen.queryByRole("checkbox", { name: /Leadership Hub/ })).toBeNull();
+  });
+
+  it("shows on its own when only the Hub is set up", () => {
+    render(<BothBoxes otherAppName={null} hubName="Leadership Hub" />);
+    expect(screen.getAllByRole("checkbox").map((b) => b.getAttribute("aria-label") ?? b.closest("label")?.textContent ?? b.id)).toHaveLength(1);
+    expect(screen.getByRole("checkbox", { name: "Also publish to Leadership Hub" })).toBeTruthy();
+  });
+
+  it("is ticked independently of the other app's box, and remembers its own choice", async () => {
+    const first = render(<BothBoxes otherAppName="Ask Bubbles" hubName="Leadership Hub" />);
+    fireEvent.click(screen.getByRole("checkbox", { name: "Also publish to Leadership Hub" }));
+    expect(ticked(screen.getByRole("checkbox", { name: "Also publish to Leadership Hub" }))).toMatch(/true/);
+    expect(ticked(screen.getByRole("checkbox", { name: "Also publish to Ask Bubbles" }))).toMatch(/false/);
+    first.unmount();
+    render(<BothBoxes otherAppName="Ask Bubbles" hubName="Leadership Hub" />);
+    await waitFor(() => expect(ticked(screen.getByRole("checkbox", { name: "Also publish to Leadership Hub" }))).toMatch(/true/));
+    expect(ticked(screen.getByRole("checkbox", { name: "Also publish to Ask Bubbles" }))).toMatch(/false/);
+    expect(storage.getItem("ai-training:publish-to-hub")).toBe("1");
+    expect(storage.getItem("ai-training:publish-to-other")).toBeNull();
+  });
+});
+
 describe("SaveOutcome", () => {
   it("shows a publishing warning as a status, not as an error", () => {
     render(<SaveOutcome error={null} warning="Saved here, but not published to Ask Bubbles: it could not be reached" />);
     expect(screen.getByRole("status").textContent).toContain("Saved here, but not published to Ask Bubbles");
     expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("shows a warning per target, each on its own line", () => {
+    render(<SaveOutcome error={null} warning={"Saved here, but not published to Ask Bubbles: HTTP 502\nSaved here, but not published to Leadership Hub: it could not be reached"} />);
+    const status = screen.getByRole("status");
+    expect(status.textContent).toContain("Leadership Hub: it could not be reached");
+    expect(status.className).toContain("whitespace-pre-line");
   });
 
   it("shows a failed save as an error", () => {
