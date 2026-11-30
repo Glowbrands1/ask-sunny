@@ -39,6 +39,7 @@ import { countFormsOnFile } from "@/lib/forms/forms-on-file-counts";
 import {
   cardPersonThisRequestEnabled,
   formDateIsTodayEnabled,
+  latestIncidentDateEnabled,
   statedPlanStepsEnabled,
   terminationIntakeEnabled,
   currentManualScopeEnabled,
@@ -144,6 +145,11 @@ export interface ToolContext {
   readonly today: string;
   /** The form open on the manager's screen, if any: read_form of it is never gated. */
   readonly openFormId?: string | null;
+  /**
+   * OPEN_FORMS_IN_CHAT_ENABLED: the other forms open further up this chat, each re-read under the caller's access
+   * (`run.ts`). Reading, editing or opening one of them is working on a form on screen, never a form on file.
+   */
+  readonly chatOpenFormIds?: readonly string[];
   /**
    * PR 2 (the card record): the card the last reply showed, not yet created, read from the server's record. Its person's
    * forms are this conversation's (privacy gate).
@@ -2595,7 +2601,7 @@ export function fitToLimit(texts: readonly string[], limit: number): string[] {
 export async function readForm(context: ToolContext, input: { instance_id?: unknown; forms_on_file_evidence?: unknown }, effects?: ToolEffects): Promise<ToolResult> {
   const id = typeof input.instance_id === "string" ? input.instance_id.trim() : "";
   if (id === "") return { reason_code: "missing_input", error: "Give the form's instance_id (from find_past_forms or the open form)." };
-  if (id !== context.openFormId) {
+  if (id !== context.openFormId && !(context.chatOpenFormIds ?? []).includes(id)) {
     const refused = await formOnFileRefusal(context, id, input.forms_on_file_evidence);
     if (refused) return refused;
   }
@@ -2809,6 +2815,30 @@ async function readingNotes(wording: string): Promise<{ reading_notes?: string }
 
 /* The card's date and edit_form's form_date are read by the shared date reader (batch E, E13/E14: `./dates`). */
 export { monthDayToIso } from "./dates";
+
+/**
+ * LATEST_INCIDENT_DATE_ENABLED (owner, 29 Nov 2026): what the reply says, once, about a card dated with the latest of
+ * several dates.
+ */
+export function latestDateLine(iso: string): string {
+  const [year, month, day] = iso.split("-");
+  return `Dated ${month}/${day}/${year}, the latest date you gave; say if you want another date.`;
+}
+
+/**
+ * LATEST_INCIDENT_DATE_ENABLED, live check (29 Nov 2026): when the model dates the card with the named incident's day,
+ * the reply offered one of the other dates and dropped the rest ("say if you want 11/7" for 11/7 and 11/12). This line
+ * names every other date the manager gave.
+ */
+export function chosenDateLine(iso: string, others: readonly string[]): string {
+  const us = (value: string) => {
+    const [year, month, day] = value.split("-");
+    return `${month}/${day}/${year}`;
+  };
+  const rest = others.map(us);
+  const offer = rest.length > 1 ? `${rest.slice(0, -1).join(", ")} or ${rest.at(-1)}` : rest[0];
+  return offer ? `Dated ${us(iso)} (when it happened); say if you want ${offer}.` : `Dated ${us(iso)} (when it happened).`;
+}
 
 /**
  * FORM_DATE_IS_TODAY_ENABLED (Pau, 29 Nov 2026): what the reply says about the form's date, once. The form is dated the
@@ -5435,6 +5465,20 @@ export async function proposeForm(
   const dateKept = keptFormDate({ accountForm: ACCOUNT_FORMS.has(template.key), date, asksNewForm, latestDates, datesGiven, today, ownCardDate: ownCard?.incidentDate });
   if (dateKept) date = dateKept;
   /*
+   * LATEST_INCIDENT_DATE_ENABLED (owner, 29 Nov 2026): "coaching for <P> for closing duties on 11/24 and being late on 11/7
+   * 11/12" was asked "which one date?" again and again. Two or more incident dates, none chosen: the card is dated with
+   * the latest ("today", "yesterday" and "last night" count; `latestIncidentDate`), the reply says so once
+   * (dated_latest), and every date stays in the account. Never with FORM_DATE_IS_TODAY on (that dates it today).
+   */
+  const latestChosen = !date && ACCOUNT_FORMS.has(template.key) && datesGiven.length > 1 && !formDateIsTodayEnabled() && latestIncidentDateEnabled()
+    ? (await import("@/lib/forms/incident-dates")).latestIncidentDate(datesGiven.map((given) => monthDayToIso(given, today)), requestWords, today)
+    : null;
+  if (latestChosen) date = latestChosen;
+  /* The named incident's day, chosen by the model among several dates: every other date is offered (dated_chosen). */
+  const chosenOthers = !latestChosen && date && ACCOUNT_FORMS.has(template.key) && datesGiven.length > 1 && !formDateIsTodayEnabled() && latestIncidentDateEnabled()
+    ? [...new Set(datesGiven.map((given) => monthDayToIso(given, today)))].filter((iso): iso is string => Boolean(iso) && iso !== date).sort()
+    : [];
+  /*
    * SEPARATED_CARD_KEEPS_DATE_ENABLED (QA's silent-failure scan, 29 Nov 2026): "make a seperate incident" rebuilt <P>'s
    * closing-duties card ("… on 11/24/26") with no date, and it was dated today. An incident card left undated by this
    * turn, whose own account states exactly one date that the manager typed in this chat and that this person's earlier
@@ -6566,6 +6610,8 @@ export async function proposeForm(
      * what happened. Off, as before.
      */
     ...(datesGiven.length > 1 && !formDatedToday ? { dates_given: datesGiven, ...(date ? { date_chosen: date } : {}) } : {}),
+    ...(latestChosen && (card.formDate ?? null) === latestChosen ? { dated_latest: { date: latestChosen, dates: datesGiven, say_exactly: latestDateLine(latestChosen) } } : {}),
+    ...(chosenOthers.length && (card.formDate ?? null) === date ? { dated_chosen: { date, other_dates: chosenOthers, say_exactly: chosenDateLine(date!, chosenOthers) } } : {}),
     ...(formDatedToday && (card.formDate ?? today) === today ? { form_dated_today: { incident_dates: datesGiven, say_exactly: formDatedTodayLine(datesGiven.length) } } : {}),
     /*
      * Batch G (G16): this chat already asked which date; a second ask is never made (the rules book: use the best reading).
@@ -6962,7 +7008,7 @@ export async function editForm(
    * is never privacy_not_asked. The record of what this turn opened, never the words.
    */
   const openedThisTurn = effects.formOpened?.instanceId ?? null;
-  if (id !== context.openFormId && id !== openedThisTurn && !fromShownCard) {
+  if (id !== context.openFormId && id !== openedThisTurn && !fromShownCard && !(context.chatOpenFormIds ?? []).includes(id)) {
     const unchosen = await whichFormRefusal(context, id, (input as { choice_evidence?: unknown }).choice_evidence, input.forms_on_file_evidence);
     if (unchosen) return unchosen;
     const refused = await formOnFileRefusal(context, id, input.forms_on_file_evidence);
@@ -7937,7 +7983,7 @@ function documentFieldKeys(document: unknown): Set<string> {
 export async function openForm(context: ToolContext, effects: ToolEffects, input: { instance_id?: unknown; forms_on_file_evidence?: unknown; choice_evidence?: unknown }): Promise<ToolResult> {
   const id = typeof input.instance_id === "string" ? input.instance_id.trim() : "";
   if (id === "") return { reason_code: "missing_input", error: "Give the form's instance_id (from find_past_forms)." };
-  if (id !== context.openFormId) {
+  if (id !== context.openFormId && !(context.chatOpenFormIds ?? []).includes(id)) {
     const unchosen = await whichFormRefusal(context, id, input.choice_evidence, input.forms_on_file_evidence);
     if (unchosen) return unchosen;
     const refused = await formOnFileRefusal(context, id, input.forms_on_file_evidence);

@@ -221,6 +221,22 @@ export function activeFormInstanceFor(messages: ChatMessage[]): string | undefin
 }
 
 /**
+ * OPEN_FORMS_IN_CHAT_ENABLED (owner, 29 Nov 2026): every form created or opened in this conversation, newest first,
+ * by instance id, at most six. Each stays on screen as its own live editor, so the server is told of all of them, not
+ * only the newest (`activeFormInstanceFor`). Ids only; the server re-checks each against the caller's access.
+ */
+export function openFormInstancesFor(messages: readonly ChatMessage[]): string[] {
+  const ids: string[] = [];
+  for (let index = messages.length - 1; index >= 0 && ids.length < 6; index -= 1) {
+    const message = messages[index]!;
+    if (message.role !== "assistant" || message.error) continue;
+    const id = message.formInstanceRef?.instanceId;
+    if (id && !ids.includes(id)) ids.push(id);
+  }
+  return ids;
+}
+
+/**
  * SAME_FORM_COPY_NEW_PERSON_ENABLED, in the browser: the copy an answer
  * offered, remembered beside that answer's text. Sent with the next turn only
  * — when the last answer in the thread is still that one — so any other answer

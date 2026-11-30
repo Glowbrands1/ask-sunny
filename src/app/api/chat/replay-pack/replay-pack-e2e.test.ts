@@ -803,6 +803,8 @@ class Thread {
   readonly messages: ChatMessage[] = [];
   proposal: ChatFormProposal | null = null;
   instanceId: string | null = null;
+  /** Every form created or opened in this thread, newest first, as the browser sends it (`openFormInstancesFor`). */
+  openInstanceIds: string[] = [];
   private sequence = 0;
   private offeredCopy: OfferedCopy | undefined;
   // A well-formed client id, so the route keeps the intake state between turns (`isClientConversationId`).
@@ -817,6 +819,12 @@ class Thread {
   private progressAsked = false;
   lastProgress: string[] = [];
   lastStreamVersion: string | null = null;
+
+  /** A form now open in this thread: first in the list, as the browser's newest form is. */
+  private opened(id: string): string {
+    this.openInstanceIds = [id, ...this.openInstanceIds.filter((other) => other !== id)];
+    return id;
+  }
 
   askProgress(): void {
     this.progressAsked = true;
@@ -841,6 +849,7 @@ class Thread {
           // As the browser does: the card on screen, or the intake still asking (`continuationFor`).
           ...(!this.instanceId && continuationFor(this.messages) ? { continueProposalTemplateKey: continuationFor(this.messages)!.templateKey } : {}),
           ...(this.instanceId ? { activeFormInstanceId: this.instanceId } : {}),
+          ...(this.openInstanceIds.length > 0 ? { openFormInstanceIds: this.openInstanceIds.slice(0, 6) } : {}),
           // As the browser does (`ClaudeProvider`): the copy the last answer offered (SAME_FORM_COPY_NEW_PERSON_ENABLED).
           ...(pendingCopy ? { pendingCopyFromInstanceId: pendingCopy } : {}),
           // Batch F5: other fields the browser can send (attachments, report context, answer mode), for one case each.
@@ -921,7 +930,7 @@ class Thread {
     );
     if (payload.pendingCopy) this.offeredCopy = { fromInstanceId: payload.pendingCopy.fromInstanceId, answer: payload.content };
     if (payload.formProposal) this.proposal = payload.formProposal;
-    if (payload.formOpened) this.instanceId = toUuid(payload.formOpened.instanceId);
+    if (payload.formOpened) this.instanceId = this.opened(toUuid(payload.formOpened.instanceId));
     record.turns.push({
       question,
       reply: payload.content ?? "",
@@ -953,7 +962,7 @@ class Thread {
   async create(salon?: string): Promise<string> {
     expect(this.proposal, "no card to create from").not.toBeNull();
     const result = await createInlineForm({ proposal: salon ? { ...this.proposal!, locationId: salon } : this.proposal!, messages: this.messages, call, onCreated: () => {} });
-    this.instanceId = toUuid(result.reference.instanceId);
+    this.instanceId = this.opened(toUuid(result.reference.instanceId));
     return this.instanceId;
   }
 
@@ -962,7 +971,7 @@ class Thread {
     const message = [...this.messages].reverse().find((entry) => entry.formProposal?.employeeName === employeeName);
     expect(message?.formProposal, `no card for ${employeeName} to create from`).toBeTruthy();
     const result = await createInlineForm({ proposal: message!.formProposal!, messages: this.messages, call, onCreated: () => {} });
-    this.instanceId = toUuid(result.reference.instanceId);
+    this.instanceId = this.opened(toUuid(result.reference.instanceId));
     return this.instanceId;
   }
 

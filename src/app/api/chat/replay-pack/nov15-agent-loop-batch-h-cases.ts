@@ -1,5 +1,7 @@
 import { expect, vi } from "vitest";
 
+import { latestIncidentDateEnabled } from "@/lib/config/chat-quality-flags";
+
 import { KEARNEY, STAFF, type DirectoryRow, type ReplayCase, type ReplayContext } from "./cases";
 import { lastResult, loopStandIn, type LoopView, evidenceFrom } from "./loop-stand-in";
 
@@ -348,7 +350,8 @@ export const NOV15_AGENT_LOOP_BATCH_H_CASES: ReplayCase[] = [
         const thread = start(t);
         t.loopModel!(model);
         await thread.say("verbal ca for remy calder, she was late on 10/5 and again on 10/15");
-        expect(thread.proposal?.formDate ?? null, "a date was picked before the manager answered").toBeNull();
+        // Changed on purpose (LATEST_INCIDENT_DATE_ENABLED, owner 29 Nov 2026): on, nothing is asked; the card takes the latest (10/15), and an answer still sets it.
+        expect(thread.proposal?.formDate ?? null, "a date was picked before the manager answered").toBe(latestIncidentDateEnabled() ? "2026-10-15" : null);
         await thread.say(answer);
         expect(thread.proposal?.formDate ?? null, `"${answer}" did not set the date`).toBe(iso);
       }

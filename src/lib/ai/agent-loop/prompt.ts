@@ -1,6 +1,6 @@
 import { generalAdviceRuleLine, type RestrictedTopic } from "@/lib/ai/general-advice";
 import { weekdayOf } from "@/lib/business-date";
-import { formDateIsTodayEnabled, formsGuideEnabled, terminationIntakeEnabled } from "@/lib/config/chat-quality-flags";
+import { formDateIsTodayEnabled, formsGuideEnabled, latestIncidentDateEnabled, terminationIntakeEnabled } from "@/lib/config/chat-quality-flags";
 import { MANAGER_RESOURCES_ENABLED } from "@/config/manager-resources";
 
 import { appConfig, type AppConfig } from "./app-config";
@@ -15,13 +15,13 @@ import { rulesBookText } from "./rules-book";
 
 const WEEKDAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
 
-/* Per config, and per FORMS_GUIDE / TERMINATION_INTAKE / FORM_DATE_IS_TODAY setting (each changes its lines only when on; off, the text is as before). */
+/* Per config, and per FORMS_GUIDE / TERMINATION_INTAKE / FORM_DATE_IS_TODAY / LATEST_INCIDENT_DATE setting (each changes its lines only when on; off, the text is as before). */
 const built = new WeakMap<AppConfig, Map<string, string>>();
 
 /** The static system prompt for an app config (cached per config and flag setting). */
 export function agentLoopRules(config: AppConfig = appConfig()): string {
   const formsGuide = formsGuideEnabled();
-  const key = `${formsGuide}|${terminationIntakeEnabled()}|${formDateIsTodayEnabled()}`;
+  const key = `${formsGuide}|${terminationIntakeEnabled()}|${formDateIsTodayEnabled()}|${latestIncidentDateEnabled()}`;
   let byFlag = built.get(config);
   if (!byFlag) {
     byFlag = new Map();
@@ -82,6 +82,8 @@ export function agentLoopSystem(input: {
    * line says what the form is; null when it could not be read (the line is as before).
    */
   readonly openFormState?: OpenFormState | null;
+  /** OPEN_FORMS_IN_CHAT_ENABLED: the other forms still open further up this chat (each re-read under the caller's access). */
+  readonly otherOpenForms?: readonly OtherOpenForm[];
   /** The last reply showed a card not yet created: it is still on the manager's screen. */
   readonly cardOpen?: boolean;
   /** The form the open card is for (its card record's template name), so the model is told which card is on screen. */
@@ -110,6 +112,7 @@ export function agentLoopSystem(input: {
       ? `JBA Policy Manual headings (use one exactly for a form's policy):\n${input.headings.map((heading) => `- ${heading}`).join("\n")}`
       : "The JBA Policy Manual could not be read; propose a form without a policy and say so.",
     input.openFormId ? (input.openFormState ? openFormStateLine(input.openFormId, input.openFormState) : `The form open on the manager's screen: instance_id ${input.openFormId} (read_form shows it).`) : "",
+    input.otherOpenForms && input.otherOpenForms.length > 0 ? otherOpenFormsLine(input.otherOpenForms, Boolean(input.openFormId)) : "",
     /*
      * The 266-chat run's 011 (QA, 22 Nov 2026): "it should be the policy for staying past shceduled shift" with the CA card
      * on screen got "Which form do you want it on, and who is it for?". The line names the card's form, and says a message
@@ -166,6 +169,32 @@ export interface OpenFormState {
 function usDay(iso: string | null): string | null {
   const found = /^(\d{4})-(\d{2})-(\d{2})/.exec(iso ?? "");
   return found ? `${found[2]}/${found[3]}/${found[1]}` : null;
+}
+
+/** OPEN_FORMS_IN_CHAT_ENABLED: one of the other forms still open further up this chat. */
+export interface OtherOpenForm {
+  readonly id: string;
+  readonly form: string;
+  readonly employee: string | null;
+  readonly formDate: string | null;
+  readonly status: string;
+}
+
+/*
+ * OPEN_FORMS_IN_CHAT_ENABLED (owner, 29 Nov 2026: "When i opne a form, and open another one, shnny gets bugged and not
+ * respond properly bec it sees the ither form is still open"): every form created or opened in a chat stays on screen,
+ * so the loop is told of each, and a message about one of them (its person or its form) reaches that one.
+ */
+export function otherOpenFormsLine(forms: readonly OtherOpenForm[], newestOpen: boolean): string {
+  const mdy = (iso: string | null) => (iso && /^\d{4}-\d{2}-\d{2}$/.test(iso) ? `${iso.slice(5, 7)}/${iso.slice(8, 10)}/${iso.slice(0, 4)}` : null);
+  const listed = forms
+    .map((form) => {
+      const state = form.status === "finalized" ? "finalized" : form.status === "draft" ? "a saved draft" : form.status;
+      const date = mdy(form.formDate);
+      return `instance_id ${form.id}: ${form.form}${form.employee ? ` for ${form.employee}` : ""} (${state}${date ? `, dated ${date}` : ""})`;
+    })
+    .join("; ");
+  return `Also open on the manager's screen, further up this chat: ${listed}. A message about one of these (its person or its form) is about that form: read_form and edit_form it by its instance_id; it is on screen, never a form on file, and never a new card. ${newestOpen ? "A message that names no person or form is about the newest form (above)." : "A message that names no person or form and could be about more than one: ask which, once, naming each."} A finalized one changes only through a new draft that revises it (edit_form).`;
 }
 
 export function openFormStateLine(instanceId: string, state: OpenFormState): string {

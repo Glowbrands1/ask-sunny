@@ -126,6 +126,11 @@ export interface AskRequest {
    */
   activeFormInstanceId?: string;
   /**
+   * OPEN_FORMS_IN_CHAT_ENABLED: every form created or opened in this chat, newest first (ids only, at most six), so the
+   * loop knows the earlier ones are still on screen. Each is re-checked against the caller's access before it is used.
+   */
+  openFormInstanceIds?: string[];
+  /**
    * SAME_FORM_COPY_NEW_PERSON_ENABLED: the form the previous answer offered to
    * copy for a person not named yet. ORCHESTRATION, NOT AUTHORITY: the server
    * re-checks that this account created it and may still see it.

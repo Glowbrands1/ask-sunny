@@ -8,7 +8,7 @@ import { useAppStore } from "@/lib/store/app-store";
 import { activityNowIso } from "@/lib/utils/date";
 import { createId } from "@/lib/utils/id";
 import { authorFromSession } from "@/lib/chat/message-author";
-import { activeFormInstanceFor, continuationFor } from "@/lib/forms/proposal-continuation";
+import { activeFormInstanceFor, openFormInstancesFor, continuationFor } from "@/lib/forms/proposal-continuation";
 import { conversationRatingTarget } from "@/lib/feedback/conversation";
 import type { ActivitySurface } from "@/lib/analytics/taxonomy";
 import type { ChatReportContext } from "@/lib/reporting/read/chat-report-context";
@@ -210,6 +210,7 @@ export function useInlineAsk({ reportContext, onActiveChange, surface }: InlineA
            * location to salon 24" can correct it. Revalidated server-side.
            */
           activeFormInstanceId: activeFormInstanceFor(history),
+          openFormInstanceIds: openFormInstancesFor(history),
           /* Pointers at the view. Never a figure — see the header. */
           reportContext: reportContext ?? null,
           /* Reporting only — see `AskRequest.surface`. */

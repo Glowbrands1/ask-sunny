@@ -1,5 +1,7 @@
 import { expect, vi } from "vitest";
 
+import { latestIncidentDateEnabled } from "@/lib/config/chat-quality-flags";
+
 import { KEARNEY, STAFF, type ReplayCase, type ReplayContext } from "./cases";
 import { evidenceFrom, lastResult, loopStandIn, type LoopDecision, type LoopView } from "./loop-stand-in";
 
@@ -94,6 +96,8 @@ export const NOV20_AGENT_LOOP_ASKED_FROM_RECORDS_CASES: ReplayCase[] = [
     await thread.say("she also skipped the checklist");
     const out = proposeOut(model.views).at(-1) as { facts?: { dates_asked_before?: boolean; dates_given?: string[] } };
     expect(out.facts?.dates_given?.length, JSON.stringify(out.facts)).toBe(2);
+    // Changed on purpose (LATEST_INCIDENT_DATE_ENABLED, owner 29 Nov 2026): on, the date is never asked, so there is no asked question to record.
+    if (latestIncidentDateEnabled()) return;
     expect(out.facts?.dates_asked_before, "the paraphrased date question was not known as asked").toBe(true);
   }),
 ];
