@@ -109,6 +109,7 @@ export const WHATS_NEW: readonly WhatsNewRelease[] = [
         howToUse: "Open Admin, then Analytics, and look under \"Which parts of Ask Sunny are used\".",
         showMe: { href: "/admin/analytics", label: "Analytics" },
         permission: "view_analytics",
+        image: { src: "/whats-new/2026-11-28/analytics.webp", alt: "Analytics: which parts of Ask Sunny are used, with L10 Meetings, AI Training, Google Reviews and Calendar beside the chat, and Usage by person below. Sample names and figures only." },
       },
       {
         tag: "New",
@@ -153,7 +154,7 @@ export const WHATS_NEW: readonly WhatsNewRelease[] = [
         howToUse: "Open Calendar from the sidebar and hover over a busy day, or ask Sunny \"what's on my calendar this week?\".",
         showMe: { href: "/calendar", label: "Calendar" },
         permission: "view_overview",
-        image: { src: "/whats-new/2026-11-27/calendar.webp", alt: "The Calendar for November with follow-ups, an HR approval, a Google Reviews check, a holiday and weekly L10s, and the chosen day listed below it." },
+        image: { src: "/whats-new/2026-11-27/calendar.webp", alt: "The Calendar for November with a busy Monday's pop-up open: an L10, three follow-ups (one overdue), a form with HR and two reminders, beside a holiday and a Google Reviews check. Sample names only." },
       },
       {
         tag: "Improved",
@@ -277,7 +278,7 @@ export const WHATS_NEW: readonly WhatsNewRelease[] = [
         title: "Search every form for one employee",
         audience: "HR only",
         before: "HR scrolled Form Monitoring to find one person's forms, and older ones were past the end of the list.",
-        now: "HR and administrators type an employee's name and see every form on file for them, drafts included, with the date. For everyone, the list no longer stops at the newest 200 forms: Load more forms, under it, shows the next 200.",
+        now: "HR and administrators type an employee's name and see every form on file for them, drafts included, with the date.",
         howToUse: "On Form Monitoring, type the name in the search bar, then narrow it to Drafts, Finalized or Approved by HR.",
         showMe: { href: "/forms/monitoring", label: "Form Monitoring" },
         permission: "view_form_monitoring",
@@ -366,7 +367,7 @@ export const WHATS_NEW: readonly WhatsNewRelease[] = [
         before: "There was no one place that told you what happened to your forms.",
         now: "A Notifications bar under Overview keeps everything in one list: a form's follow-up that is due or overdue (mark it Completed or extend it right there), your form going to HR, HR's notes, a form sent back or approved, and new AI Training lessons and modules. HR is told when a form is waiting for approval and reminded each weekday morning of forms still waiting, and AI Training reviewers are told when someone submits a lesson.",
         howToUse: "Open the Notifications bar and press a notice to go to it. It opens on Unread; what you have read is under History. Mark one as unread to come back to it, press × to remove one, or Clear all.",
-        image: { src: "/whats-new/2026-11-24/notifications.webp", alt: "The Notifications bar opened: a follow-up due today, an HR approval, a new AI Training lesson and an HR note, with Mark all as read." },
+        image: { src: "/whats-new/2026-11-24/notifications.webp", alt: "The Notifications bar open on its History tab, beside Unread (2): an AI Training lesson, a form HR sent back and an overdue follow-up, already read. Sample names only." },
       },
       {
         tag: "Improved",
@@ -501,6 +502,7 @@ export const WHATS_NEW: readonly WhatsNewRelease[] = [
         howToUse: "Ask Sunny \"show me the coaching forms for this employee\", \"draft a corrective action for being late on Monday\" or \"what is a CA?\".",
         showMe: { href: "/chat", label: "Ask Sunny" },
         permission: "ask_questions",
+        image: { src: "/whats-new/2026-11-16/forms-guide.webp", alt: "Sunny answering \"what is a CA?\": what the Corrective Action Form is for, what it records, who can create it and how to start one." },
       },
     ],
   },
