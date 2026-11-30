@@ -627,6 +627,8 @@ const NEW_FLAGS = [
   // coding 5: CORRECTED_DATE_KEPT (default off): forced off with the others in the child run.
   "CORRECTED_DATE_KEPT_ENABLED",
   "DATE_QUESTION_KEPT_ENABLED",
+  // PRIOR_ACTIONS_NO_COMMA (ported from Ask Bubbles 2ff056c0f, 8093b9efb, 226548870; QA, 26 Oct 2026; default off).
+  "PRIOR_ACTIONS_NO_COMMA_ENABLED",
   // coding 5: MISSED_SHIFT_NOT_LATENESS (default off): forced off with the others in the child run.
   "MISSED_SHIFT_NOT_LATENESS_ENABLED",
   // coding 4: ONE_CARD_ONE_PAGE (QA, Sunny round 9, 9 Nov 2026; default off): forced off with the others in the child run.

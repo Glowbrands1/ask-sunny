@@ -675,6 +675,21 @@ export function priorActionsParseEnabled(): boolean {
 }
 
 /**
+ * PRIOR_ACTIONS_NO_COMMA_ENABLED (ported from Ask Bubbles 2ff056c0f, 8093b9efb, 226548870; QA, 26 Oct 2026, both
+ * apps; same flag in both apps; default off). Prior actions typed with no comma between them: "prior coaching verbal
+ * 6/25 written 7/28 no deduct" read the second line as "Written warning — verbal 6/25 — 07/28/2026". On, after a
+ * labelled earlier step, an item that names a step and is set off only by spaces continues the list, as a comma or
+ * "and" does, and keeps only its own words; "… verbal prior coachings 9/8 9/15 9/25" is one step per date, each with
+ * only its own date; and "… no call no show today. I coached her on 10-16 and gave a verbal on 10-21" lists both as
+ * prior actions, and neither is "it happened on" (`lib/forms/form-date-answer.ts` `priorSteps`, which the agent loop's
+ * propose_form reads through `statedPriorActions` for prior_steps_said and the form's date). Server-only. Read as on
+ * only with PRIOR_ACTIONS_PARSE_ENABLED, which it extends. Off, prior actions read exactly as before.
+ */
+export function priorActionsNoCommaEnabled(): boolean {
+  return envFlag("PRIOR_ACTIONS_NO_COMMA_ENABLED") && envFlag("PRIOR_ACTIONS_PARSE_ENABLED");
+}
+
+/**
  * Words that are not a person never become the employee: a placeholder
  * ("blank", "n/a", "unknown"), a phrase that starts with a verb ("require
  * practice"), a product or service this business sells, a place on the

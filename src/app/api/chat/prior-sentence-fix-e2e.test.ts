@@ -449,6 +449,10 @@ function useProfile(fix: boolean, fio = false) {
   for (const name of PRODUCTION) process.env[name] = "true";
   if (fix) process.env[FLAG] = "true";
   if (fio) process.env[FIO] = "true";
+  // Changed on purpose (port from Ask Bubbles 869e66165, R734): the flag-off rows pin production before
+  // PRIOR_SENTENCE_FIX, where PRIOR_ACTIONS_NO_COMMA (default off) lists "I coached her on 10-16" by design, so it is
+  // held off there. The flag-on rows run with whatever the environment sets.
+  if (!fix) delete process.env.PRIOR_ACTIONS_NO_COMMA_ENABLED;
 }
 
 const DATE_QUESTION = /You mentioned more than one date \(\*\*10\/5\*\*, \*\*10\/15\*\*\)\. Which date goes on the form\?/;
