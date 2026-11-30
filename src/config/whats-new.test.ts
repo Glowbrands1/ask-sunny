@@ -152,6 +152,9 @@ describe("What's New", () => {
     expect(entry.now).toMatch(/One goes out an hour/);
     expect(entry.now).toMatch(/Tanning Consultants do not get one/);
     expect(entry.visibleTo).toBe("admins_and_hr");
+    // Pau, 30 Nov 2026: "can u do this \"IMPROVED\" not new and remove the BEFORE".
+    expect(entry.tag).toBe("Improved");
+    expect(entry.before).toBeUndefined();
   });
 
   it("is Ask Sunny's own list: no sibling-app words", () => {
