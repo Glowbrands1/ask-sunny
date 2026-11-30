@@ -748,6 +748,8 @@ const NEW_FLAGS = [
   "NEXT_PUBLIC_UNANSWERED_TURN_ASK_AGAIN_ENABLED",
   "LATEST_INCIDENT_DATE_ENABLED",
   "OPEN_FORMS_IN_CHAT_ENABLED",
+  // coding 4: TITLE_BEFORE_NAME (ported from Ask Bubbles 0b5233f7; its QA's 17h live test, 11 Nov 2026; default off).
+  "TITLE_BEFORE_NAME_ENABLED",
 ] as const;
 
 const PROTECTED = [

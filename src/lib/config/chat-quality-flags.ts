@@ -5547,3 +5547,18 @@ export function openFormStateInLoopEnabled(): boolean {
 export function separatedCardKeepsDateEnabled(): boolean {
   return envFlag("SEPARATED_CARD_KEEPS_DATE_ENABLED");
 }
+
+/**
+ * TITLE_BEFORE_NAME_ENABLED (ported from Ask Bubbles 0b5233f7, 28955d83, bf3f8971; its QA's 17h live test, 11 Nov 2026;
+ * same flag in both apps; default off). "Corrective action for Tanning Consultant <name>" (or "… for TC <name>", "… for
+ * Salon Director <name>"): the agent loop makes the card for <name>, and Create refused it, "the conversation now says
+ * the form is for Tanning Consultant <name>, not <name>". On: a job title (or its short form, never a roster salon's
+ * state code) straight after "for" and before a name is not part of the name (`forms/title-before-name.ts`): Create's
+ * check takes "<title> <name>" as the card's <name> when the request said so (`forms/proposal-currency.ts`), the form
+ * request's reader skips the title (`forms/template-intent.ts`), the roster step and the off-roster offer read the name
+ * after it (`forms/roster-only-names.ts`), and the draft never takes "<title> <name>" as the account
+ * (`forms/draft-never-blank.ts`). Off, as before.
+ */
+export function titleBeforeNameEnabled(): boolean {
+  return envFlag("TITLE_BEFORE_NAME_ENABLED");
+}
