@@ -1517,6 +1517,8 @@ describe("new flags default off and wrappers are inert", () => {
           ":(exclude)src/features/admin/analytics/tables.tsx",
           // ...and "Usage by person" folds away (Pau, 30 Nov 2026: "make this collapsable"): a new admin-only component.
           ":(exclude)src/features/admin/analytics/collapsible-section.tsx",
+          // ...and the table itself shows the first 10 people with "Show all" (Pau, 30 Nov 2026: "minimize or show more").
+          ":(exclude)src/features/admin/analytics/people-usage-table.tsx",
           ":(exclude)src/app/(app)/reviews/page.tsx",
           ":(exclude)src/features/reports/salon-performance/data-source-panel.tsx",
           // Google Reviews L3 / L6 / YTD (a manager's request, 19 Nov 2026; Paulyne asked for it per

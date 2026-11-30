@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 
 import { EMPTY_FILTERS } from "@/lib/analytics/filters";
@@ -287,5 +287,33 @@ describe("usage by person (Pau, 28 Nov 2026: \"list all users per name ... not j
     const cells = [...container.querySelectorAll("tbody tr")[0].querySelectorAll("td")].map((cell) => cell.textContent);
     // Role, Total, Ask Sunny, Forms, Form Monitoring, L10, AI Training, Google Reviews, Calendar, Other, Last active.
     expect(cells.slice(1, 10)).toEqual(["14", "7", "2", "1", "3", "—", "—", "—", "1"]);
+  });
+});
+
+describe("usage by person shows the busiest first (Pau, 30 Nov 2026: \"we need to collapse this like minimize or show more\")", () => {
+  it("shows the first 10 people, then all of them on Show all, and back on Show fewer", () => {
+    const rows: LeaderRow[] = Array.from({ length: 13 }, (_, index) => ({
+      ...LEADER,
+      userId: `33333333-3333-4333-8333-${String(index).padStart(12, "0")}`,
+      displayName: `Person ${index + 1}`,
+      events: 100 - index,
+    }));
+    const { container } = render(
+      <PeopleUsageTable rows={rows} filters={EMPTY_FILTERS} base="/admin/analytics/leaders" />,
+    );
+    const bodyRows = () => container.querySelectorAll("tbody tr").length;
+
+    expect(bodyRows()).toBe(10);
+    expect(screen.queryByRole("link", { name: "Person 11" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Show all 13 people (3 more)" }));
+    expect(bodyRows()).toBe(13);
+    expect(screen.getByRole("link", { name: "Person 13" })).toBeDefined();
+    fireEvent.click(screen.getByRole("button", { name: "Show fewer" }));
+    expect(bodyRows()).toBe(10);
+  });
+
+  it("has no button when everybody already fits", () => {
+    render(<PeopleUsageTable rows={[LEADER]} filters={EMPTY_FILTERS} base="/admin/analytics/leaders" />);
+    expect(screen.queryByRole("button")).toBeNull();
   });
 });
