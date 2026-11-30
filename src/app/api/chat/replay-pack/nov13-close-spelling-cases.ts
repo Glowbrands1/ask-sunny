@@ -1,6 +1,7 @@
 import { expect, vi } from "vitest";
 
 import { KEARNEY, STAFF, TWO_SALONS, type ReplayCase, type ReplayContext } from "./cases";
+import { firstMatch, lastResult, loopStandIn, type LoopDecision, type LoopView } from "./loop-stand-in";
 
 /**
  * ============================================================================
@@ -231,3 +232,55 @@ export const NOV13_CLOSE_SPELLING_CLEANING_CASES: ReplayCase[] = [
     },
   },
 ];
+
+/*
+ * HEADING_DISTINCTIVE_WORDS (port from Ask Bubbles 3bb6a3bdb; its QA, 13 Nov 2026, from the 17s live check): "ca for <A>
+ * for violating the retaliaton policy" named no section, and "retaliation" spelled right did the same: the manual's
+ * "Retaliation is Prohibited" (in the live manual and this pack's fixture) wanted "is prohibited" said too. Here, on the
+ * tool loop production runs: propose_form told the model `policy_not_in_manual: "retaliation"` — the JBA manual has no
+ * retaliation policy — for a heading the manual prints. With the flag, a heading is named by its distinctive words; with
+ * CLOSE_SPELLING_MATCH (on in production) "retaliaton" is one letter off. Invented people (the pack's roster).
+ */
+const DISTINCTIVE = "HEADING_DISTINCTIVE_WORDS_ENABLED";
+const RETALIATION = "Retaliation is Prohibited";
+const offline = process.env.AGENT_LOOP_LIVE !== "1";
+const resultsOf = (views: readonly LoopView[], tool: string) => views.flatMap((view) => view.results.filter((result) => result.tool === tool)).map((result) => result.output);
+
+export const NOV13_HEADING_DISTINCTIVE_WORDS_CASES: ReplayCase[] = (
+  [
+    { key: "retaliation", said: "retaliation" },
+    { key: "retaliaton", said: "retaliaton" },
+  ] as const
+).map((wording) => ({
+  id: `nov13-heading-distinctive-words-${wording.key}-policy`,
+  title: `"… violating the ${wording.said} policy …" (the tool loop) — the card cites ${RETALIATION}, and the loop never says the manual has no ${wording.said} policy`,
+  report: `Ask Bubbles' QA, 13 Nov 2026 (HEADING_DISTINCTIVE_WORDS; 17s live check: "retaliaton"); ported; invented people`,
+  status: { open: `"${wording.said}" names no section: propose_form says policy_not_in_manual "${wording.said}"` },
+  fixFlags: [DISTINCTIVE],
+  async run(t: ReplayContext) {
+    if (!t.loopOn?.()) return;
+    vi.setSystemTime(new Date("2026-11-13T15:00:00Z"));
+    t.directory([...STAFF]);
+    t.as("salon_director", KEARNEY);
+    const model = loopStandIn((view): LoopDecision => {
+      const card = lastResult(view, "propose_form") as { card?: { policy?: string | null } } | null;
+      if (card) return { text: `Here's the Corrective Action Form for **Juno Paxton**.\n\n**Policy:** ${card.card?.policy ?? RETALIATION}` };
+      const person = firstMatch(view);
+      if (!person) return { tool: "find_staff", input: { name: "juno paxton" } };
+      return { tool: "propose_form", input: { template_key: "dpoa", employee_id: person.employee_id, policy: RETALIATION, what_happened: "Juno Paxton cut a coworker's hours after the coworker made a report." } };
+    });
+    t.loopModel!(model);
+    const reply = await t.thread().say(`create a verbal ca for juno paxton for violating the ${wording.said} policy, she cut a coworker's hours after he reported her`);
+    const policyLine = (reply.formProposal as { policyLine?: string | null } | undefined)?.policyLine ?? "";
+    expect(policyLine, `the card does not cite ${RETALIATION}:\n${reply.content}`).toMatch(new RegExp(`^${RETALIATION}\\b`));
+    if (offline) {
+      const proposed = resultsOf(model.views, "propose_form");
+      expect(proposed.length, "no card was proposed").toBeGreaterThan(0);
+      for (const output of proposed) {
+        const facts = (output.facts ?? {}) as Record<string, unknown>;
+        expect(facts.policy_not_in_manual, `the loop says the manual has no "${wording.said}" policy`).toBeUndefined();
+        expect(facts.confirm_policy, `the loop asks "Did you mean" of a heading the words name`).toBeUndefined();
+      }
+    }
+  },
+}));

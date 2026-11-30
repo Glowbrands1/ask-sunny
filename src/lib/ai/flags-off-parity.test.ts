@@ -754,6 +754,8 @@ const NEW_FLAGS = [
   "NEGATED_LATENESS_TOPIC_ENABLED",
   // Port from Ask Bubbles (cf9e1aa84): WORN_CLOTHING_IS_DRESS_CODE (its QA's 17i live test, 11 Nov 2026; default off).
   "WORN_CLOTHING_IS_DRESS_CODE_ENABLED",
+  // HEADING_DISTINCTIVE_WORDS (port from Ask Bubbles 3bb6a3bdb, its QA 13 Nov 2026; default off).
+  "HEADING_DISTINCTIVE_WORDS_ENABLED",
 ] as const;
 
 const PROTECTED = [

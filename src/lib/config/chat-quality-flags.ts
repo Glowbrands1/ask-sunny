@@ -5583,4 +5583,14 @@ export function negatedLatenessTopicEnabled(): boolean {
  */
 export function wornClothingIsDressCodeEnabled(): boolean {
   return envFlag("WORN_CLOTHING_IS_DRESS_CODE_ENABLED");
+ * HEADING_DISTINCTIVE_WORDS_ENABLED (port from Ask Bubbles 3bb6a3bdb; its QA, 13 Nov 2026; default off; same flag in both
+ * apps): "create a verbal ca for <P> for violating the retaliation policy" (and "retaliaton") named no section, and the
+ * tool loop told the model `policy_not_in_manual: "retaliation"`, because the manual's "Retaliation is Prohibited"
+ * wanted "is prohibited" said too. On: a manual heading is named by its distinctive words; the generic heading words
+ * "is", "are", "prohibited" and "requirement" may be left off, as "procedures" and "guidelines" already may
+ * (`forms/named-policy-section.ts`, the exact match and the close-spelling score). Off, every heading word but the
+ * optional ones must be said, as before.
+ */
+export function headingDistinctiveWordsEnabled(): boolean {
+  return envFlag("HEADING_DISTINCTIVE_WORDS_ENABLED");
 }
