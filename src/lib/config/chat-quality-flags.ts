@@ -5594,3 +5594,15 @@ export function wornClothingIsDressCodeEnabled(): boolean {
 export function headingDistinctiveWordsEnabled(): boolean {
   return envFlag("HEADING_DISTINCTIVE_WORDS_ENABLED");
 }
+
+/**
+ * EXIT_NOTICE_STATED_ONLY_ENABLED (port from Ask Bubbles e5472d016; its QA's 17j live test, 12 Nov 2026; default off; same
+ * flag in both apps): "exit form for <A>, she resigned 11/8" put "Date that notice was given: November 8" on the exit
+ * card though the manager gave only the resignation date: "resigned" is a notice-given cue. On: the notice date is
+ * filled only when the manager's words state notice (notice, two weeks, 14 / 30 days, a resignation letter, gave /
+ * submitted / turned in a resignation); the date stays the Resignation Date (`forms/exit-facts.ts`, read by the tool
+ * loop's exit card and by the draft). Off, as before.
+ */
+export function exitNoticeStatedOnlyEnabled(): boolean {
+  return envFlag("EXIT_NOTICE_STATED_ONLY_ENABLED");
+}

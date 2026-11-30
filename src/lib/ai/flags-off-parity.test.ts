@@ -756,6 +756,8 @@ const NEW_FLAGS = [
   "WORN_CLOTHING_IS_DRESS_CODE_ENABLED",
   // HEADING_DISTINCTIVE_WORDS (port from Ask Bubbles 3bb6a3bdb, its QA 13 Nov 2026; default off).
   "HEADING_DISTINCTIVE_WORDS_ENABLED",
+  // EXIT_NOTICE_STATED_ONLY (port from Ask Bubbles e5472d016, its QA's 17j live test, 12 Nov 2026; default off).
+  "EXIT_NOTICE_STATED_ONLY_ENABLED",
 ] as const;
 
 const PROTECTED = [
