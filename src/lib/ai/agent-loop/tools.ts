@@ -5416,7 +5416,7 @@ export async function proposeForm(
    * asked. A date the manager gives the form itself, or an answer to the date question, still wins. Off, as before.
    */
   let coachingHeld: string | null = null;
-  if ((template.key === "coaching" || template.key === "follow-up-coaching") && !answered && (await import("@/lib/config/chat-quality-flags")).coachingHeldDateEnabled()) {
+  if ((template.key === appConfig().formKeys.coaching || template.key === appConfig().formKeys.followUpCoaching) && !answered && (await import("@/lib/config/chat-quality-flags")).coachingHeldDateEnabled()) {
     const { explicitFormDate } = await import("@/lib/forms/form-date-answer");
     const latestIncident = datesGiven.map((given) => monthDayToIso(given, today)).sort().at(-1) ?? "";
     const held = explicitFormDate(requestWords, today) ? [] : (await import("./coaching-held-date")).coachingHeldDates(requestWords, today).filter((iso) => iso >= latestIncident);
