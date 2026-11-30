@@ -538,6 +538,41 @@ export async function loadSyncBundle(target: { lessonId?: string; moduleId?: str
   return out;
 }
 
+/**
+ * EVERYTHING, for "Publish everything to Leadership Hub": every track, module,
+ * lesson (drafts included, status as it is) and page, in the same columns as
+ * `loadSyncBundle`. Read a page at a time so no table is cut off at the
+ * database's row limit.
+ */
+export async function loadEverythingForSync(): Promise<{
+  tracks: Record<string, unknown>[];
+  modules: Record<string, unknown>[];
+  lessons: Record<string, unknown>[];
+  content_pages: Record<string, unknown>[];
+}> {
+  const db = getSupabaseAdmin();
+  const PAGE = 500;
+  const all = async (table: string, columns: string, order: string[]) => {
+    const rows: Record<string, unknown>[] = [];
+    for (let from = 0; ; from += PAGE) {
+      let query = db.from(table).select(columns);
+      for (const column of order) query = query.order(column);
+      const { data, error } = await query.range(from, from + PAGE - 1);
+      if (error) fail("read the training content", error);
+      const got = (data ?? []) as unknown as Record<string, unknown>[];
+      rows.push(...got);
+      if (got.length < PAGE) return rows;
+    }
+  };
+  const [tracks, modules, lessons, content_pages] = await Promise.all([
+    all("ai_training_tracks", SYNC_COLUMNS.tracks, ["sort_order", "id"]),
+    all("ai_training_modules", SYNC_COLUMNS.modules, ["sort_order", "id"]),
+    all("ai_training_lessons", SYNC_COLUMNS.lessons, ["sort_order", "id"]),
+    all("ai_training_pages", SYNC_COLUMNS.pages, ["key"]),
+  ]);
+  return { tracks, modules, lessons, content_pages };
+}
+
 /** Adds tracks this app does not have yet; an existing track keeps its own name and order. */
 export async function addMissingTracks(rows: TrackRow[]): Promise<number> {
   if (!rows.length) return 0;

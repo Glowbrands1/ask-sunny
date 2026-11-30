@@ -334,7 +334,8 @@ describe("the Manage screens offer publishing to the other app", () => {
   const screen = readFileSync("src/features/ai-training/manage-screen.tsx", "utf8");
   it("passes the editor's choice to every save that can publish", () => {
     expect(screen).toMatch(/saveModuleAction\(\{[^}]*publishToOther/);
-    expect(screen).toMatch(/setLessonStatusAction\([^)]*publishToOther\)/);
+    // The Leadership Hub's choice now follows the other app's in this call (`publishToOther, publishToHub)`), so `,` or `)` may come next.
+    expect(screen).toMatch(/setLessonStatusAction\([^)]*publishToOther[,)]/);
     expect(screen).toMatch(/savePageAction\(\{[^}]*publishToOther/);
     expect(screen).toContain("<PublishToOtherBox");
     expect(screen).toContain("<SaveOutcome");
@@ -344,6 +345,23 @@ describe("the Manage screens offer publishing to the other app", () => {
     for (const page of ["src/app/(app)/ai-training/manage/page.tsx", "src/app/(app)/ai-training/manage/lessons/[id]/page.tsx"]) {
       expect(readFileSync(page, "utf8"), page).toContain("otherAppName={syncConfig()?.otherAppName ?? null}");
     }
+  });
+
+  it("passes the Leadership Hub choice to the same saves, and is told the Hub's name by both pages", () => {
+    expect(screen).toMatch(/saveModuleAction\(\{[^}]*publishToHub/);
+    expect(screen).toMatch(/setLessonStatusAction\([^)]*publishToOther, publishToHub\)/);
+    expect(screen).toMatch(/savePageAction\(\{[^}]*publishToHub/);
+    for (const page of ["src/app/(app)/ai-training/manage/page.tsx", "src/app/(app)/ai-training/manage/lessons/[id]/page.tsx"]) {
+      expect(readFileSync(page, "utf8"), page).toContain("hubName={hubSyncConfig()?.otherAppName ?? null}");
+    }
+  });
+
+  it("lets only the named editors publish everything to the Hub", () => {
+    const actions = readFileSync("src/features/ai-training/actions.ts", "utf8");
+    const body = actions.slice(actions.indexOf("export async function publishEverythingToHubAction"));
+    const fn = body.slice(0, body.indexOf("export async function", 10));
+    expect(fn).toContain("await administrator()");
+    expect(fn.indexOf("await administrator()")).toBeLessThan(fn.indexOf("loadEverythingForSync"));
   });
 });
 

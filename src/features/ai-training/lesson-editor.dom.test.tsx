@@ -24,6 +24,18 @@ globalThis.ResizeObserver ??= class {
 } as unknown as typeof ResizeObserver;
 
 const { LessonEditor } = await import("./lesson-editor");
+const { resetPublishToOtherForTests } = await import("./publish-to-other");
+
+/** The boxes remember the last choice in this browser; start a test from both unticked. */
+function forgetChoices() {
+  try {
+    window.localStorage.removeItem("ai-training:publish-to-other");
+    window.localStorage.removeItem("ai-training:publish-to-hub");
+  } catch {
+    // no storage in this runner: the in-memory fallback is reset below
+  }
+  resetPublishToOtherForTests();
+}
 
 const catalog: TrainingCatalog = {
   tracks: [{ id: "t1", slug: "claude", title: "Claude Training", sortOrder: 1 }],
@@ -79,6 +91,23 @@ describe("publishing a lesson to the other app", () => {
     fireEvent.click(screen.getAllByRole("button", { name: "Save" })[0]);
     await waitFor(() => expect(saveLessonAction).toHaveBeenCalledTimes(1));
     expect(saveLessonAction.mock.calls[0][0]).toMatchObject({ publishToOther: true });
+  });
+
+  it("sends publishToHub from its own box, and not publishToOther", async () => {
+    forgetChoices();
+    render(<LessonEditor problem={null} catalog={catalog} lesson={null} isNew defaultTrackId="t1" otherAppName="Ask Bubbles" hubName="Leadership Hub" />);
+    fireEvent.change(screen.getByLabelText("Title"), { target: { value: "Build an agent" } });
+    fireEvent.click(screen.getByRole("checkbox", { name: "Also publish to Leadership Hub" }));
+    fireEvent.click(screen.getAllByRole("button", { name: "Save" })[0]);
+    await waitFor(() => expect(saveLessonAction).toHaveBeenCalledTimes(1));
+    expect(saveLessonAction.mock.calls[0][0]).toMatchObject({ publishToHub: true });
+    expect((saveLessonAction.mock.calls[0][0] as { publishToOther?: boolean }).publishToOther).not.toBe(true);
+  });
+
+  it("has no Leadership Hub box when the Hub is not set up", () => {
+    render(<LessonEditor problem={null} catalog={catalog} lesson={null} isNew defaultTrackId="t1" otherAppName="Ask Bubbles" />);
+    expect(screen.getByRole("checkbox", { name: "Also publish to Ask Bubbles" })).toBeTruthy();
+    expect(screen.queryByRole("checkbox", { name: /Leadership Hub/ })).toBeNull();
   });
 
   it("has no box when sync is not set up", () => {

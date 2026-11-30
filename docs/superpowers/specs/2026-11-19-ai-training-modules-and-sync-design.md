@@ -36,6 +36,11 @@ app to the other when they choose.
 - The local save never fails because of the other app. The result says "Saved here, but not published to Ask Bubbles: <reason>" when the push fails.
 - Config, per Vercel project: `AI_TRAINING_SYNC_URL` (the other app's base URL), `AI_TRAINING_SYNC_KEY` (same random value in both). Unset = the box is hidden.
 
+### Second target: Leadership Hub (added 30 Nov 2026)
+- The Leadership Hub has its own copy of AI Training and a receiver at `<hub>/api/ai-training/sync` that takes exactly the same request. It is a separate, independent target: `AI_TRAINING_HUB_SYNC_URL` + `AI_TRAINING_HUB_SYNC_KEY` (same rules: https except localhost, key at least 24 characters, and not the same as `AI_TRAINING_SYNC_KEY`). Either unset = off. `syncTargets()` lists the targets that are set up; `syncConfig()` is still the sibling alone, and is all this app's own receiver accepts.
+- A separate **"Also publish to Leadership Hub"** box next to the sibling's, wherever it appears. Each target is sent to on its own; a failure is its own warning line ("Saved here, but not published to Leadership Hub: <reason>") and never blocks the other target or the local save.
+- Manage → Lessons: **"Publish everything to Leadership Hub"** (editors, Hub set up) sends every track, module, lesson (drafts included, status as is) and page in requests under ~800 KB: tracks, modules and pages first, then lessons in batches, each carrying its tracks and modules. Reports "Published N lessons to Leadership Hub." or the first refusal.
+
 ## Left to the builder
 - Exact placement and wording of the checkbox per screen; timeouts (short, ~10 s).
 - Error text for a slug clash on the other side (another lesson already uses that web address in that track).
