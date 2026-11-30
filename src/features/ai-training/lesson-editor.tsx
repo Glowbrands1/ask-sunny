@@ -15,7 +15,7 @@ import type { LessonStatus, TrainingCatalog, TrainingLesson } from "@/lib/ai-tra
 
 import { saveLessonAction } from "./actions";
 import { MarkdownSplit } from "./manage-screen";
-import { PublishToOtherBox, SaveOutcome, usePublishToOther } from "./publish-to-other";
+import { PublishToOtherBox, SaveOutcome, usePublishToHub, usePublishToOther } from "./publish-to-other";
 
 /** The Module list's value for "+ New module…". Never a real id (ids are UUIDs). */
 const NEW_MODULE = "__new__";
@@ -27,6 +27,7 @@ export function LessonEditor({
   isNew,
   defaultTrackId,
   otherAppName = null,
+  hubName = null,
 }: {
   problem: string | null;
   catalog: TrainingCatalog | null;
@@ -35,6 +36,8 @@ export function LessonEditor({
   defaultTrackId: string | null;
   /** The sibling app's name when publishing to it is set up; null hides the box. */
   otherAppName?: string | null;
+  /** "Leadership Hub" when publishing there is set up; null hides its box. */
+  hubName?: string | null;
 }) {
   const back = (
     <Link href="/ai-training/manage" className="mb-4 inline-flex items-center gap-1 text-xs font-semibold tracking-[0.14em] text-muted-foreground uppercase hover:text-foreground">
@@ -68,7 +71,7 @@ export function LessonEditor({
   return (
     <PageShell className="max-w-[1300px]">
       {back}
-      <Form catalog={catalog} lesson={lesson} defaultTrackId={defaultTrackId} otherAppName={otherAppName} />
+      <Form catalog={catalog} lesson={lesson} defaultTrackId={defaultTrackId} otherAppName={otherAppName} hubName={hubName} />
     </PageShell>
   );
 }
@@ -78,11 +81,13 @@ function Form({
   lesson,
   defaultTrackId,
   otherAppName,
+  hubName,
 }: {
   catalog: TrainingCatalog;
   lesson: TrainingLesson | null;
   defaultTrackId: string | null;
   otherAppName: string | null;
+  hubName: string | null;
 }) {
   const router = useRouter();
   const [trackId, setTrackId] = useState(lesson?.trackId ?? (catalog.tracks.some((t) => t.id === defaultTrackId) ? defaultTrackId! : catalog.tracks[0].id));
@@ -99,6 +104,7 @@ function Form({
   const [warning, setWarning] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
   const [publishToOther, setPublishToOther] = usePublishToOther();
+  const [publishToHub, setPublishToHub] = usePublishToHub();
   // A new lesson that saved here but not in the other app stays on this screen; later saves update it, never duplicate it.
   const [createdId, setCreatedId] = useState<string | null>(null);
   const lessonId = lesson?.id ?? createdId;
@@ -127,6 +133,7 @@ function Form({
             weekNumber: week,
             status,
             publishToOther,
+            publishToHub,
           });
           if (!result.ok) setError(result.message);
           else if (!lessonId && result.value && !result.warning) router.replace(`/ai-training/manage/lessons/${result.value.lessonId}`);
@@ -154,6 +161,7 @@ function Form({
               </Button>
             ) : null}
             <PublishToOtherBox otherAppName={otherAppName} checked={publishToOther} onChange={setPublishToOther} className="self-center" />
+            <PublishToOtherBox otherAppName={hubName} checked={publishToHub} onChange={setPublishToHub} className="self-center" />
             <Button type="submit" disabled={pending}>{pending ? "Saving…" : "Save"}</Button>
           </>
         }

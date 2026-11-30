@@ -19,7 +19,13 @@ vi.mock("@/lib/auth/server", () => ({
   }),
 }));
 vi.mock("@/lib/ai-training/editors", () => ({ canEditAiTraining: () => true, aiTrainingEditorEmails: () => ["editor@example.com"] }));
-vi.mock("@/lib/ai-training/sync", () => ({ publishAfterSave: async () => undefined, syncConfig: () => null }));
+vi.mock("@/lib/ai-training/sync", () => ({
+  publishAfterSave: async () => undefined,
+  publishAfterSaveToTargets: async () => undefined,
+  syncConfig: () => null,
+  hubSyncConfig: () => null,
+  syncTargets: () => [],
+}));
 vi.mock("@/lib/ai-training/repository", () => ({
   getLessonById: (...args: unknown[]) => getLessonById(...args),
   saveLesson: (...args: unknown[]) => saveLesson(...args),
