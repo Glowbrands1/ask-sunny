@@ -7,7 +7,7 @@ import { Button, cx, inputClass } from "@/features/l10/ui/ui";
 import { MentionField, MentionText, useMentionPlain, useMentionRoster } from "@/features/l10/ui/Mentions";
 import { SharedFiles } from "./SharedFiles";
 import { RANKS, canVote, groupRanks, issueTerm, myRank, newItemId, picksByVoter, recentlySolved, searchIssues, sortIssues, toggleSolved, toggleVote, usesPreviousOrder, type Rank, type Voter } from "@/features/l10/lib/doc";
-import { byPriority, priorityNumbers, togglePriority } from "@/features/l10/lib/priority";
+import { byPriority, canPrioritize, MAX_PRIORITIES, priorityNumbers, togglePriority } from "@/features/l10/lib/priority";
 import type { Attendee, Headline, Issue, IssueTerm, MeetingDoc, Rock, Todo } from "@/features/l10/lib/types";
 
 /**
@@ -258,15 +258,18 @@ export function Ids({
         <div className="flex flex-wrap items-center gap-2 p-2.5">
           {bloom && (() => {
             const n = numbers.get(i.id);
+            // Only the top three at a time: a fourth cannot be numbered until one of the three is solved or cleared.
+            const full = !i.priority && !canPrioritize(doc.issues, i.id);
             return (
               <button
                 type="button"
                 aria-pressed={!!i.priority}
+                aria-disabled={full || undefined}
                 aria-label={`Priority${n ? ` ${n}` : ""}: ${plain(i.title)}`}
-                title={n ? `Priority ${n}. Click to clear.` : i.priority ? "Priority. Click to clear." : "Mark as the next priority"}
-                onClick={() => setIssues((xs) => togglePriority(xs, i.id))}
+                title={n ? `Priority ${n}. Click to clear.` : i.priority ? "Priority. Click to clear." : full ? `Only the top ${MAX_PRIORITIES} at a time: solve or clear one first` : "Mark as the next priority"}
+                onClick={() => !full && setIssues((xs) => togglePriority(xs, i.id))}
                 data-testid="priority-number"
-                className={cx("flex size-8 flex-none items-center justify-center rounded-full border-2 text-sm font-extrabold tabular-nums", i.priority ? "border-[#b42323] bg-[#b42323] text-white" : "border-line bg-white text-muted hover:border-[#b42323] hover:text-[#b42323]")}
+                className={cx("flex size-8 flex-none items-center justify-center rounded-full border-2 text-sm font-extrabold tabular-nums", i.priority ? "border-[#b42323] bg-[#b42323] text-white" : full ? "cursor-not-allowed border-line bg-white text-muted opacity-50" : "border-line bg-white text-muted hover:border-[#b42323] hover:text-[#b42323]")}
               >
                 {n ?? (i.priority ? "!" : "")}
               </button>
