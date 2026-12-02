@@ -2,7 +2,7 @@ import "server-only";
 
 import { callHub } from "@/features/l10/partner/client.server";
 import { leadershipHubUrl } from "@/lib/config/app-switcher";
-import { parseMeetingDetails, type MeetingDetailsResult, type MeetingOccurrenceInput, type MeetingScheduleInput, type MeetingScheduleSaveResult } from "./meeting-details";
+import { isUsualDate, moveSteps, parseMeetingDetails, type MeetingDetailsResult, type MeetingMoveInput, type MeetingOccurrenceInput, type MeetingScheduleInput, type MeetingScheduleSaveResult } from "./meeting-details";
 import type { CalendarEvent, SourceResult } from "./types";
 
 /**
@@ -70,5 +70,35 @@ export async function setMeetingOccurrenceInHub(email: string | null | undefined
 
 export async function setMeetingScheduleInHub(email: string | null | undefined, input: MeetingScheduleInput, call: typeof callHub = callHub): Promise<MeetingScheduleSaveResult> {
   if (!email) return { ok: false, reason: "signin" };
-  return saveAnswer(await call("set-meeting-schedule", email, { key: input.key, weekday: input.weekday, time: input.time, minutes: input.minutes }));
+  return saveAnswer(await call("set-meeting-schedule", email, {
+      key: input.key,
+      weekday: input.weekday,
+      time: input.time,
+      minutes: input.minutes,
+      // Only when asked: a Hub that does not know them yet is sent exactly what it was before.
+      ...(input.everyWeeks !== undefined ? { everyWeeks: input.everyWeeks } : {}),
+      ...(input.firstDate !== undefined ? { firstDate: input.firstDate } : {}),
+    }));
+}
+
+/**
+ * Move one date's meeting to another date (see MEETING_MOVE_INPUT): the Hub's own schedule says whether `from` is a date it
+ * usually falls on (cancel it) or one it was moved to (clear it). The new date is saved first; if the old date then fails,
+ * the answer says so ("partial") so the page can tell the person to cancel it by hand.
+ */
+export async function moveMeetingInHub(
+  email: string | null | undefined,
+  input: MeetingMoveInput,
+  call: typeof callHub = callHub,
+): Promise<MeetingScheduleSaveResult | { ok: false; reason: "partial" }> {
+  if (!email) return { ok: false, reason: "signin" };
+  const details = await meetingDetailsFromHub(email, call);
+  if (details.state !== "ok") return { ok: false, reason: "unavailable" };
+  const meeting = details.meetings.find((m) => m.key === input.key);
+  if (!meeting) return { ok: false, reason: "forbidden" };
+  const [add, remove] = moveSteps(input, isUsualDate(meeting, input.from));
+  const added = await setMeetingOccurrenceInHub(email, add, call);
+  if (!added.ok) return added;
+  const removed = await setMeetingOccurrenceInHub(email, remove, call);
+  return removed.ok ? removed : { ok: false, reason: "partial" };
 }

@@ -5,8 +5,8 @@ import { activePermissionMatrix, hasPermission } from "@/lib/permissions";
 import { reportingScopeOf } from "@/lib/reporting/scope/authorized-salons";
 import { REMINDER_INPUT, type ReminderInput, type ReminderSaveResult } from "@/lib/calendar/reminders";
 import { deleteReminderAs, saveReminderAs } from "@/lib/calendar/reminders.server";
-import { MEETING_OCCURRENCE_INPUT, MEETING_SCHEDULE_INPUT, type MeetingDetails, type MeetingOccurrenceInput, type MeetingScheduleInput, type MeetingScheduleSaveResult } from "@/lib/calendar/meeting-details";
-import { meetingDetailsFromHub, setMeetingOccurrenceInHub, setMeetingScheduleInHub } from "@/lib/calendar/hub";
+import { MEETING_MOVE_INPUT, MEETING_OCCURRENCE_INPUT, MEETING_SCHEDULE_INPUT, type MeetingMoveInput, type MeetingDetails, type MeetingOccurrenceInput, type MeetingScheduleInput, type MeetingScheduleSaveResult } from "@/lib/calendar/meeting-details";
+import { meetingDetailsFromHub, moveMeetingInHub, setMeetingOccurrenceInHub, setMeetingScheduleInHub } from "@/lib/calendar/hub";
 import { loadCalendarFor } from "@/lib/calendar/load.server";
 import { centralToday, isMonth, monthGrid, monthOf } from "@/lib/calendar/range";
 import type { CalendarView as CalendarViewData } from "@/lib/calendar/types";
@@ -65,6 +65,17 @@ export async function saveMeetingOccurrenceAction(input: MeetingOccurrenceInput)
   if (!identity?.verified || !identity.email) return { ok: false, reason: "signin" };
   const result = await setMeetingOccurrenceInHub(identity.email, parsed.data);
   if (result.ok) revalidatePath("/calendar");
+  return result;
+}
+
+/** "Move it to another date": that date's meeting is held on another date instead; the Hub decides who may and tells the attendees. */
+export async function moveMeetingAction(input: MeetingMoveInput): Promise<MeetingScheduleSaveResult | { ok: false; reason: "partial" }> {
+  const parsed = MEETING_MOVE_INPUT.safeParse(input);
+  if (!parsed.success) return { ok: false, reason: "invalid" };
+  const identity = await pageIdentity();
+  if (!identity?.verified || !identity.email) return { ok: false, reason: "signin" };
+  const result = await moveMeetingInHub(identity.email, parsed.data);
+  revalidatePath("/calendar");
   return result;
 }
 

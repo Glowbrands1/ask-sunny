@@ -12,8 +12,10 @@ import { cn } from "@/lib/utils/cn";
 import { monthGrid, monthOf, shiftMonth } from "@/lib/calendar/range";
 import { VISIBILITY_LABEL, type ReminderInput, type ReminderSaveResult } from "@/lib/calendar/reminders";
 import { KINDS, SOURCE_LABELS, type CalendarEvent, type CalendarKind, type CalendarView as View } from "@/lib/calendar/types";
-import { WEEKDAY_NAMES, clock, meetingHref, noDaySet, scheduleLabel, shortDate, type MeetingDetails, type MeetingOccurrenceInput, type MeetingScheduleInput, type MeetingScheduleSaveResult } from "@/lib/calendar/meeting-details";
-import { deleteReminderAction, saveMeetingOccurrenceAction, saveMeetingScheduleAction, saveReminderAction } from "./actions";
+import { WEEKDAY_NAMES, clock, hubKnowsEveryOtherWeek, isUsualDate, meetingHref, noDaySet, scheduleLabel, shortDate, type MeetingDetails, type MeetingMoveInput, type MeetingOccurrenceInput, type MeetingScheduleInput, type MeetingScheduleSaveResult } from "@/lib/calendar/meeting-details";
+import { deleteReminderAction, moveMeetingAction, saveMeetingOccurrenceAction, saveMeetingScheduleAction, saveReminderAction } from "./actions";
+
+type MoveResult = MeetingScheduleSaveResult | { ok: false; reason: "partial" };
 import { NewEvent } from "./new-event";
 import { NOT_ATTENDEE } from "@/features/l10/lib/access";
 
@@ -137,6 +139,7 @@ export function MeetingPanel({
   startEditing = false,
   saveSchedule = saveMeetingScheduleAction,
   saveOccurrence,
+  move,
   date = null,
   onSaved,
   onClose,
@@ -147,6 +150,8 @@ export function MeetingPanel({
   startEditing?: boolean;
   saveSchedule?: (input: MeetingScheduleInput) => Promise<MeetingScheduleSaveResult>;
   saveOccurrence?: (input: MeetingOccurrenceInput) => Promise<MeetingScheduleSaveResult>;
+  /** "Move it to another date"; left out, the form does not offer it. */
+  move?: (input: MeetingMoveInput) => Promise<MoveResult>;
   /** The date this panel was opened from (a day's meeting), for "Only this date". */
   date?: string | null;
   onSaved?: () => void;
@@ -207,6 +212,7 @@ export function MeetingPanel({
           date={date}
           save={saveSchedule}
           saveOccurrence={saveOccurrence}
+          move={move}
           onDone={(saved) => {
             setEditing(false);
             if (saved) onSaved?.();
@@ -222,77 +228,120 @@ function ScheduleForm({
   date,
   save,
   saveOccurrence,
+  move,
   onDone,
 }: {
   meeting: MeetingDetails;
   date: string | null;
   save: (input: MeetingScheduleInput) => Promise<MeetingScheduleSaveResult>;
   saveOccurrence?: (input: MeetingOccurrenceInput) => Promise<MeetingScheduleSaveResult>;
+  move?: (input: MeetingMoveInput) => Promise<MoveResult>;
   onDone: (saved: boolean) => void;
 }) {
   // Both choices, always (the owner, 27 Nov 2026, on the SD L10s with no day set: "they should be able to edit and set
   // time when they click on that, either for a specific day or for all recurring"). Opened from a day: that date; from
-  // the panel or the "No day set" list: pick one.
+  // the panel or the "No day set" list: pick one. And "Move it to another date" (a district manager, 1 Dec 2026: "I can't
+  // figure out how to change the date and time").
   const canOneOff = Boolean(saveOccurrence);
-  const [scope, setScope] = useState<"weekly" | "date">("weekly");
+  const canMove = Boolean(move);
+  const canEveryOther = hubKnowsEveryOtherWeek(meeting);
+  const [scope, setScope] = useState<"weekly" | "date" | "move">("weekly");
   const [weekday, setWeekday] = useState(meeting.weekday === null ? "" : String(meeting.weekday));
+  const [everyWeeks, setEveryWeeks] = useState<1 | 2>(meeting.everyWeeks === 2 ? 2 : 1);
+  const [firstDate, setFirstDate] = useState(meeting.firstDate ?? date ?? "");
   const [time, setTime] = useState(meeting.startTime ?? "");
   const [minutes, setMinutes] = useState(meeting.minutes ? String(meeting.minutes) : "");
   const [cancelled, setCancelled] = useState(false);
   const [onDate, setOnDate] = useState(date ?? "");
+  const [toDate, setToDate] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const oneOff = canOneOff && scope === "date";
+  const moving = canMove && scope === "move";
   // Cancelling is for a date the meeting usually falls on; any other date is simply not added.
-  const usualDate = Boolean(onDate && meeting.weekday !== null && new Date(`${onDate}T12:00:00Z`).getUTCDay() === meeting.weekday);
+  const usualDate = Boolean(onDate && isUsualDate(meeting, onDate));
+  const isDate = (v: string) => /^\d{4}-\d{2}-\d{2}$/.test(v);
   const submit = async (ev: React.FormEvent) => {
     ev.preventDefault();
     const length = minutes.trim() === "" ? null : Number(minutes);
     if (length !== null && (!Number.isInteger(length) || length < 5 || length > 480)) return setError("The length must be 5 to 480 minutes.");
-    if (oneOff && !/^\d{4}-\d{2}-\d{2}$/.test(onDate)) return setError("Pick the date.");
+    if ((oneOff || moving) && !isDate(onDate)) return setError(moving ? "Pick the date it was on." : "Pick the date.");
     if (oneOff && !cancelled && !time) return setError("Pick the start time for that date.");
+    if (moving && !isDate(toDate)) return setError("Pick the new date.");
+    if (moving && toDate === onDate) return setError("Pick a different date to move it to.");
+    if (moving && !time) return setError("Pick the start time on the new date.");
+    const biweekly = !oneOff && !moving && canEveryOther && everyWeeks === 2;
+    if (biweekly && weekday === "") return setError("Pick the day for every 2 weeks.");
+    if (biweekly && !isDate(firstDate)) return setError("Pick the date of a meeting in the every-2-weeks pattern.");
+    if (biweekly && new Date(`${firstDate}T12:00:00Z`).getUTCDay() !== Number(weekday)) return setError(`That date is not a ${WEEKDAY_NAMES[Number(weekday)]}.`);
     setBusy(true);
     setError(null);
     const off = cancelled && usualDate;
-    const r = oneOff
-      ? await saveOccurrence!({ key: meeting.key, date: onDate, time: off ? null : time || null, minutes: off ? null : length, cancelled: off })
-      : await save({ key: meeting.key, weekday: weekday === "" ? null : Number(weekday), time: time || null, minutes: length });
+    const r: MoveResult = moving
+      ? await move!({ key: meeting.key, from: onDate, to: toDate, time, minutes: length })
+      : oneOff
+        ? await saveOccurrence!({ key: meeting.key, date: onDate, time: off ? null : time || null, minutes: off ? null : length, cancelled: off })
+        : await save({
+            key: meeting.key,
+            weekday: weekday === "" ? null : Number(weekday),
+            time: time || null,
+            minutes: length,
+            // Sent only when the Hub stores it, so an older Hub gets exactly what it did before.
+            ...(canEveryOther ? { everyWeeks: biweekly ? 2 : 1 } : {}),
+            ...(biweekly ? { firstDate } : {}),
+          });
     setBusy(false);
     if (!r.ok)
       return setError(
-        r.reason === "forbidden"
-          ? "Only this meeting's attendees and admins can change its time."
-          : r.reason === "invalid"
-            ? "Check the day, time and length."
-            : r.reason === "signin"
-              ? "Sign in again, then try once more."
-              : "It couldn't be saved just now. Try again in a minute.",
+        r.reason === "partial"
+          ? `It is now on ${shortDate(toDate)}, but ${shortDate(onDate)} could not be taken off. Open ${shortDate(onDate)} and cancel it there.`
+          : r.reason === "forbidden"
+            ? "Only this meeting's attendees and admins can change its time."
+            : r.reason === "invalid"
+              ? "Check the day, time and length."
+              : r.reason === "signin"
+                ? "Sign in again, then try once more."
+                : "It couldn't be saved just now. Try again in a minute.",
       );
     onDone(true);
   };
+  const dateInput = (label: string, value: string, set: (v: string) => void) => (
+    <label className="grid gap-1">
+      <span className="text-xs text-muted-foreground">{label}</span>
+      <input type="date" value={value} onChange={(e) => set(e.target.value)} className="rounded border border-border-strong px-2 py-1" aria-label={label} />
+    </label>
+  );
   return (
     <form onSubmit={submit} aria-label={`Set ${meeting.name} day and time`} className="mt-3 grid gap-2 rounded-md border border-border p-3 text-sm sm:grid-cols-3">
-      {canOneOff ? (
+      {canOneOff || canMove ? (
         <fieldset className="m-0 flex flex-wrap gap-x-4 gap-y-1 border-0 p-0 sm:col-span-3">
           <legend className="mb-1 text-xs text-muted-foreground">Change it</legend>
           <label className="flex items-center gap-1.5">
             <input type="radio" name="scope" checked={scope === "weekly"} onChange={() => setScope("weekly")} />
-            Every week
+            {canEveryOther ? "The regular schedule" : "Every week"}
           </label>
-          <label className="flex items-center gap-1.5">
-            <input type="radio" name="scope" checked={scope === "date"} onChange={() => setScope("date")} />
-            {date ? `Only this date (${shortDate(date)})` : "Only one date"}
-          </label>
+          {canOneOff ? (
+            <label className="flex items-center gap-1.5">
+              <input type="radio" name="scope" checked={scope === "date"} onChange={() => setScope("date")} />
+              {date ? `Only this date (${shortDate(date)})` : "Only one date"}
+            </label>
+          ) : null}
+          {canMove ? (
+            <label className="flex items-center gap-1.5">
+              <input type="radio" name="scope" checked={scope === "move"} onChange={() => setScope("move")} />
+              {date ? `Move ${shortDate(date)} to another date` : "Move one date to another date"}
+            </label>
+          ) : null}
         </fieldset>
       ) : null}
-      {oneOff ? (
+      {moving ? (
         <>
-          {date ? null : (
-            <label className="grid gap-1">
-              <span className="text-xs text-muted-foreground">Date</span>
-              <input type="date" value={onDate} onChange={(e) => setOnDate(e.target.value)} className="rounded border border-border-strong px-2 py-1" aria-label="Date" />
-            </label>
-          )}
+          {date ? null : dateInput("It was on", onDate, setOnDate)}
+          {dateInput("New date", toDate, setToDate)}
+        </>
+      ) : oneOff ? (
+        <>
+          {date ? null : dateInput("Date", onDate, setOnDate)}
           {usualDate ? (
             <label className="flex items-center gap-1.5 sm:col-span-3">
               <input type="checkbox" checked={cancelled} onChange={(e) => setCancelled(e.target.checked)} />
@@ -301,27 +350,39 @@ function ScheduleForm({
           ) : null}
         </>
       ) : (
-        <label className="grid gap-1">
-          <span className="text-xs text-muted-foreground">Day</span>
-          <select value={weekday} onChange={(e) => setWeekday(e.target.value)} className="rounded border border-border-strong px-2 py-1">
-            <option value="">No day set</option>
-            {WEEKDAY_NAMES.map((d, i) => (
-              <option key={d} value={i}>
-                {d}
-              </option>
-            ))}
-          </select>
-        </label>
+        <>
+          {canEveryOther ? (
+            <label className="grid gap-1">
+              <span className="text-xs text-muted-foreground">Repeats</span>
+              <select value={everyWeeks} onChange={(e) => setEveryWeeks(e.target.value === "2" ? 2 : 1)} className="rounded border border-border-strong px-2 py-1" aria-label="Repeats">
+                <option value={1}>Every week</option>
+                <option value={2}>Every 2 weeks (bi-weekly)</option>
+              </select>
+            </label>
+          ) : null}
+          <label className="grid gap-1">
+            <span className="text-xs text-muted-foreground">Day</span>
+            <select value={weekday} onChange={(e) => setWeekday(e.target.value)} className="rounded border border-border-strong px-2 py-1" aria-label="Day">
+              <option value="">No day set</option>
+              {WEEKDAY_NAMES.map((d, i) => (
+                <option key={d} value={i}>
+                  {d}
+                </option>
+              ))}
+            </select>
+          </label>
+          {canEveryOther && everyWeeks === 2 ? dateInput("A date it is held on", firstDate, setFirstDate) : null}
+        </>
       )}
       {oneOff && cancelled && usualDate ? null : (
         <>
           <label className="grid gap-1">
             <span className="text-xs text-muted-foreground">Start time (Central)</span>
-            <input type="time" value={time} onChange={(e) => setTime(e.target.value)} className="rounded border border-border-strong px-2 py-1" />
+            <input type="time" value={time} onChange={(e) => setTime(e.target.value)} className="rounded border border-border-strong px-2 py-1" aria-label="Start time (Central)" />
           </label>
           <label className="grid gap-1">
             <span className="text-xs text-muted-foreground">Length (minutes)</span>
-            <input type="number" min={5} max={480} step={5} value={minutes} onChange={(e) => setMinutes(e.target.value)} className="rounded border border-border-strong px-2 py-1" />
+            <input type="number" min={5} max={480} step={5} value={minutes} onChange={(e) => setMinutes(e.target.value)} className="rounded border border-border-strong px-2 py-1" aria-label="Length (minutes)" />
           </label>
         </>
       )}
@@ -447,6 +508,7 @@ export function CalendarView({
   canEditSchedules = false,
   saveSchedule = saveMeetingScheduleAction,
   saveOccurrence = saveMeetingOccurrenceAction,
+  moveMeeting = moveMeetingAction,
   save = saveReminderAction,
   remove = deleteReminderAction,
   onMonth,
@@ -463,6 +525,7 @@ export function CalendarView({
   canEditSchedules?: boolean;
   saveSchedule?: (input: MeetingScheduleInput) => Promise<MeetingScheduleSaveResult>;
   saveOccurrence?: (input: MeetingOccurrenceInput) => Promise<MeetingScheduleSaveResult>;
+  moveMeeting?: (input: MeetingMoveInput) => Promise<MoveResult>;
   save?: (input: ReminderInput) => Promise<ReminderSaveResult>;
   remove?: (id: string) => Promise<{ ok: boolean }>;
   /**
@@ -793,6 +856,7 @@ export function CalendarView({
             meeting={opened}
             date={openDate}
             saveOccurrence={saveOccurrence}
+            move={moveMeeting}
             hubUrl={hubUrl}
             canEdit={canEditSchedules}
             startEditing={editOnOpen}

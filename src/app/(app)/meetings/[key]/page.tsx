@@ -10,6 +10,7 @@ import { businessDate } from "@/features/l10/lib/dueStatus";
 import { MeetingView } from "@/features/l10/meeting/MeetingView";
 import { Card } from "@/features/l10/ui/ui";
 import { requireAuthenticatedPage } from "@/lib/auth/page";
+import { meetingDetailsFromHub } from "@/lib/calendar/hub";
 import { noteAppUsage } from "@/lib/analytics/app-usage";
 import { NotAttendee } from "@/features/l10/NotAttendee";
 
@@ -60,7 +61,14 @@ export default async function MeetingPage({ params, searchParams }: { params: Pr
   noteAppUsage(identity, "l10", key);
   // A Bloom-style meeting shows "Last meeting's summary". A side load that fails leaves its part empty, and the page says
   // so ("Couldn't load ... refresh to try again") instead of looking like there is nothing (24 Nov 2026).
-  const [recaps, owners] = await Promise.all([bloomStyle(key) ? listRecaps(key) : Promise.resolve(null), loadLeadershipOwnerNames()]);
+  // This meeting's schedule, for "Edit time" in the header (a district manager, 1 Dec 2026, could not find where to change
+  // it). Read like the Calendar reads it; when it cannot be read the header shows the cadence as before, without the button.
+  const [recaps, owners, schedules] = await Promise.all([
+    bloomStyle(key) ? listRecaps(key) : Promise.resolve(null),
+    loadLeadershipOwnerNames(),
+    meetingDetailsFromHub(identity?.email).catch(() => ({ state: "failed" as const })),
+  ]);
+  const schedule = schedules.state === "ok" ? (schedules.meetings.find((s) => s.key === key) ?? null) : null;
   const loadProblems = [...(recaps && !recaps.ok ? ["the last meeting"] : []), ...(owners.ok ? [] : ["the owner names"])];
   return (
     <L10Frame meetingKey={key}>
@@ -81,6 +89,8 @@ export default async function MeetingPage({ params, searchParams }: { params: Pr
         recaps={recaps?.ok ? recaps.recaps : []}
         ownerPeople={owners.names}
         loadProblems={loadProblems}
+        schedule={schedule}
+        canEditSchedule={Boolean(identity?.verified)}
       />
     </L10Frame>
   );

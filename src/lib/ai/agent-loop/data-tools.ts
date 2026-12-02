@@ -1249,12 +1249,15 @@ export async function readMeetingDetails(context: DataToolContext, input: Record
     meetings: picked.map((m) => ({
       name: m.name,
       day: m.weekday === null ? null : WEEKDAY_NAMES[m.weekday],
+      // "Every 2 weeks" once the Hub stores it (a district manager, 1 Dec 2026); left out when the Hub does not say.
+      ...(m.everyWeeks ? { repeats: m.everyWeeks === 2 ? "every 2 weeks" : "every week" } : {}),
+      ...(m.everyWeeks === 2 && m.firstDate ? { a_date_it_is_held_on: m.firstDate } : {}),
       time_ct: m.startTime,
       minutes: m.minutes,
       leader: m.leader ?? null,
       attendees: m.attendees,
     })),
-    note: "From the Leadership Hub, live. day null = no day set; time_ct null = no start time set yet: say so, never guess one. A meeting's attendees and admins change its time on the Calendar (every week or only one date). For the dates of upcoming meetings use read_calendar.",
+    note: "From the Leadership Hub, live. day null = no day set; time_ct null = no start time set yet: say so, never guess one. repeats \"every 2 weeks\" = every other week on that day (a_date_it_is_held_on is one of them); no repeats = every week. A meeting's attendees and admins change its day, time, length and repeat on the Calendar (open the meeting, then Edit time) or with Edit time at the top of the meeting's own tab: the regular schedule, only one date, or move one date to another date. For the dates of upcoming meetings use read_calendar.",
   };
 }
 
