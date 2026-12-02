@@ -18,6 +18,14 @@ const DETAILS = z.object({
   attendees: z.array(z.string().min(1).max(200)).max(100),
   /** False when this app shows the meeting but opens it in the Leadership Hub (the Leadership and Maintenance L10s). */
   opensInApp: z.boolean().optional(),
+  /**
+   * 1 = every week, 2 = every other week (a district manager, 1 Dec 2026: "change the time and date of my meetings to
+   * Bi-weekly"). Present only once the Hub stores it: a Hub that leaves it out does not know "every 2 weeks" yet, so this
+   * app does not offer it (a save the Hub would read as weekly).
+   */
+  everyWeeks: z.union([z.literal(1), z.literal(2)]).optional(),
+  /** For every 2 weeks: a date it is held on (YYYY-MM-DD); the weeks alternate from there. */
+  firstDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(),
 });
 export type MeetingDetails = z.infer<typeof DETAILS>;
 
@@ -43,10 +51,13 @@ export function clock(hhmm: string): string {
   return `${((h + 11) % 12) + 1}:${String(m).padStart(2, "0")} ${h < 12 ? "AM" : "PM"}`;
 }
 
-/** "Mondays at 9:00 AM CT · 90 min", "Tuesdays · time not set · 60 min", "No day set". */
-export function scheduleLabel(m: Pick<MeetingDetails, "weekday" | "startTime" | "minutes">): string {
+/** Whether the Hub can store "every 2 weeks" for this meeting (it says so by sending everyWeeks). */
+export const hubKnowsEveryOtherWeek = (m: Pick<MeetingDetails, "everyWeeks">): boolean => m.everyWeeks !== undefined;
+
+/** "Mondays at 9:00 AM CT · 90 min", "Every other Tuesday at 9:00 AM CT · 60 min", "Tuesdays · time not set · 60 min", "No day set". */
+export function scheduleLabel(m: Pick<MeetingDetails, "weekday" | "startTime" | "minutes"> & Partial<Pick<MeetingDetails, "everyWeeks">>): string {
   if (m.weekday === null) return "No day set";
-  const day = `${WEEKDAY_NAMES[m.weekday]}s`;
+  const day = m.everyWeeks === 2 ? `Every other ${WEEKDAY_NAMES[m.weekday]}` : `${WEEKDAY_NAMES[m.weekday]}s`;
   return [m.startTime ? `${day} at ${clock(m.startTime)} CT` : `${day} · time not set`, m.minutes ? `${m.minutes} min` : null].filter(Boolean).join(" · ");
 }
 
@@ -76,6 +87,12 @@ export const MEETING_SCHEDULE_INPUT = z.object({
   weekday: z.number().int().min(0).max(6).nullable(),
   time: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/).nullable(),
   minutes: z.number().int().min(5).max(480).nullable(),
+  /** Every 2 weeks (sent only when the Hub says it stores it); left out means every week, as before. */
+  everyWeeks: z.union([z.literal(1), z.literal(2)]).optional(),
+  /** With everyWeeks 2: a date it is held on, on the chosen weekday. */
+  firstDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+}).refine((v) => v.everyWeeks !== 2 || (v.weekday !== null && v.firstDate !== undefined && new Date(`${v.firstDate}T12:00:00Z`).getUTCDay() === v.weekday), {
+  message: "Every 2 weeks needs a first date on the meeting's day",
 });
 export type MeetingScheduleInput = z.infer<typeof MEETING_SCHEDULE_INPUT>;
 export type MeetingScheduleSaveResult = { ok: true } | { ok: false; reason: "forbidden" | "invalid" | "unavailable" | "signin" };
@@ -93,6 +110,40 @@ export const MEETING_OCCURRENCE_INPUT = z.object({
   cancelled: z.boolean(),
 });
 export type MeetingOccurrenceInput = z.infer<typeof MEETING_OCCURRENCE_INPUT>;
+
+/**
+ * "Move it to another date" (a district manager, 1 Dec 2026: "I can't figure out how to change the date and time"): the
+ * meeting is held on `to` at `time` instead of on `from`. Saved as two "Only this date" changes in the Hub, which already
+ * takes any date: `to` gets the time, and `from` is cancelled (a date it usually falls on) or cleared (a date it was only
+ * moved to before).
+ */
+export const MEETING_MOVE_INPUT = z
+  .object({
+    key: z.string().regex(/^[a-z][a-z-]{0,40}$/),
+    from: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+    to: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+    time: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/),
+    minutes: z.number().int().min(5).max(480).nullable(),
+  })
+  .refine((v) => v.from !== v.to, { message: "Pick a different date" });
+export type MeetingMoveInput = z.infer<typeof MEETING_MOVE_INPUT>;
+
+const dayNumber = (iso: string) => Math.round(Date.parse(`${iso}T12:00:00Z`) / 86_400_000);
+
+/** Whether the meeting's regular schedule falls on this date (its weekday, and its week when every 2 weeks). */
+export function isUsualDate(m: Pick<MeetingDetails, "weekday"> & Partial<Pick<MeetingDetails, "everyWeeks" | "firstDate">>, iso: string): boolean {
+  if (m.weekday === null || new Date(`${iso}T12:00:00Z`).getUTCDay() !== m.weekday) return false;
+  if (m.everyWeeks !== 2 || !m.firstDate) return true;
+  return (((dayNumber(iso) - dayNumber(m.firstDate)) / 7) % 2 + 2) % 2 === 0;
+}
+
+/** The two occurrence saves a move is made of: the new date first, so a failure never leaves the meeting on no date. */
+export function moveSteps(input: MeetingMoveInput, fromIsUsual: boolean): [MeetingOccurrenceInput, MeetingOccurrenceInput] {
+  return [
+    { key: input.key, date: input.to, time: input.time, minutes: input.minutes, cancelled: false },
+    fromIsUsual ? { key: input.key, date: input.from, time: null, minutes: null, cancelled: true } : { key: input.key, date: input.from, time: null, minutes: null, cancelled: false },
+  ];
+}
 
 /** "Mon, Nov 2" for a YYYY-MM-DD date. */
 export function shortDate(iso: string): string {

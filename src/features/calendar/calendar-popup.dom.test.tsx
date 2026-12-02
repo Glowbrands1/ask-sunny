@@ -11,6 +11,7 @@ vi.mock("./actions", () => ({
   saveReminderAction: vi.fn(),
   deleteReminderAction: vi.fn(),
   saveMeetingScheduleAction: vi.fn(),
+  moveMeetingAction: vi.fn(),
   saveMeetingOccurrenceAction: vi.fn(),
   loadCalendarPopupAction: vi.fn(),
 }));

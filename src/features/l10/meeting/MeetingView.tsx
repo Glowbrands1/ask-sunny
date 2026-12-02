@@ -4,6 +4,8 @@
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { Button, ButtonLink, Card, Modal, cx } from "@/features/l10/ui/ui";
+import { scheduleLabel, type MeetingDetails } from "@/lib/calendar/meeting-details";
+import { ScheduleEditor } from "./ScheduleEditor";
 import { agendaFromRoster, salonsFor, bloomStyle, cadenceLabel, hintsFromRoster, referenceFromRoster, segueName, type AgendaKey, type MeetingKey, type Roster } from "@/features/l10/lib/config";
 import { buildRecap, effectiveAttendees, keepHiddenAttendees, markRecapped, newItemId, raterName, ratingAttendees } from "@/features/l10/lib/doc";
 import { elapsedSeconds, emptyTimer, endedTimer, formatClock, pausedTimer, plannedSeconds, isReferenceView, readTimer, resumedTimer, startMeeting, type View } from "@/features/l10/lib/timer";
@@ -55,7 +57,13 @@ export function MeetingView({
   recaps = [],
   loadProblems = [],
   ownerPeople = [],
+  schedule = null,
+  canEditSchedule = false,
 }: {
+  /** This meeting's day, time, length and repeat from the Leadership Hub (the Calendar's read); null when not read. */
+  schedule?: MeetingDetails | null;
+  /** The signed-in person may change it (verified; the Hub checks attendees and admins again). */
+  canEditSchedule?: boolean;
   /** Ask Sunny: DM-or-higher people from Woven, added after the meeting's own people in the to-do and issue owner menus. */
   ownerPeople?: string[];
   /** Open on a reference view (from a link such as ?view=accountability). */
@@ -288,9 +296,10 @@ export function MeetingView({
           <h1 className="m-0 mt-0.5 text-[26px] font-bold">{info.name}</h1>
           <p className="m-0 text-sm text-muted">
             {dateLabel ? `${dateLabel} · ` : ""}
-            {info.team} · {cadenceLabel(key, info.cadence, agenda)}
+            {info.team} · {schedule && schedule.weekday !== null ? scheduleLabel(schedule) : cadenceLabel(key, info.cadence, agenda)}
             {!live && roster.leader ? ` · Usually led by ${roster.leader}` : ""}
           </p>
+          {schedule && !readOnly ? <ScheduleEditor schedule={schedule} canEdit={canEditSchedule} /> : null}
         </div>
         {readOnly ? (
           <div className="flex flex-wrap items-center gap-2 print:hidden">
