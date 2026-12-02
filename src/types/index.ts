@@ -519,6 +519,14 @@ export interface ChatTurnError {
   retryable: boolean;
   /** The question that failed, so the UI can offer to send it again. */
   question: string;
+  /**
+   * DIAGNOSTIC ONLY (30 Nov 2026 silent-failure scan): the HTTP status the failed request ended with and the
+   * server's error code, stored with the error so a failure that never reached the server's own logs can still be
+   * told apart afterwards. 503 with `model_failed` is a request that never arrived; 502 an unreadable or missing
+   * reply; 500 with `internal` a server exception. Never shown, never a reason, never a question or an answer.
+   */
+  status?: number;
+  code?: string;
 }
 
 export interface ChatConversation {
