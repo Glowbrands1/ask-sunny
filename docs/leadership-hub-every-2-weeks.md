@@ -1,4 +1,7 @@
-# L10 every 2 weeks: what the Leadership Hub needs (1 Dec 2026)
+# L10 every 2 weeks: the Leadership Hub side (1 Dec 2026)
+
+Built in Glowbrands1/leadership-hub#154 (migration `20261226120000_l10_every_two_weeks.sql`). This note is the contract
+the Ask apps rely on.
 
 A district manager, 1 Dec 2026: "I tried to get on Ask Sunny and change the time and date of my meetings to
 Bi-weekly. I figured out how to add it to the calendar but I can't figure out how to change the date and time."
@@ -27,7 +30,8 @@ Ask Sunny and Ask Bubbles now have:
 { "key": "stc-sd-one", "weekday": 2, "time": "10:00", "minutes": 60, "everyWeeks": 2, "firstDate": "2026-12-08" }
 ```
 
-- If `everyWeeks` is missing, store every week (older app versions send nothing new).
+- If `everyWeeks` is missing, the Hub keeps what is stored (older app versions send nothing new, and never turn a
+  bi-weekly meeting back into a weekly one). If such a save moves the weekday, the first date moves to the same week.
 - With `everyWeeks: 2`, `firstDate` is required and must fall on `weekday`. Otherwise answer `{ ok: false, reason: "invalid" }`.
 - Tell the attendees, as for any schedule change ("now every other Tuesday at 10:00 AM CT").
 
