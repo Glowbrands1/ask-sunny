@@ -508,16 +508,37 @@ export const WHATS_NEW: readonly WhatsNewRelease[] = [
 ];
 
 /**
+ * How long an update stays on What's New (A Regional Director of Operations, 1 Dec 2026: "we will keep the historical updates visible for 90
+ * days"). A release dated more than this many days before today (Central) is no longer shown on the page, counted for
+ * the sidebar's dot, or read by the AI. Its entry stays in this file.
+ */
+export const WHATS_NEW_VISIBLE_DAYS = 90;
+
+/** Today in Central time, YYYY-MM-DD. */
+export function centralToday(now: Date = new Date()): string {
+  return new Intl.DateTimeFormat("en-CA", { timeZone: "America/Chicago", year: "numeric", month: "2-digit", day: "2-digit" }).format(now);
+}
+
+/** Whether a release dated `date` is still within WHATS_NEW_VISIBLE_DAYS of `today` (both YYYY-MM-DD). */
+export function withinWhatsNewWindow(date: string, today: string): boolean {
+  const days = (Date.parse(`${today}T00:00:00Z`) - Date.parse(`${date}T00:00:00Z`)) / 86_400_000;
+  return days <= WHATS_NEW_VISIBLE_DAYS;
+}
+
+/**
  * The releases a role may see, newest first, each with only the entries it may open (a release left with none is
- * dropped). A null role, the preview with no sign-in enforced: every entry.
+ * dropped), and only those from the last 90 days (`WHATS_NEW_VISIBLE_DAYS`). A null role, the preview with no sign-in
+ * enforced: every entry of those days.
  */
 export function whatsNewFor(
   role: Role | null,
   can: (role: Role, permission: Permission) => boolean,
   releases: readonly WhatsNewRelease[] = WHATS_NEW,
-  viewer: { readonly hr?: boolean } = {},
+  viewer: { readonly hr?: boolean; readonly today?: string } = {},
 ): WhatsNewRelease[] {
+  const today = viewer.today ?? centralToday();
   return [...releases]
+    .filter((release) => withinWhatsNewWindow(release.date, today))
     .sort((a, b) => b.date.localeCompare(a.date))
     .map((release) => ({ ...release, entries: release.entries.filter((entry) => role === null || ((!entry.permission || can(role, entry.permission)) && (!entry.adminConsole || canAccessAdminConsole(role)) && (!entry.roles || entry.roles.includes(role)) && (entry.visibleTo !== "admins_and_hr" || canAccessAdminConsole(role) || viewer.hr === true))) }))
     .filter((release) => release.entries.length > 0);
