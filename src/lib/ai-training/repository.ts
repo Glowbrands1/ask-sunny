@@ -457,12 +457,40 @@ export async function listSubmissionsForReview(status: SubmissionStatus | "all")
   return withLessons(data as SubmissionDb[]);
 }
 
+/** Who submitted a piece of work and for which lesson, as the bell needs it. */
+export interface SubmissionForBell {
+  status: SubmissionStatus;
+  userName: string;
+  userEmail: string;
+  lessonTitle: string | null;
+  lessonHref: string | null;
+}
+
+async function submissionForBell(id: string): Promise<SubmissionForBell | null> {
+  const { data, error } = await getSupabaseAdmin()
+    .from("ai_training_submissions")
+    .select(`${SUBMISSION_COLUMNS}, user_email`)
+    .eq("id", id)
+    .maybeSingle();
+  if (error) fail("read the submission", error);
+  if (!data) return null;
+  const row = data as SubmissionDb & { user_email: string | null };
+  const [withLesson] = await withLessons([row]);
+  return { status: row.status, userName: row.user_name, userEmail: row.user_email ?? "", lessonTitle: withLesson.lessonTitle, lessonHref: withLesson.lessonHref };
+}
+
+/**
+ * Saves a review. Returns the submission as it was before (its status, who submitted it, the lesson), so the caller can
+ * tell the person and the other reviewers (`reviewNotifications`); null when there is no such submission.
+ */
 export async function reviewSubmission(
   id: string,
   status: SubmissionStatus,
   feedback: string,
   reviewerName: string,
-): Promise<void> {
+): Promise<SubmissionForBell | null> {
+  const before = await submissionForBell(id);
+  if (!before) return null;
   const { error } = await getSupabaseAdmin()
     .from("ai_training_submissions")
     .update({
@@ -473,6 +501,7 @@ export async function reviewSubmission(
     })
     .eq("id", id);
   if (error) fail("save the review", error);
+  return before;
 }
 
 /** The author edits a submission; that sends it back to review. */
@@ -490,6 +519,18 @@ export async function updateOwnSubmission(
     .select("id");
   if (error) fail("save your submission", error);
   return (data ?? []).length > 0;
+}
+
+/** A lesson's page (`/ai-training/<track>/<lesson>`), or null when its track cannot be read. */
+export async function lessonPageHref(lesson: { trackId: string; slug: string }): Promise<string | null> {
+  const { data } = await getSupabaseAdmin().from("ai_training_tracks").select("slug").eq("id", lesson.trackId).maybeSingle();
+  const slug = (data as { slug?: string } | null)?.slug;
+  return slug ? `/ai-training/${slug}/${lesson.slug}` : null;
+}
+
+/** The submission as the bell needs it, after its author changed it. */
+export async function submissionAfterEdit(id: string): Promise<SubmissionForBell | null> {
+  return submissionForBell(id);
 }
 
 /* ---------------- publishing to the other app ---------------- */
