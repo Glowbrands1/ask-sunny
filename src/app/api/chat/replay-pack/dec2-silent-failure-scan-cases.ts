@@ -75,7 +75,8 @@ export const DEC2_SILENT_FAILURE_SCAN_CASES: ReplayCase[] = [
     id: "dec2-signed-day-is-not-the-form-date-no-date-from-model",
     title: '"… manual signed 1/26/26 and … coaching signed 11/24/26 on file": the form is not dated a signed day',
     report: REPORT,
-    status: { open: "the form is dated the day a manual or a coaching was signed until SIGNED_DAY_NOT_FORM_DATE_ENABLED is on" },
+    // Changed on purpose (3 Dec 2026): its flag is on in production (production-flags.json), so it holds with production's flags. Was open.
+    status: "fixed",
     fixFlags: ["SIGNED_DAY_NOT_FORM_DATE_ENABLED"],
     async run(t) {
       const thread = start(t);
@@ -92,7 +93,8 @@ export const DEC2_SILENT_FAILURE_SCAN_CASES: ReplayCase[] = [
     id: "dec2-signed-day-is-not-the-form-date-model-names-it",
     title: '"… manual signed 1/26/26 …": a model that names the signed day as the incident date does not date the form with it',
     report: REPORT,
-    status: { open: "the form is dated the day a manual or a coaching was signed until SIGNED_DAY_NOT_FORM_DATE_ENABLED is on" },
+    // Changed on purpose (3 Dec 2026): its flag is on in production (production-flags.json), so it holds with production's flags. Was open.
+    status: "fixed",
     fixFlags: ["SIGNED_DAY_NOT_FORM_DATE_ENABLED"],
     async run(t) {
       const thread = start(t);
