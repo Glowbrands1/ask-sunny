@@ -58,6 +58,7 @@ import {
   oneCardPerIncidentEnabled,
   formNameCloseSpellingEnabled,
   separatedCardKeepsDateEnabled,
+  signedDayNotFormDateEnabled,
   parallelReadsEnabled,
 } from "@/lib/config/chat-quality-flags";
 import { correctedText } from "@/lib/forms/typo-match";
@@ -5788,7 +5789,16 @@ export async function proposeForm(
    * its form date. A date the prior actions hold (as read from the manager's words, or as the model listed them) is never
    * the form date, the model's or the fallback reading's, unless the manager also gives it as an incident date.
    */
-  const priorDates = new Set([...statedSteps, askedPriorActions ?? ""].flatMap((line) => readDates(line)).map((read) => monthDayToIso(`${read.month}/${read.day}`, today)));
+  /*
+   * SIGNED_DAY_NOT_FORM_DATE_ENABLED (silent-failure scan, 2 Dec 2026): "… the JBA Poicy manual signed 1/26/26 and
+   * Holiday grab and go kits coaching signed 11/24/26 on file for coaching" dated the card 1/26/2026. A day the manager
+   * wrote after "signed", "received", "given", "issued", "coached", "previously" or "prior" is an earlier step's day,
+   * whatever the step was (a manual, a guide, an acknowledgement), as `incidentDates` already reads it.
+   */
+  const signedDays = signedDayNotFormDateEnabled()
+    ? readDates(requestWords).filter((read) => PRIOR_STEP_BEFORE.test(sentenceBefore(requestWords, read.index))).map((read) => `${read.month}/${read.day}`)
+    : [];
+  const priorDates = new Set([...[...statedSteps, askedPriorActions ?? ""].flatMap((line) => readDates(line)).map((read) => `${read.month}/${read.day}`), ...signedDays].map((monthDay) => monthDayToIso(monthDay, today)));
   const incidentIsos = new Set(datesGiven.map((given) => monthDayToIso(given, today)));
   const isPriorDate = (iso: string | null | undefined) => Boolean(iso && priorDates.has(iso) && !incidentIsos.has(iso));
   const dateIsPriorAction = isPriorDate(date);
