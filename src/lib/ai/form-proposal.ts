@@ -14,6 +14,7 @@ import {
 } from "@/lib/forms/proposal";
 import { askGlobalNonAdminForSalon } from "@/lib/forms/global-salon-ask";
 import { keptFormHistory } from "./form-history";
+import { MSB_CA_TEMPLATE_KEY } from "@/lib/forms/msb-ca";
 import {
   detectTemplateIntent,
   eppTemplateForRole,
@@ -196,12 +197,21 @@ const COACHING_TEMPLATES: ReadonlySet<string> = new Set(["coaching", "follow-up-
  * every filed record that addresses it, and a module that recognised the form
  * by that key would spread the legacy name into the one place the rename is
  * supposed to be complete. A deployment that republishes this form under a new
- * key keeps working; one that publishes a second form under this permission is
- * a library problem, and `find` taking the first is the same rule the rest of
- * this file follows.
+ * key keeps working.
+ *
+ * THE MSB CA SHARES THE PERMISSION on purpose, so the same people can file it.
+ * It is a different document. `isCorrectiveActionForm` is still true for it —
+ * an open MSB CA keeps the corrective-action intake (payroll, warning level,
+ * a correction to the card). The one place that PICKS the form for "create a
+ * corrective action" skips it. See `regularCorrectiveActionForm`.
  */
 function isCorrectiveActionForm(summary: TemplateSummary): boolean {
   return summary.requiredPermission === "create_corrective_action";
+}
+
+/** The Corrective Action Form a general "create a corrective action" means. The MSB CA is named on its own. */
+function regularCorrectiveActionForm(available: readonly TemplateSummary[]): TemplateSummary | undefined {
+  return available.find((summary) => isCorrectiveActionForm(summary) && summary.key !== MSB_CA_TEMPLATE_KEY);
 }
 
 /**
@@ -531,7 +541,7 @@ export async function proposeFormForTurn(input: ProposalTurn): Promise<AskRespon
      * anything about anybody's behaviour — and everything else goes to the
      * form.
      */
-    const correctiveActionForm = available.find(isCorrectiveActionForm);
+    const correctiveActionForm = regularCorrectiveActionForm(available);
     const basis = correctiveActionBasis(
       managerContext(input.history, {
         id: input.questionMessageId,
