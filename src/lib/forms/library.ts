@@ -1768,9 +1768,9 @@ export const HR_TEMPLATE_SEEDS: TemplateSeed[] = [
     displayOrder: 20,
     document: msbCaDocument(),
     variants: [],
-    revision: 1,
+    revision: 2,
     revisionNote:
-      "Sun Tan City, December 2026. Separate from the Corrective Action Form. Policy Violated is always Standards of Conduct and is not editable. No policy-manual citation and no signed-manual date. Previous coaching requires at least two coachings from the previous month, each with the date signed. Prior MSB CAs from the last 3 months are a list: each row has what the CA was and the date signed, or None in the last 3 months is ticked. Metrics: Total Visits for the month, then PPTA, LPSVA, UPTA and Spa % each with Final and Co. Avg, plus Avg Club and CC % from the metrics header. Final must be below Co. Avg on at least three of those metrics, Spa % included. Total Visits is not one of the three.",
+      "Sun Tan City, December 2026. Separate from the Corrective Action Form. Policy Violated is always Standards of Conduct and is not editable. No policy-manual citation and no signed-manual date. Previous coaching requires at least two coachings from the previous month, each with the date signed. Prior MSB CAs from the last 3 months are a list: each row has what the CA was and the date signed, or None in the last 3 months is ticked. Metrics: Total Visits for the month, then PPTA, LPSVA, UPTA and Spa % each with Final and Co. Avg, plus Avg Club and CC % from the metrics header. Final must be below Co. Avg on at least three of those metrics, Spa % included. Total Visits is not one of the three. Revision 2 (HR, Colene Schildt, 4 Dec 2026): Observation of Offense starts \"Observed: For <month before the form date>, <employee> was below the company average on <metrics where Final is below Co. Avg>.\" The month rolls from January back to December of the previous year. The manager can edit that line. Expectation and Going Forward are unchanged.",
     bundledPdfName: "MSB CA.pdf",
   },
   {

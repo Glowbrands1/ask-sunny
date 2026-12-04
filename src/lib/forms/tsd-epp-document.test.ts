@@ -574,6 +574,8 @@ describe("the rest of the library is where it was", () => {
       // Revision 2 (Pau, 4 Dec 2026): the printed letter matches the Word original.
       "asd-offer-letter": 2,
       "sdit-offer-letter": 2,
+      // Revision 2 (HR, Colene Schildt, 4 Dec 2026): Observed names the month before the form date and the metrics below average.
+      "msb-ca": 2,
     };
     for (const entry of TEMPLATE_SEEDS) {
       expect(entry.revision, entry.key).toBe(expected[entry.key] ?? 1);

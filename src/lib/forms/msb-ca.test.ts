@@ -44,7 +44,13 @@ const {
   MSB_CA_METRICS,
   MSB_CA_POLICY,
   comparisonLabel,
+  joinMetricLabels,
+  msbMetricsMonthLabel,
+  msbObservedSentence,
+  msbObservedSentenceFromValues,
   readMsbCaFromManagerWords,
+  refreshMsbObserved,
+  setObservedSection,
   templateKeyForRequest,
   isBelowAverage,
   metricComparisons,
@@ -504,6 +510,90 @@ describe("the chat loop reads the MSB CA from its own template", () => {
     expect(read.values.prior_msb_cas).toMatch(/2026-09-04/);
     expect(read.stillNeeded.map((row) => row.key)).not.toContain("prior_month_coachings");
     expect(read.stillNeeded.map((row) => row.key)).not.toContain("ppta_final");
+    expect(read.values.observation).toBe(
+      "Observed: For November 2026, Quinn Harlow was below the company average on PPTA and Spa %.",
+    );
+  });
+});
+
+describe("Observed names the month before the form date and the metrics below average", () => {
+  const document = msbCaDocument();
+  const below = {
+    employee_name: "Quinn Harlow",
+    form_date: "2026-12-04",
+    ppta_final: "8",
+    ppta_co_avg: "12",
+    lpsva_final: "7",
+    lpsva_co_avg: "11",
+    upta_final: "20",
+    upta_co_avg: "12",
+    spa_pct_final: "6",
+    spa_pct_co_avg: "14",
+  };
+
+  it("reads December as November of the same year and January as December of the previous year", () => {
+    expect(msbMetricsMonthLabel(document, null, {}, "2026-12-04")).toBe("November 2026");
+    expect(msbMetricsMonthLabel(document, null, {}, "2026-01-04")).toBe("December 2025");
+    expect(msbMetricsMonthLabel(document, null, { metrics_month: "October 2026" }, "2026-12-04")).toBe("November 2026");
+  });
+
+  it("uses a metrics month field when the form has one", () => {
+    const withMonth = {
+      ...document,
+      blocks: [
+        ...document.blocks,
+        {
+          kind: "field" as const,
+          field: {
+            key: "metrics_month",
+            label: "Metrics month",
+            input: "text" as const,
+            responsibility: "manager" as const,
+          },
+        },
+      ],
+    };
+    expect(msbMetricsMonthLabel(withMonth, null, { metrics_month: "October 2026" }, "2026-12-04")).toBe("October 2026");
+  });
+
+  it("joins the metrics with a comma and 'and'", () => {
+    expect(joinMetricLabels(["PPTA"])).toBe("PPTA");
+    expect(joinMetricLabels(["PPTA", "LPSVA"])).toBe("PPTA and LPSVA");
+    expect(joinMetricLabels(["PPTA", "LPSVA", "Spa %"])).toBe("PPTA, LPSVA and Spa %");
+    expect(msbObservedSentence("November 2026", "Quinn Harlow", ["PPTA", "LPSVA", "Spa %"])).toBe(
+      "Observed: For November 2026, Quinn Harlow was below the company average on PPTA, LPSVA and Spa %.",
+    );
+    expect(msbObservedSentenceFromValues(document, null, below, "2026-12-04")).toBe(
+      "Observed: For November 2026, Quinn Harlow was below the company average on PPTA, LPSVA and Spa %.",
+    );
+    expect(msbObservedSentenceFromValues(document, null, { ...below, form_date: "2026-01-04" }, "2026-01-04")).toBe(
+      "Observed: For December 2025, Quinn Harlow was below the company average on PPTA, LPSVA and Spa %.",
+    );
+  });
+
+  it("keeps Expectation and Going Forward, and a manager's own Observed line", () => {
+    const kept = setObservedSection(
+      "Observed: something else.\n\nExpectation: meet the company average.\n\nGoing Forward: follow the standards.",
+      "Observed: For November 2026, Quinn Harlow was below the company average on PPTA, LPSVA and Spa %.",
+    );
+    expect(kept).toBe(
+      [
+        "Observed: For November 2026, Quinn Harlow was below the company average on PPTA, LPSVA and Spa %.",
+        "Expectation: meet the company average.",
+        "Going Forward: follow the standards.",
+      ].join("\n\n"),
+    );
+    const previous = { values: { ...below, observation: "" } };
+    const generated = refreshMsbObserved(document, null, previous, { values: { ...below, observation: "" } });
+    expect(generated.values.observation).toMatch(/^Observed: For November 2026, Quinn Harlow was below/);
+    const edited = "Observed: Quinn was under on spa for the fall.";
+    const left = refreshMsbObserved(
+      document,
+      null,
+      { values: { ...below, observation: edited } },
+      { values: { ...below, spa_pct_final: "5", observation: edited } },
+    );
+    expect(left.values.observation).toBe(edited);
   });
 });
 

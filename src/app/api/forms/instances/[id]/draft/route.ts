@@ -6,6 +6,7 @@ import { loopWriteUpSections } from "@/lib/forms/loop-write-up-sections";
 import { withAccountFactsKept } from "@/lib/forms/account-facts-kept";
 import { TERMINATION_OPTION, withTerminationPlan } from "@/lib/forms/termination-stated";
 import { salesResultsOffenseLine, withCaChosenRule } from "@/lib/ai/ca-sales-prompt-lines";
+import { isMsbCaDocument, withMsbObservedDraft } from "@/lib/forms/msb-ca";
 import { noteSpendUser } from "@/lib/ai/spend-meter";
 import { withSpendMeter } from "@/lib/ai/spend-meter-run";
 
@@ -1286,7 +1287,14 @@ async function postFormsDraft(request: Request, context: { params: Promise<{ id:
        * expectation cannot show that anything was communicated to the employee.
        */
       `A field marked [${OBSERVED_EXPECTATION}] is written as three labelled sections, each label on its own line, separated by blank lines:`,
-      `"${OBSERVED_LABEL}" then what happened, from the manager's account only.`,
+      ...(isMsbCaDocument(document, variantKey)
+        ? [
+            `On the MSB CA, "${OBSERVED_LABEL}" is exactly this sentence and nothing else in that section: Observed: For <Month YYYY>, <the employee name already on this form> was below the company average on <metrics whose Final is below Co. Avg>.`,
+            `The month is the calendar month before the form's date. A form dated in December uses November of that year. A form dated in January uses December of the previous year.`,
+            `Join those metrics with ", " and "and" before the last, in the form's order. Example: PPTA, LPSVA and Spa %.`,
+            `Leave "${EXPECTATION_LABEL}" and "${GOING_FORWARD_LABEL}" as they are on the other corrective forms. The manager can edit the Observed line.`,
+          ]
+        : [`"${OBSERVED_LABEL}" then what happened, from the manager's account only.`]),
       `"${EXPECTATION_LABEL}" then the standard the employee is expected to meet, stated neutrally and in the present tense.`,
       `"${GOING_FORWARD_LABEL}" then what the employee should do differently, as practical behaviour.`,
       "WRITE THE EXPECTATION YOURSELF. Infer a reasonable, neutral, behavioural standard for the issue described — for lateness, that an employee is expected to arrive on time and be ready to work at the start of their scheduled shift; for an unfinished task, that assigned work is expected to be completed within the shift; for weak client engagement, that clients are engaged with relevant questions and recommendations.",
@@ -1727,6 +1735,22 @@ async function postFormsDraft(request: Request, context: { params: Promise<{ id:
     );
 
     const narrated = guardNarrativeDraft(dated.values, fields, groundingSource);
+    /*
+     * MSB CA (HR, Colene Schildt, 4 Dec 2026): Observed names the month before
+     * the form's date and the metrics whose Final is below Co. Avg. Written
+     * after the narrative guard so that month is not stripped as an ungrounded
+     * date. Expectation and Going Forward stay. The manager can still edit it.
+     */
+    if (narrated.values && isMsbCaDocument(document, variantKey)) {
+      const stored = Object.fromEntries(
+        (loaded.values ?? []).flatMap((row) => (typeof row.value === "string" ? [[row.fieldKey, row.value]] : [])),
+      );
+      narrated.values = withMsbObservedDraft(document, variantKey, narrated.values, {
+        formDate: loaded.instance.formDate,
+        employeeName: loaded.instance.employeeName,
+        stored,
+      });
+    }
     /*
      * DRAFT_NO_INVENTED_PLAN_ENABLED: on the Corrective Action Form (the one
      * with a fixed Action Plan) the Observation keeps Observed and Expectation

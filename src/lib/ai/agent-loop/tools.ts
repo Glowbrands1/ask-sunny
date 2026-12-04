@@ -6892,7 +6892,7 @@ export async function proposeForm(
               filled: Object.entries(fromTemplate.values).map(([key, value]) => ({ key, value })),
               still_needed: fromTemplate.stillNeeded,
               scores: fromTemplate.scores,
-              note: "These are this form's own fields. Ask for every still_needed row (previous-month coachings with the date signed, a prior MSB CA with the date signed or None, and Final and Co. Avg for each score). Policy Violated is Standards of Conduct. Do not cite a policy manual.",
+              note: "These are this form's own fields. Ask for every still_needed row (previous-month coachings with the date signed, a prior MSB CA with the date signed or None, and Final and Co. Avg for each score). Observation of Offense Observed is exactly: Observed: For <Month YYYY>, <employee> was below the company average on <metrics where Final is below Co. Avg>, joined with a comma and \"and\" before the last. The month is the month before the form date. Expectation and Going Forward stay as they are. The manager can edit the Observed line. Policy Violated is Standards of Conduct. Do not cite a policy manual.",
             },
           }
         : {}),

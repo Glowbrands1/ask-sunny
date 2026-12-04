@@ -251,6 +251,144 @@ function isoInMonth(iso: string, year: number, month: number): boolean {
  * Dates in `text` that fall in the previous calendar month. The form's date
  * is `today` for a yearless "11/3", so that date is read in the form's year.
  */
+/**
+ * The month the metrics are about. A field labelled as the metrics month, when
+ * the form has one and it is filled, is that month. Otherwise it is the
+ * calendar month before the form's date (a form dated 2026-12-04 is November
+ * 2026; a form dated in January is December of the previous year).
+ */
+export function msbMetricsMonthLabel(
+  document: FormDocument,
+  variantKey: string | null,
+  values: Readonly<Record<string, string | null | undefined>>,
+  formDate: string | null | undefined,
+): string | null {
+  const explicit = fieldsForVariant(document, variantKey).find(
+    (entry) => entry.key === "metrics_month" || entry.key === "metric_month" || /metrics?\s+month/i.test(entry.label),
+  );
+  const given = explicit ? values[explicit.key] : undefined;
+  if (typeof given === "string" && given.trim() !== "") return given.trim();
+  return previousCalendarMonth(formDate ?? values.form_date ?? values.date)?.label ?? null;
+}
+
+/** "PPTA", "PPTA and LPSVA", "PPTA, LPSVA and Spa %". */
+export function joinMetricLabels(labels: readonly string[]): string {
+  const names = labels.map((label) => label.trim()).filter((label) => label !== "");
+  if (names.length <= 1) return names[0] ?? "";
+  if (names.length === 2) return `${names[0]} and ${names[1]}`;
+  return `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
+}
+
+/**
+ * The Observed line HR asked for (Colene Schildt, 4 Dec 2026):
+ * "Observed: For November 2026, Quinn Harlow was below the company average on PPTA, LPSVA and Spa %."
+ * The name is the one the form already has for this employee. Null until the
+ * month, the name and at least one metric below Co. Avg are all known.
+ */
+export function msbObservedSentence(monthLabel: string, employeeName: string, metricLabels: readonly string[]): string | null {
+  const month = monthLabel.trim();
+  const name = employeeName.trim().replace(/\s+/g, " ");
+  const list = joinMetricLabels(metricLabels);
+  if (month === "" || name === "" || list === "") return null;
+  return `Observed: For ${month}, ${name} was below the company average on ${list}.`;
+}
+
+/** That sentence from the form's date, name and below-average flags. */
+export function msbObservedSentenceFromValues(
+  document: FormDocument,
+  variantKey: string | null,
+  values: Readonly<Record<string, string | null | undefined>>,
+  formDate?: string | null,
+): string | null {
+  const month = msbMetricsMonthLabel(document, variantKey, values, formDate);
+  const name = typeof values.employee_name === "string" ? values.employee_name : "";
+  const labels = metricComparisons(document, variantKey, values)
+    .filter((row) => row.below === true)
+    .map((row) => row.label);
+  if (!month) return null;
+  return msbObservedSentence(month, name, labels);
+}
+
+const OBSERVED_HEADING = /^(?:Observed:|Expectation:|Going Forward:|Next step:)/i;
+
+/** The text under Observed:, or the whole field when it has no section headings. */
+export function observedSectionBody(observation: string): string {
+  const text = observation.replace(/\r\n/g, "\n").trim();
+  if (!/^Observed:/i.test(text)) {
+    if (OBSERVED_HEADING.test(text)) return "";
+    return text.replace(/^Observed:\s*/i, "").trim();
+  }
+  const headed = /^Observed:\s*([\s\S]*?)(?=\n(?:Expectation:|Going Forward:|Next step:)|\s*$)/i.exec(text);
+  return (headed?.[1] ?? "").trim();
+}
+
+/**
+ * Puts `sentence` in the Observed section and leaves Expectation and Going
+ * Forward exactly as they were. A field with no headings is the Observed line.
+ */
+export function setObservedSection(observation: string, sentence: string): string {
+  const text = observation.replace(/\r\n/g, "\n").trim();
+  const line = sentence.startsWith("Observed:") ? sentence : `Observed: ${sentence}`;
+  if (text === "") return line;
+  const parts = text.split(/\n(?=Observed:|Expectation:|Going Forward:|Next step:)/i);
+  if (parts.length === 1 && !OBSERVED_HEADING.test(text)) return line;
+  let replaced = false;
+  const next = parts.map((part) => {
+    if (/^Observed:/i.test(part.trim())) {
+      replaced = true;
+      return line;
+    }
+    return part.trim();
+  });
+  if (!replaced) next.unshift(line);
+  return next.filter((part) => part !== "").join("\n\n");
+}
+
+/**
+ * The fill form's update. Rewrites Observed from the date and the metrics
+ * only while that section is still empty or still the sentence the previous
+ * values would have written. A manager's own wording is left as they typed it.
+ */
+export function refreshMsbObserved<T extends { values: Record<string, string> }>(
+  document: FormDocument,
+  variantKey: string | null,
+  previous: T,
+  next: T,
+  formDate?: string | null,
+): T {
+  if (!isMsbCaDocument(document, variantKey)) return next;
+  if ((previous.values.observation ?? "") !== (next.values.observation ?? "")) return next;
+  const before = msbObservedSentenceFromValues(document, variantKey, previous.values, formDate ?? previous.values.form_date);
+  const after = msbObservedSentenceFromValues(document, variantKey, next.values, formDate ?? next.values.form_date);
+  if (!after) return next;
+  const body = observedSectionBody(next.values.observation ?? "");
+  const previousBody = before ? observedSectionBody(before) : null;
+  if (body !== "" && body !== previousBody) return next;
+  if (body === previousBody && after === before) return next;
+  return { ...next, values: { ...next.values, observation: setObservedSection(next.values.observation ?? "", after) } };
+}
+
+/**
+ * An AI draft's default Observed line, from the form's date, its employee
+ * name and the metrics on the draft or already stored. Expectation and Going
+ * Forward are kept. With no month, name or below-average metric, the draft
+ * is unchanged.
+ */
+export function withMsbObservedDraft(
+  document: FormDocument,
+  variantKey: string | null,
+  values: Record<string, string>,
+  context: { formDate?: string | null; employeeName?: string | null; stored?: Readonly<Record<string, string>> },
+): Record<string, string> {
+  if (!isMsbCaDocument(document, variantKey)) return values;
+  const merged: Record<string, string> = { ...(context.stored ?? {}), ...values };
+  if (context.employeeName && context.employeeName.trim() !== "") merged.employee_name = context.employeeName.trim();
+  const line = msbObservedSentenceFromValues(document, variantKey, merged, context.formDate ?? merged.form_date);
+  if (!line) return values;
+  const current = values.observation ?? context.stored?.observation ?? "";
+  return { ...values, observation: setObservedSection(current, line) };
+}
+
 export function previousMonthCoachingDates(text: string, formDate: string): string[] {
   const previous = previousCalendarMonth(formDate);
   if (!previous) return [];
@@ -489,9 +627,10 @@ export function msbCaDocument(): FormDocument {
         kind: "field",
         field: field("observation", "Observation of Offense", "ai", "long_text", {
           help:
-            'Written as "Observed:" — what happened — then "Expectation:" — the ' +
-            'standard the employee is expected to meet — then "Going Forward:" — ' +
-            "what they do differently. One field, three labelled sections.",
+            'Observed: For <the month before this form\'s date>, <the employee\'s name> was below the company average on <the metrics whose Final is below Co. Avg>. ' +
+            "A form dated in December says November of that year; a form dated in January says December of the previous year. " +
+            "The metrics are joined with a comma and \"and\" before the last. The manager can edit that line. " +
+            'Then "Expectation:" and "Going Forward:" as on the other corrective forms.',
           narrative: "observed_expectation",
         }),
       },
@@ -622,7 +761,17 @@ function numbersBeside(text: string, label: string): { final: string | null; ave
  * Field keys and labels come from the document. Numbers are written only when
  * the manager wrote them beside that metric. Anything else stays for them to give.
  */
-export function readMsbCaFromManagerWords(document: FormDocument, text: string, formDate?: string | null): MsbCaFromRequest {
+function nameAfterFor(text: string): string | null {
+  const match = /\bfor\s+([A-Z][\p{L}'’.-]+(?:\s+[A-Z][\p{L}'’.-]+){0,3})/u.exec(text);
+  return match?.[1]?.trim() ?? null;
+}
+
+export function readMsbCaFromManagerWords(
+  document: FormDocument,
+  text: string,
+  formDate?: string | null,
+  employeeName?: string | null,
+): MsbCaFromRequest {
   const fields = fieldsForVariant(document, null);
   const values: Record<string, string> = {};
   const checked: Record<string, string[]> = {};
@@ -668,6 +817,12 @@ export function readMsbCaFromManagerWords(document: FormDocument, text: string, 
     }
     return { label: metric.label, named, final: numbers.final, average: numbers.average };
   });
+
+  const name = (employeeName ?? nameAfterFor(text) ?? "").trim();
+  if (name) {
+    const drafted = withMsbObservedDraft(document, null, { ...values, employee_name: name }, { formDate, employeeName: name });
+    if (drafted.observation && drafted.observation !== values.observation) values.observation = drafted.observation;
+  }
 
   return { values, checked, stillNeeded, scores };
 }

@@ -1,7 +1,7 @@
 "use client";
 
 import { NOTICE_DATE_GATE, noticeDatesToClear } from "@/lib/forms/exit-submission-rules";
-import { PRIOR_MSB_CA_NONE_KEY, PRIOR_MSB_CA_NONE_OPTION, PRIOR_MSB_CA_ROWS_KEY } from "@/lib/forms/msb-ca";
+import { PRIOR_MSB_CA_NONE_KEY, PRIOR_MSB_CA_NONE_OPTION, PRIOR_MSB_CA_ROWS_KEY, refreshMsbObserved } from "@/lib/forms/msb-ca";
 import * as React from "react";
 import Link from "next/link";
 import { AlertTriangle, Check, Download, ExternalLink, Loader2, PencilLine, Plus, Printer } from "lucide-react";
@@ -479,7 +479,11 @@ export function InlineForm({
    * would be describing the previous state of the form.
    */
   function update(recipe: (current: ResponsiveFormValues) => ResponsiveFormValues) {
-    setEdits(recipe);
+    setEdits((current) => {
+      const next = recipe(current);
+      if (load.kind !== "ready") return next;
+      return refreshMsbObserved(load.loaded.version.document, load.loaded.instance.variantKey, current, next);
+    });
     setSave({ kind: "dirty" });
   }
 
