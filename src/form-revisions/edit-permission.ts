@@ -37,6 +37,8 @@ export const EDIT_PERMISSION_BY_TEMPLATE: Readonly<Record<string, Permission>> =
   "Tanning Consultant Interview Form": "create_hiring_form",
   "First Round Management Interview Form": "create_hiring_form",
   "Second Round Management Interview Form": "create_hiring_form",
+  "Assistant Salon Director Offer Letter": "create_hiring_form",
+  "Salon Director In Training Offer Letter": "create_hiring_form",
 };
 
 /** The permission editing a form of this template needs, as the server decides it. */

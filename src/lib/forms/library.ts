@@ -7,6 +7,7 @@ import type {
 import { EMPLOYMENT_CHANGE_TEMPLATE_SEEDS } from "./employment-change-library";
 import { EXIT_TEMPLATE_SEEDS } from "./exit-library";
 import { HIRING_TEMPLATE_SEEDS } from "./hiring-library";
+import { OFFER_LETTER_TEMPLATE_SEEDS } from "./offer-letter-library";
 import {
   PAYROLL_AMOUNT_HELP,
   PAYROLL_AMOUNT_KEY,
@@ -1952,6 +1953,7 @@ export const TEMPLATE_SEEDS: TemplateSeed[] = [
   /* Demotion and Position Transfer. */
   ...EMPLOYMENT_CHANGE_TEMPLATE_SEEDS,
   ...HIRING_TEMPLATE_SEEDS,
+  ...OFFER_LETTER_TEMPLATE_SEEDS,
 ];
 
 /** The default variant a new form of this template starts on. */

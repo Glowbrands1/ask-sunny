@@ -351,6 +351,25 @@ const TEMPLATE_INTENT: { key: string; matchers: string[] }[] = [
       "second round interview",
     ],
   },
+  {
+    key: "asd-offer-letter",
+    matchers: [
+      "assistant salon director offer letter",
+      "assistant salon director offer form",
+      "full-time assistant salon director offer letter",
+      "asd offer letter",
+      "asd offer form",
+    ],
+  },
+  {
+    key: "sdit-offer-letter",
+    matchers: [
+      "salon director in training offer letter",
+      "salon director in training offer form",
+      "sdit offer letter",
+      "sdit offer form",
+    ],
+  },
 
   /*
    * ==========================================================================
@@ -925,6 +944,14 @@ const AMBIGUOUS_FORM_REQUEST = [
   "pull up a form",
   "write up",
   "write-up",
+  /*
+   * Two offer letters, one per role. "Create an offer letter" names the
+   * family, not a document, so the manager picks the role. Naming the role
+   * ("ASD offer letter") is explicit and is matched above this list.
+   */
+  "offer letter",
+  "offer letters",
+  "offer form",
 ];
 
 /**

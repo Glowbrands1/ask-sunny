@@ -688,9 +688,21 @@ export async function createInstance(input: NewInstance): Promise<InstanceRow & 
 
   const seeded: Record<string, string> = {};
   for (const field of fieldsForVariant(version.document, input.variantKey ?? null)) {
-    if (field.responsibility !== "system") continue;
-    const value = fromRecord[field.key];
-    if (typeof value === "string" && value.trim() !== "") seeded[field.key] = value;
+    if (field.responsibility === "system") {
+      const value = fromRecord[field.key];
+      if (typeof value === "string" && value.trim() !== "") {
+        seeded[field.key] = value;
+        continue;
+      }
+    }
+    /*
+     * A template may start a line with the role's own wording (an offer
+     * letter's pay line, its hours). The record wins when it has the value.
+     * The person filling the form can change a default before it is sent.
+     */
+    if (!seeded[field.key] && typeof field.defaultValue === "string" && field.defaultValue.trim() !== "") {
+      seeded[field.key] = field.defaultValue;
+    }
   }
   if (Object.keys(seeded).length > 0) {
     await writeValues(String(data.id), { values: seeded, checked: {} }, "system");

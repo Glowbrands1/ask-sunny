@@ -11,6 +11,7 @@ import {
   type LoadedInstance,
 } from "./instances";
 import { authorizeLocation, authorizedSalonIds } from "./location-scope";
+import { hiddenUnsubmittedOfferLetter } from "./offer-letter-library";
 import { hiddenAsPrivate } from "./private-creators";
 import { awaitingHr, hiddenWhileAwaitingHr, hrApprovalEnabled } from "./hr-approval-rules";
 import { getTemplateByKey } from "./repository";
@@ -95,6 +96,8 @@ export function actorMaySeeInstance(
 ): boolean {
   // PRIVATE_CREATOR_FORMS: before every other rule, global and preview included. See `private-creators.ts`.
   if (hiddenAsPrivate(actor, instance, options)) return false;
+  // An offer letter that has not been sent for approval is private to its creator.
+  if (hiddenUnsubmittedOfferLetter(actor, instance)) return false;
   // HR APPROVAL: a form HR has not approved exists only for its creator and HR — administrators and preview included.
   /*
    * HR AND ADMINISTRATORS OPEN EVERY FORM WITH HR, whatever its salon (task H, 27 Nov 2026). The queue, the bell and the
