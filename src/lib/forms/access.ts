@@ -45,6 +45,8 @@ import type { AccessScope, Permission, Role } from "@/types";
 export interface FormsActor {
   /** Stored on rows and events. Prefixed so an unverified identity is obvious. */
   id: string;
+  /** The signed-in person's name, when the session has one. */
+  displayName?: string;
   role: Role | null;
   verified: boolean;
   /**
@@ -111,6 +113,7 @@ function demoActor(request: Request): FormsActor {
   const name = request.headers.get(DEMO_NAME_HEADER)?.slice(0, 60) ?? "preview";
   return {
     id: `demo:${role ?? "unknown"}:${name}`,
+    displayName: name,
     role,
     verified: false,
     // No verified identity, so no scope. Never enforced against.
@@ -136,6 +139,7 @@ export async function authorizeForms(
     const visibility = context.identity.verified ? await resolveFormsVisibility(context.identity, { onIncomplete: () => (incomplete = true) }) : null;
     return {
       id: context.identity.subject,
+      displayName: context.identity.displayName,
       role: context.identity.role,
       // The whole point of this remediation: the assignment travels with the
       // actor, so a form-creating path can check it.

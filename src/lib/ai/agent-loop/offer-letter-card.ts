@@ -42,6 +42,9 @@ export function offerLetterStillNeeded(
       if (field.key === "employee_name" && have.name) return false;
       if (field.key === "location" && have.location) return false;
       if (field.key === "form_date" || field.key === "date") return false;
+      // The sign-off is the person who starts the letter, written when the
+      // form is created. It is not something the reply asks for.
+      if (field.key === "signer_name" || field.key === "signer_title") return false;
       return true;
     })
     .map((field) => ({ key: field.key, label: field.label }));
