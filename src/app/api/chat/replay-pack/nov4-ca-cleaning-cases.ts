@@ -128,9 +128,13 @@ export const NOV4_CA_CLEANING_CASES: ReplayCase[] = [
     async run(t) {
       const thread = start(t);
       await thread.say("MSB CA for Mireille Duskwater for underperformance in the month of October");
-      const saved = await draftTickingConduct(t, thread, "Mireille Duskwater did not perform the Must See Behaviors in October.", "msb");
-      expect(saved.checked.offense_type ?? [], "the MSB Standards of Conduct was unticked").toContain("standards_of_conduct");
-      expect(saved.values.policy_violated ?? "", "Policy Violated").toMatch(/standards of conduct/i);
+      // Changed on purpose (December 2026): MSB CA is its own template. Policy Violated is Standards of Conduct, with no offense boxes and no policy manual.
+      expect(thread.proposal, "no MSB CA card").toMatchObject({ templateKey: "msb-ca", employeeName: "Mireille Duskwater" });
+      t.draftWrites({ observation: "Observed:\nMireille Duskwater did not perform the Must See Behaviors in October." }, {});
+      const id = await thread.create();
+      const values = t.values(id);
+      expect(values.policy_violated ?? "", "Policy Violated").toMatch(/standards of conduct/i);
+      expect(JSON.stringify(values), "the form cites a policy manual").not.toMatch(/policy manual/i);
     },
   },
   {

@@ -30,6 +30,15 @@ import { canPersonEdit } from "@/lib/forms/responsibility";
 import { cn } from "@/lib/utils/cn";
 import { NO_AUTOFILL } from "./autofill";
 import { shownHelp } from "@/lib/forms/required-fields";
+import {
+  PRIOR_MSB_CA_NONE_KEY,
+  PRIOR_MSB_CA_NONE_OPTION,
+  PRIOR_MSB_CA_ROWS_KEY,
+  comparisonLabel,
+  parsePriorMsbCaRows,
+  serializePriorMsbCaRows,
+  type PriorMsbCaRow,
+} from "@/lib/forms/msb-ca";
 
 /**
  * ============================================================================
@@ -201,14 +210,32 @@ function BlockField({
       );
 
     case "field":
+      if (block.field.entryList) {
+        return (
+          <EntryListControl
+            field={block.field}
+            rows={parsePriorMsbCaRows(values.values[block.field.key])}
+            readOnly={readOnly}
+            missing={missing.has(block.field.key)}
+            onRows={(rows) => {
+              onValue?.(block.field.key, serializePriorMsbCaRows(rows));
+              const none = values.checked[PRIOR_MSB_CA_NONE_KEY] ?? [];
+              if (rows.some((row) => row.detail.trim() !== "" || row.signed.trim() !== "") && none.includes(PRIOR_MSB_CA_NONE_OPTION)) {
+                onToggle?.(PRIOR_MSB_CA_NONE_KEY, PRIOR_MSB_CA_NONE_OPTION);
+              }
+            }}
+          />
+        );
+      }
       return (
         <FieldControl
           field={block.field}
           variant={variant}
           style={style}
-          value={values.values[block.field.key] ?? ""}
+          value={shownDerived(block.field, values.values)}
           readOnly={readOnly}
           onValue={onValue}
+          lockedNote={derivedNote(block.field)}
           missing={missing.has(block.field.key)}
         />
       );
@@ -228,18 +255,20 @@ function BlockField({
               field={field}
               variant={variant}
               style={style}
-              value={values.values[field.key] ?? ""}
+              value={shownDerived(field, values.values)}
               readOnly={readOnly}
               onValue={onValue}
               /*
                * THE EXIT FORM'S NOTICE DATES ARE LOCKED until "Submitted &
                * Fulfilled Notice" is ticked (Pau, 25 Nov 2026;
                * `exit-submission-rules.ts`). The save route refuses them too.
+               * A derived line (fixed policy, below-average) is locked the same way.
                */
               lockedNote={
-                isNoticeDateField(field.key) && noticeDatesLocked(values.checked[NOTICE_DATE_GATE.group])
+                derivedNote(field) ??
+                (isNoticeDateField(field.key) && noticeDatesLocked(values.checked[NOTICE_DATE_GATE.group])
                   ? NOTICE_DATE_LOCKED_NOTE
-                  : undefined
+                  : undefined)
               }
               missing={missing.has(field.key)}
             />
@@ -271,7 +300,16 @@ function BlockField({
                   className="mt-0.5 shrink-0"
                   checked={selected.includes(option.key)}
                   disabled={!mayTick}
-                  onCheckedChange={() => onToggle?.(block.key, option.key)}
+                  onCheckedChange={() => {
+                    onToggle?.(block.key, option.key);
+                    if (
+                      block.key === PRIOR_MSB_CA_NONE_KEY &&
+                      option.key === PRIOR_MSB_CA_NONE_OPTION &&
+                      !selected.includes(option.key)
+                    ) {
+                      onValue?.(PRIOR_MSB_CA_ROWS_KEY, "");
+                    }
+                  }}
                 />
                 <span className="min-w-0 break-words">{text(option.label)}</span>
               </label>
@@ -521,6 +559,89 @@ function BlockField({
         </div>
       );
   }
+}
+
+/** A repeatable list: one row of inputs per stored entry, and a blank row to start. */
+function EntryListControl({
+  field,
+  rows,
+  readOnly,
+  missing,
+  onRows,
+}: {
+  field: FormField;
+  rows: PriorMsbCaRow[];
+  readOnly: boolean;
+  missing: boolean;
+  onRows: (rows: PriorMsbCaRow[]) => void;
+}) {
+  const columns = field.entryList?.columns ?? [];
+  const visible = rows.length > 0 ? rows : [{ detail: "", signed: "" }];
+  const write = (index: number, key: "detail" | "signed", value: string) => {
+    const next = visible.map((row) => ({ ...row }));
+    const current = next[index] ?? { detail: "", signed: "" };
+    next[index] = { ...current, [key]: value };
+    onRows(next);
+  };
+  return (
+    <div className={cn("min-w-0 space-y-2", missing && MISSING_OUTLINE)} {...missingAttributes(field.key, missing)}>
+      <div className="space-y-2">
+        {visible.map((row, index) => (
+          <div key={index} className="grid min-w-0 grid-cols-1 gap-2 sm:grid-cols-[1fr_11rem_auto]">
+            {columns.map((column) => (
+              <div key={column.key} className="min-w-0 space-y-1">
+                <Label htmlFor={`${field.key}-${index}-${column.key}`}>{column.label}</Label>
+                <Input
+                  {...NO_AUTOFILL}
+                  id={`${field.key}-${index}-${column.key}`}
+                  type={column.input === "date" ? "date" : "text"}
+                  value={row[column.key as keyof PriorMsbCaRow] ?? ""}
+                  readOnly={readOnly}
+                  disabled={readOnly}
+                  onChange={(event) => {
+                    if (column.key === "detail" || column.key === "signed") write(index, column.key, event.target.value);
+                  }}
+                />
+              </div>
+            ))}
+            {readOnly || visible.length < 2 ? null : (
+              <button
+                type="button"
+                className="self-end pb-2 text-xs text-muted-foreground underline-offset-2 hover:underline"
+                onClick={() => onRows(visible.filter((_, rowIndex) => rowIndex !== index))}
+              >
+                Remove
+              </button>
+            )}
+          </div>
+        ))}
+      </div>
+      {readOnly ? null : (
+        <button
+          type="button"
+          className="text-[12.5px] font-semibold text-primary underline-offset-2 hover:underline"
+          onClick={() => onRows([...visible, { detail: "", signed: "" }])}
+        >
+          Add another
+        </button>
+      )}
+      {shownHelp(field) ? <p className="text-xs leading-snug text-subtle-foreground">{shownHelp(field)}</p> : null}
+      {missing ? <MissingNote text='Add a prior MSB CA with the date signed, or check "None in the last 3 months".' /> : null}
+    </div>
+  );
+}
+
+/** A fixed or compared field shows its derived text, not whatever was typed. */
+function shownDerived(field: FormField, values: Record<string, string>): string {
+  if (field.fixedValue) return field.fixedValue;
+  if (field.compares) return comparisonLabel(values[field.compares.left], values[field.compares.right]);
+  return values[field.key] ?? "";
+}
+
+function derivedNote(field: FormField): string | undefined {
+  if (field.fixedValue) return "Not edited.";
+  if (field.compares) return "Filled from Final and Co. Avg.";
+  return undefined;
 }
 
 function FieldControl({

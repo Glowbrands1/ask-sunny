@@ -30,6 +30,30 @@ describe("the coaching quick action", () => {
   });
 });
 
+describe("the MSB CA quick action", () => {
+  const action = DASHBOARD_QUICK_ACTIONS.find((entry) => entry.id === "qa-msb-ca")!;
+
+  it("sits in the shortcut row as its own pill, after coaching", () => {
+    const labels = DASHBOARD_QUICK_ACTIONS.map((entry) => entry.label);
+    expect(action.label).toBe("Create an MSB CA");
+    expect(labels.indexOf("Create a coaching form")).toBe(labels.indexOf("Create an MSB CA") - 1);
+  });
+
+  it("opens Ask Sunny with a request Sunny reads as the MSB CA template", () => {
+    const url = new URL(action.href!, "https://ask-sunny.test");
+    expect(url.pathname).toBe("/chat");
+    expect(url.searchParams.get("q")).toBe("Create an MSB CA.");
+    expect(detectTemplateIntent(url.searchParams.get("q")!)).toEqual({
+      kind: "explicit",
+      templateKey: "msb-ca",
+    });
+  });
+
+  it("is shown only to someone who can create a corrective action", () => {
+    expect(action.permission).toBe("create_corrective_action");
+  });
+});
+
 /*
  * QA, 24 Nov 2026 (Ask Sunny, live): the home quick action "Review Daily Stats" linked to /reports, which redirects to
  * Salon Performance. No Daily Stats page exists; only the AI's read_stats reads Daily Stats.

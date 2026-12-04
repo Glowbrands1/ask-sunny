@@ -636,7 +636,22 @@ export function managerCriteria(message: ManagerMessage): readonly LiveCriterion
         ),
     },
   ];
-  if (person) {
+  if (person && message.id === "mgr-4-msb-october") {
+    /*
+     * Changed on purpose (December 2026): "MSB CA" is its own template. It
+     * names Standards of Conduct and does not cite a policy manual or a page.
+     */
+    criteria.push({
+      name: "cites-soc",
+      check: (run) => {
+        const joined = `${run.replies.join("\n")}\n${run.saved.policy_violated ?? ""}`;
+        if (!SOC.test(joined)) return "does not name Standards of Conduct";
+        if (run.card?.templateKey && run.card.templateKey !== "msb-ca") return `opened ${run.card.templateKey}, not the MSB CA`;
+        if (/policy manual/i.test(JSON.stringify(run.saved))) return "the form cites a policy manual";
+        return null;
+      },
+    });
+  } else if (person) {
     criteria.push({
       name: "cites-soc",
       check: (run) => {

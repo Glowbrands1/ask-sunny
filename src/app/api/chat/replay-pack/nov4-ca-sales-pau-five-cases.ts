@@ -136,8 +136,15 @@ export const NOV4_PAU_FIVE_CASES: ReplayCase[] = [
       const thread = start(t);
       const reply = await thread.say("MSB CA for Osric Vantablade for underperformance in the month of October");
       expect(thread.proposal?.employeeName ?? "", "MSB was saved as the employee").not.toMatch(/msb/i);
-      citesConduct(thread, reply, "Osric Vantablade");
-      await draftCitesConduct(t, thread, "Osric Vantablade did not perform the Must See Behaviors in October.");
+      // Changed on purpose (December 2026): this sentence opens the MSB CA, which names Standards of Conduct and does not cite a policy manual.
+      expect(thread.proposal, `no MSB CA card:\n${reply.content}`).toMatchObject({ templateKey: "msb-ca", employeeName: "Osric Vantablade" });
+      expect(reply.content, `asks what happened although the reason was given:\n${reply.content}`).not.toMatch(ASKS_WHAT_HAPPENED);
+      t.draftWrites({ observation: "Observed:\nOsric Vantablade did not perform the Must See Behaviors in October." }, {});
+      const id = await thread.create();
+      const values = t.values(id);
+      expect(values.policy_violated ?? "", "Policy Violated is not Standards of Conduct").toMatch(/standards of conduct/i);
+      expect(JSON.stringify(values), "the form cites a policy manual").not.toMatch(/policy manual/i);
+      expect(values.policy_language, "Direct policy is not on this form").toBeUndefined();
     },
   },
   {

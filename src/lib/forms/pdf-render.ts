@@ -15,6 +15,7 @@ import {
 } from "./document";
 import { LEADING, PAGE, SIZE, pageLayout, type PageLayout } from "./paper";
 import { decodePng } from "./png";
+import { parsePriorMsbCaRows, withDerivedFieldValues } from "./msb-ca";
 import { closingForDisplay } from "./required-closing";
 import { revisionMarkText, type RevisionMark } from "./revision-history";
 
@@ -483,6 +484,37 @@ function drawRuledValue(sheet: Sheet, value: string, x: number, width: number): 
   });
 }
 
+/** A repeatable two-column list (prior MSB CAs). One blank row when nothing is stored, so the printed form still has the lines. */
+function drawEntryList(
+  sheet: Sheet,
+  label: string,
+  columns: readonly { key: string; label: string; input: "text" | "date" }[],
+  raw: string,
+): void {
+  for (const line of wrapText(label, sheet.layout.contentWidth, SIZE.label, LABEL_FONT)) {
+    sheet.ensure(LEADING);
+    sheet.text(line, sheet.layout.margin.left, SIZE.label, LABEL_FONT);
+    sheet.y -= LEADING;
+  }
+  const stored = parsePriorMsbCaRows(raw);
+  const rows = stored.length > 0 ? stored : [{ detail: "", signed: "" }];
+  const gutter = 10;
+  const width = (sheet.layout.contentWidth - gutter * (columns.length - 1)) / columns.length;
+  for (const row of rows) {
+    sheet.ensure(LEADING + 8);
+    const startY = sheet.y;
+    let lowest = startY;
+    columns.forEach((column, index) => {
+      sheet.y = startY;
+      const rawValue = column.key === "signed" ? row.signed : column.key === "detail" ? row.detail : "";
+      const text = column.input === "date" ? sheet.layout.date(rawValue) : rawValue;
+      drawValueLine(sheet, column.label, text, sheet.layout.margin.left + index * (width + gutter), width);
+      lowest = Math.min(lowest, sheet.y);
+    });
+    sheet.y = lowest - LEADING;
+  }
+}
+
 function drawBlock(
   sheet: Sheet,
   block: FormBlock,
@@ -563,6 +595,11 @@ function drawBlock(
 
     case "field": {
       sheet.ensure(LEADING + 8);
+      if (block.field.entryList) {
+        drawEntryList(sheet, block.field.label, block.field.entryList.columns, values.values[block.field.key] ?? "");
+        sheet.y -= 4;
+        break;
+      }
       const stored = values.values[block.field.key] ?? "";
       /*
        * A CLOSING THE VERSION REQUIRES IS ON THE PAGE, whatever the stored
@@ -1235,6 +1272,10 @@ export function renderFormPdf(
   values: RenderValues,
   meta: RenderMeta,
 ): Uint8Array {
+  const printed = {
+    ...values,
+    values: withDerivedFieldValues(document, variant?.key ?? null, values.values),
+  };
   const sheet = new Sheet(layoutFor(document.style));
 
   /*
@@ -1307,7 +1348,7 @@ export function renderFormPdf(
       }
       sheet.keepWhole(34 + lines * LEADING + (signatures > 0 ? 4 + signatures : 0));
     }
-    drawBlock(sheet, block, values, variant);
+    drawBlock(sheet, block, printed, variant);
   });
 
   drawFooter(sheet, meta);

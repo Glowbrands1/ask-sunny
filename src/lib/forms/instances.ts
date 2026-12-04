@@ -15,6 +15,7 @@ import {
   parseFormDocument,
   parseFormVariants,
   type FieldResponsibility,
+  type FormDocument,
 } from "./document";
 import { refuseUnverifiedPolicyValues } from "./policy-grounding";
 import {
@@ -56,6 +57,17 @@ import {
   PERMANENT_ADDRESS_INCOMPLETE_MESSAGE,
 } from "./exit-submission-rules";
 import { blankBeforeSubmission, blankBeforeSubmissionMessage, blankRequiredFields, requiredFieldsMessage } from "./required-fields";
+import {
+  PRIOR_MSB_CA_NONE_KEY,
+  PRIOR_MSB_CA_ROWS_KEY,
+  isMsbCaDocument,
+  msbCaSubmissionIssue,
+  parsePriorMsbCaRows,
+  priorMsbCaNoneChecked,
+  scrubMsbCaDraft,
+  serializePriorMsbCaRows,
+  withDerivedFieldValues,
+} from "./msb-ca";
 import { getCurrentVersion, getVersion, type TemplateVersionRow } from "./repository";
 import { HELD_FOR_HR, asHrApprovalState, heldForHr, withoutHeldForHr, type HrApprovalState } from "./hr-approval-rules";
 import { editableDraftNow, inHrEditScope } from "./hr-edit-scope";
@@ -688,6 +700,10 @@ export async function createInstance(input: NewInstance): Promise<InstanceRow & 
 
   const seeded: Record<string, string> = {};
   for (const field of fieldsForVariant(version.document, input.variantKey ?? null)) {
+    if (field.fixedValue) {
+      seeded[field.key] = field.fixedValue;
+      continue;
+    }
     if (field.responsibility === "system") {
       const value = fromRecord[field.key];
       if (typeof value === "string" && value.trim() !== "") {
@@ -881,6 +897,31 @@ export function touchedSinceLoad(submitted: Partial<DraftValues>, base: Partial<
   return { values, checked };
 }
 
+/**
+ * Writes a fixed policy and each metric's below-average line when they differ
+ * from what is stored. No write when the document has neither. Returns whether
+ * a row changed.
+ */
+async function persistDerivedFields(
+  instanceId: string,
+  document: FormDocument,
+  variantKey: string | null,
+  rows: readonly { fieldKey: string; value: string | null }[],
+): Promise<boolean> {
+  const current: Record<string, string> = {};
+  for (const row of rows) current[row.fieldKey] = row.value ?? "";
+  const derived = withDerivedFieldValues(document, variantKey, current);
+  const updates: Record<string, string> = {};
+  for (const field of fieldsForVariant(document, variantKey)) {
+    if (!field.compares && !field.fixedValue) continue;
+    const next = derived[field.key] ?? "";
+    if ((current[field.key] ?? "") !== next) updates[field.key] = next;
+  }
+  if (Object.keys(updates).length === 0) return false;
+  await writeValues(instanceId, { values: updates, checked: {} }, "system");
+  return true;
+}
+
 /** A person's edit. Hand-filled lines and signatures are refused. */
 export async function saveInstanceValues(
   instanceId: string,
@@ -954,6 +995,17 @@ export async function saveInstanceValues(
    * Deleting it in the textarea, or typing after it, does not take it off the
    * record — see `required-closing.ts`. Nothing else they typed is changed.
    */
+  if (isMsbCaDocument(document, loaded.instance.variantKey)) {
+    const noneTicks =
+      result.checked[PRIOR_MSB_CA_NONE_KEY] ??
+      loaded.values.find((row) => row.fieldKey === PRIOR_MSB_CA_NONE_KEY)?.checked ??
+      [];
+    if (priorMsbCaNoneChecked(noneTicks)) {
+      result.values[PRIOR_MSB_CA_ROWS_KEY] = "";
+    } else if (PRIOR_MSB_CA_ROWS_KEY in result.values) {
+      result.values[PRIOR_MSB_CA_ROWS_KEY] = serializePriorMsbCaRows(parsePriorMsbCaRows(result.values[PRIOR_MSB_CA_ROWS_KEY]));
+    }
+  }
   const values = applyRequiredClosings(document, loaded.instance.variantKey, result.values, { terminationTicked: terminationTicked(loaded, result.checked) });
 
   /*
@@ -983,6 +1035,14 @@ export async function saveInstanceValues(
 
   // `writeValues` moves `form_instances.form_date` with the Date line.
   await writeValues(instanceId, { values: changedValues, checked: changedChecked }, "manager", {}, { viaHrApproval: hrEdit });
+  const merged = loaded.values.map((row) => ({
+    fieldKey: row.fieldKey,
+    value: Object.prototype.hasOwnProperty.call(changedValues, row.fieldKey) ? changedValues[row.fieldKey] ?? null : row.value,
+  }));
+  for (const [key, value] of Object.entries(changedValues)) {
+    if (!merged.some((row) => row.fieldKey === key)) merged.push({ fieldKey: key, value });
+  }
+  await persistDerivedFields(instanceId, document, loaded.instance.variantKey, merged);
   /*
    * FORM_EDIT_TOUCHES_UPDATED_AT_ENABLED (batch G2; QA's live run part 2: the card's "Save changes" left updated_at
    * where it was). Edited with Pau's standing approval, 15 Nov 2026. A manager's save that writes any value moves the
@@ -1047,6 +1107,8 @@ export async function applyAssistantDraft(
 
   const document = parseFormDocument(loaded.version.document);
   const result = enforceResponsibilities(document, loaded.instance.variantKey, draft);
+  // MSB CA: a draft must not cite a policy manual. Other forms are unchanged.
+  result.values = scrubMsbCaDraft(document, loaded.instance.variantKey, result.values);
 
   /*
    * ==========================================================================
@@ -1130,6 +1192,7 @@ export async function applyAssistantRevision(
 
   const document = parseFormDocument(loaded.version.document);
   const result = enforceResponsibilities(document, loaded.instance.variantKey, draft);
+  result.values = scrubMsbCaDraft(document, loaded.instance.variantKey, result.values);
   const fields = fieldsForVariant(document, loaded.instance.variantKey);
   const refused = refuseUnverifiedPolicyValues(fields, result.values, {});
   // A redraft keeps the version's required closings, exactly as a first draft does.
@@ -1267,6 +1330,12 @@ export function finalizePreflight(
     const incomplete = exitSubmissionProblems(parseFormDocument(before.version.document), before.instance.variantKey, before.values);
     if (incomplete.length > 0) throw new RequiredFieldsBlankError(incomplete, PERMANENT_ADDRESS_INCOMPLETE_MESSAGE);
   }
+  const msbDocument = parseFormDocument(before.version.document);
+  if (isMsbCaDocument(msbDocument, before.instance.variantKey)) {
+    const formDate = before.values.find((row) => row.fieldKey === "form_date")?.value || before.instance.formDate;
+    const msb = msbCaSubmissionIssue(msbDocument, before.instance.variantKey, before.values, formDate);
+    if (msb) throw new RequiredFieldsBlankError(msb.fields, msb.message);
+  }
   const blankRequired = !requiredFieldsAtFinalizeEnabled() ? [] : blankRequiredFields(parseFormDocument(before.version.document), before.instance.variantKey, before.values);
   if (blankRequired.length > 0) throw new RequiredFieldsBlankError(blankRequired);
 
@@ -1338,8 +1407,11 @@ export async function finalizeInstance(
    * `acknowledgeUnverifiedPolicy` and files today; what changes is that the
    * record then says who decided that. See `policy-verification.ts`.
    */
-  const before = await loadInstance(instanceId);
+  let before = await loadInstance(instanceId);
   if (!before) throw new Error("That form no longer exists.");
+  if (await persistDerivedFields(instanceId, parseFormDocument(before.version.document), before.instance.variantKey, before.values)) {
+    before = (await loadInstance(instanceId)) ?? before;
+  }
   // A form waiting for HR is finalized only by HR's approval.
   // While the hold is live (flag on, an approver exists); otherwise the creator's Finalize finalizes it, clearing the state.
   if (heldForHr(before.instance.hrApprovalState) && options.fromHrApproval !== true && (await hrHoldLive())) {
