@@ -1769,7 +1769,7 @@ export const HR_TEMPLATE_SEEDS: TemplateSeed[] = [
     variants: [],
     revision: 1,
     revisionNote:
-      "Sun Tan City, December 2026. Separate from the Corrective Action Form. Policy Violated is always Standards of Conduct and is not editable. No policy-manual citation and no signed-manual date. Previous coaching requires at least two coachings from the previous month, each with the date signed. MSB corrective actions from the last three months are listed with the date signed and may be blank. Metrics: Total Visits for the month, then PPTA, LPSVA, UPTA and Spa % each with Final and Co. Avg, plus Avg Club and CC % from the metrics header. Final must be below Co. Avg on at least three of those metrics. Total Visits is not one of the three.",
+      "Sun Tan City, December 2026. Separate from the Corrective Action Form. Policy Violated is always Standards of Conduct and is not editable. No policy-manual citation and no signed-manual date. Previous coaching requires at least two coachings from the previous month, each with the date signed. Prior MSB CAs from the last 3 months are a list: each row has what the CA was and the date signed, or None in the last 3 months is ticked. Metrics: Total Visits for the month, then PPTA, LPSVA, UPTA and Spa % each with Final and Co. Avg, plus Avg Club and CC % from the metrics header. Final must be below Co. Avg on at least three of those metrics, Spa % included. Total Visits is not one of the three.",
     bundledPdfName: "MSB CA.pdf",
   },
   {

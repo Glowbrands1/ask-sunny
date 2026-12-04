@@ -57,7 +57,17 @@ import {
   PERMANENT_ADDRESS_INCOMPLETE_MESSAGE,
 } from "./exit-submission-rules";
 import { blankBeforeSubmission, blankBeforeSubmissionMessage, blankRequiredFields, requiredFieldsMessage } from "./required-fields";
-import { isMsbCaDocument, msbCaSubmissionIssue, scrubMsbCaDraft, withDerivedFieldValues } from "./msb-ca";
+import {
+  PRIOR_MSB_CA_NONE_KEY,
+  PRIOR_MSB_CA_ROWS_KEY,
+  isMsbCaDocument,
+  msbCaSubmissionIssue,
+  parsePriorMsbCaRows,
+  priorMsbCaNoneChecked,
+  scrubMsbCaDraft,
+  serializePriorMsbCaRows,
+  withDerivedFieldValues,
+} from "./msb-ca";
 import { getCurrentVersion, getVersion, type TemplateVersionRow } from "./repository";
 import { HELD_FOR_HR, asHrApprovalState, heldForHr, withoutHeldForHr, type HrApprovalState } from "./hr-approval-rules";
 import { editableDraftNow, inHrEditScope } from "./hr-edit-scope";
@@ -973,6 +983,17 @@ export async function saveInstanceValues(
    * Deleting it in the textarea, or typing after it, does not take it off the
    * record — see `required-closing.ts`. Nothing else they typed is changed.
    */
+  if (isMsbCaDocument(document, loaded.instance.variantKey)) {
+    const noneTicks =
+      result.checked[PRIOR_MSB_CA_NONE_KEY] ??
+      loaded.values.find((row) => row.fieldKey === PRIOR_MSB_CA_NONE_KEY)?.checked ??
+      [];
+    if (priorMsbCaNoneChecked(noneTicks)) {
+      result.values[PRIOR_MSB_CA_ROWS_KEY] = "";
+    } else if (PRIOR_MSB_CA_ROWS_KEY in result.values) {
+      result.values[PRIOR_MSB_CA_ROWS_KEY] = serializePriorMsbCaRows(parsePriorMsbCaRows(result.values[PRIOR_MSB_CA_ROWS_KEY]));
+    }
+  }
   const values = applyRequiredClosings(document, loaded.instance.variantKey, result.values, { terminationTicked: terminationTicked(loaded, result.checked) });
 
   /*

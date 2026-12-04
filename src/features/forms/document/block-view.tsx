@@ -3,7 +3,7 @@
 import * as React from "react";
 
 import { LEADING, SIZE, px } from "@/lib/forms/paper";
-import { comparisonLabel } from "@/lib/forms/msb-ca";
+import { comparisonLabel, parsePriorMsbCaRows } from "@/lib/forms/msb-ca";
 import { closingForDisplay } from "@/lib/forms/required-closing";
 import {
   answerStatementText,
@@ -164,12 +164,16 @@ function FieldSlot({
     );
   }
 
-  const mayType = mode === "fill" && !field.fixedValue && !field.compares && editable.includes(field.responsibility);
+  const mayType = mode === "fill" && !field.fixedValue && !field.compares && !field.entryList && editable.includes(field.responsibility);
   const shown = field.fixedValue
     ? field.fixedValue
     : field.compares
       ? comparisonLabel(values.values[field.compares.left], values.values[field.compares.right])
-      : value;
+      : field.entryList
+        ? parsePriorMsbCaRows(value)
+            .map((row) => [row.detail, row.signed].filter((part) => part.trim() !== "").join(" — signed "))
+            .join("\n")
+        : value;
 
   if (!mayType) {
     return (

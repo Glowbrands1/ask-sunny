@@ -32,8 +32,8 @@ import { CA_ACTION_PLAN_CLOSING } from "./required-closing";
  *   The form does not cite a policy manual, and it has no signed-manual date.
  *   Previous coaching lists coachings from the previous month, each with the
  *   date signed. At least two are required before the form can be submitted.
- *   MSB corrective actions from the last three months are listed with the date
- *   signed, and the list may be empty.
+ *   Prior MSB CAs from the last three months are a list: each row has what the
+ *   CA was and the date it was signed, or "None in the last 3 months" is ticked.
  *   Metrics are a labeled section: Total Visits, then each metric's Final and
  *   Co. Avg side by side, with whether Final is below Co. Avg. Submission
  *   needs Final below Co. Avg on at least `MSB_CA_BELOW_AVERAGE_MINIMUM`
@@ -53,7 +53,60 @@ export const MSB_CA_POLICY = "Standards of Conduct";
 export const PRIOR_MONTH_COACHINGS_KEY = "prior_month_coachings";
 export const PRIOR_MONTH_COACHINGS_MINIMUM = 2;
 
-export const MSB_CAS_LAST_3_MONTHS_KEY = "msb_cas_last_3_months";
+/** The repeatable list of prior MSB corrective actions. JSON rows: `{ detail, signed }`. */
+export const PRIOR_MSB_CA_ROWS_KEY = "prior_msb_cas";
+/** One box. Ticked means there was no MSB corrective action in the last 3 months. */
+export const PRIOR_MSB_CA_NONE_KEY = "prior_msb_cas_none";
+export const PRIOR_MSB_CA_NONE_OPTION = "none";
+export const PRIOR_MSB_CA_NONE_LABEL = "None in the last 3 months";
+
+export interface PriorMsbCaRow {
+  detail: string;
+  signed: string;
+}
+
+export function parsePriorMsbCaRows(raw: string | null | undefined): PriorMsbCaRow[] {
+  const text = (raw ?? "").trim();
+  if (text === "") return [];
+  try {
+    const parsed = JSON.parse(text) as unknown;
+    if (!Array.isArray(parsed)) return [];
+    return parsed.flatMap((row) => {
+      if (!row || typeof row !== "object") return [];
+      const record = row as { detail?: unknown; signed?: unknown };
+      return [{
+        detail: typeof record.detail === "string" ? record.detail : "",
+        signed: typeof record.signed === "string" ? record.signed : "",
+      }];
+    });
+  } catch {
+    return [];
+  }
+}
+
+export function serializePriorMsbCaRows(rows: readonly PriorMsbCaRow[]): string {
+  const kept = rows
+    .map((row) => ({ detail: row.detail.replace(/\s+/g, " ").trim(), signed: row.signed.trim() }))
+    .filter((row) => row.detail !== "" || row.signed !== "");
+  return kept.length === 0 ? "" : JSON.stringify(kept);
+}
+
+export function priorMsbCaNoneChecked(checked: readonly string[] | null | undefined): boolean {
+  return (checked ?? []).includes(PRIOR_MSB_CA_NONE_OPTION);
+}
+
+function rowComplete(row: PriorMsbCaRow): boolean {
+  return row.detail.trim() !== "" && /^\d{4}-\d{2}-\d{2}$/.test(row.signed.trim());
+}
+
+/** A row that has something in it but is missing the description or a real signed date. */
+export function incompletePriorMsbCaRows(rows: readonly PriorMsbCaRow[]): PriorMsbCaRow[] {
+  return rows.filter((row) => (row.detail.trim() !== "" || row.signed.trim() !== "") && !rowComplete(row));
+}
+
+export function completePriorMsbCaRows(rows: readonly PriorMsbCaRow[]): PriorMsbCaRow[] {
+  return rows.filter(rowComplete);
+}
 
 export const TOTAL_VISITS_KEY = "total_visits";
 
@@ -212,6 +265,7 @@ export function isMsbCaDocument(document: FormDocument, variantKey: string | nul
 export interface MsbSubmissionRow {
   readonly fieldKey: string;
   readonly value: string | null;
+  readonly checked?: readonly string[] | null;
 }
 
 export interface MsbSubmissionIssue {
@@ -247,6 +301,22 @@ export function msbCaSubmissionIssue(
     parts.push(
       `At least ${PRIOR_MONTH_COACHINGS_MINIMUM} coachings from ${when} are required, each with the date signed. This form has ${dated.length}.`,
     );
+  }
+
+  const hasPriorSection = fieldsForVariant(document, variantKey).some((field) => field.key === PRIOR_MSB_CA_ROWS_KEY);
+  if (hasPriorSection) {
+    const none = priorMsbCaNoneChecked(values.find((row) => row.fieldKey === PRIOR_MSB_CA_NONE_KEY)?.checked);
+    const priorRows = parsePriorMsbCaRows(text.get(PRIOR_MSB_CA_ROWS_KEY));
+    const incomplete = incompletePriorMsbCaRows(priorRows);
+    if (!none && incomplete.length > 0) {
+      fields.push({ key: PRIOR_MSB_CA_ROWS_KEY, label: "Prior MSB CAs (last 3 months)" });
+      parts.push("Each prior MSB CA needs what it was and the date it was signed.");
+    } else if (!none && completePriorMsbCaRows(priorRows).length < 1) {
+      fields.push({ key: PRIOR_MSB_CA_ROWS_KEY, label: "Prior MSB CAs (last 3 months)" });
+      parts.push(
+        `Prior MSB CAs (last 3 months) is required. List each one with the date signed, or check "${PRIOR_MSB_CA_NONE_LABEL}".`,
+      );
+    }
   }
 
   const comparisons = metricComparisons(document, variantKey, Object.fromEntries(text));
@@ -388,18 +458,29 @@ export function msbCaDocument(): FormDocument {
           },
         ),
       },
+      { kind: "section", label: "Prior MSB CAs (last 3 months)" },
+      {
+        kind: "note",
+        text: "List each MSB corrective action from the last 3 months. Each row needs what it was and the date it was signed. If there were none, tick None.",
+      },
+      {
+        kind: "checkbox_group",
+        key: PRIOR_MSB_CA_NONE_KEY,
+        options: [{ key: PRIOR_MSB_CA_NONE_OPTION, label: PRIOR_MSB_CA_NONE_LABEL }],
+        responsibility: "manager",
+        columns: 2,
+      },
       {
         kind: "field",
-        field: field(
-          MSB_CAS_LAST_3_MONTHS_KEY,
-          "MSB corrective actions in the last 3 months, each with the date signed",
-          "manager",
-          "long_text",
-          {
-            minLines: 3,
-            help: "One per line, with the date signed. Leave blank if there are none.",
+        field: field(PRIOR_MSB_CA_ROWS_KEY, "Prior MSB CAs", "manager", "long_text", {
+          entryList: {
+            columns: [
+              { key: "detail", label: "CA date / description", input: "text" },
+              { key: "signed", label: "Date signed", input: "date" },
+            ],
           },
-        ),
+          help: "Add a row for each MSB corrective action in the last 3 months. Leave the list empty only when None is ticked.",
+        }),
       },
 
       { kind: "section", label: "Details" },

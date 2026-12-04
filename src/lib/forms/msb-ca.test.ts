@@ -11,8 +11,8 @@ import { fakeSupabase, type FakeStore } from "@/test/fake-supabase";
  *   Policy Violated is always Standards of Conduct and is not editable.
  *   The form does not cite a policy manual.
  *   At least two coachings from the previous month, each with the date signed.
- *   MSB corrective actions from the last 3 months may be empty.
- *   Final below Co. Avg on at least 3 metrics. Total Visits does not count.
+ *   Prior MSB CAs (last 3 months): at least one complete row, or None.
+ *   Final below Co. Avg on at least 3 metrics, Spa % included. Total Visits does not count.
  *   Avg Club and CC % are present and come from one list so they can be removed.
  */
 
@@ -33,12 +33,13 @@ vi.mock("@/lib/supabase/server", () => ({
 const { ensureTemplateLibrary } = await import("./repository");
 const { applyAssistantDraft, createInstance, finalizeInstance, RequiredFieldsBlankError, saveInstanceValues } = await import("./instances");
 const { correctiveActionDocument, TEMPLATE_SEEDS } = await import("./library");
-const { fieldsForVariant } = await import("./document");
+const { fieldsForVariant, parseFormDocument } = await import("./document");
 const { renderFormPdf } = await import("./pdf-render");
 const { detectTemplateIntent } = await import("./template-intent");
 const { enforcePersonEdit } = await import("./responsibility");
 const {
   MSB_CA_BELOW_AVERAGE_MINIMUM,
+  MSB_CA_EMAIL_METRICS,
   MSB_CA_EXTRA_METRICS,
   MSB_CA_METRICS,
   MSB_CA_POLICY,
@@ -130,10 +131,30 @@ describe("the MSB CA document", () => {
   });
 
   it("keeps Avg Club and CC % on the extra-metric list, after the requested metrics", () => {
+    expect(MSB_CA_EMAIL_METRICS.map((metric) => metric.label)).toEqual(["PPTA", "LPSVA", "UPTA", "Spa %"]);
     expect(MSB_CA_EXTRA_METRICS.map((metric) => metric.label)).toEqual(["Avg Club", "CC %"]);
     const labels = MSB_CA_METRICS.map((metric) => metric.label);
     expect(labels.indexOf("Spa %")).toBeLessThan(labels.indexOf("Avg Club"));
     expect(labels.indexOf("Avg Club")).toBeLessThan(labels.indexOf("CC %"));
+    expect(fields.find((field) => field.key === "spa_pct_final")?.label).toBe("Spa % — Final");
+    expect(fields.find((field) => field.key === "spa_pct_co_avg")?.label).toBe("Spa % — Co. Avg");
+  });
+
+  it("puts Prior MSB CAs after previous coaching, as a list or None", () => {
+    const labels = document.blocks.filter((block) => block.kind === "section").map((block) => (block.kind === "section" ? block.label : ""));
+    expect(labels.indexOf("Previous coaching")).toBeLessThan(labels.indexOf("Prior MSB CAs (last 3 months)"));
+    expect(labels.indexOf("Prior MSB CAs (last 3 months)")).toBeLessThan(labels.indexOf("Details"));
+    expect(fields.find((field) => field.key === "prior_msb_cas")?.entryList?.columns).toEqual([
+      { key: "detail", label: "CA date / description", input: "text" },
+      { key: "signed", label: "Date signed", input: "date" },
+    ]);
+    expect(document.blocks.some((block) => block.kind === "checkbox_group" && block.key === "prior_msb_cas_none" && block.options[0]?.label === "None in the last 3 months")).toBe(true);
+    expect(keys).not.toContain("msb_cas_last_3_months");
+    const parsed = parseFormDocument(JSON.parse(JSON.stringify(document)) as unknown);
+    expect(fieldsForVariant(parsed, null).find((field) => field.key === "prior_msb_cas")?.entryList?.columns).toEqual([
+      { key: "detail", label: "CA date / description", input: "text" },
+      { key: "signed", label: "Date signed", input: "date" },
+    ]);
   });
 
   it("still has the corrective-action header, warning, plan, payroll and signatures", () => {
@@ -195,13 +216,52 @@ describe("submission", () => {
     expect(twoBelow?.message).toMatch(/This form has 2: PPTA, LPSVA/);
     expect(twoBelow?.message).toMatch(/Total Visits is not one of the metrics/);
 
-    expect(msbCaSubmissionIssue(document, null, valuesOf(READY), FORM_DATE)).toBeNull();
+    expect(
+      msbCaSubmissionIssue(document, null, [...valuesOf(READY), { fieldKey: "prior_msb_cas_none", value: null, checked: ["none"] }], FORM_DATE),
+    ).toBeNull();
     expect(msbCaSubmissionIssue(correctiveActionDocument(), null, valuesOf(READY), FORM_DATE)).toBeNull();
   });
 
-  it("lets the last-3-months list stay empty", () => {
-    expect(READY.msb_cas_last_3_months).toBeUndefined();
-    expect(msbCaSubmissionIssue(document, null, valuesOf(READY), FORM_DATE)).toBeNull();
+  it("requires a complete prior MSB CA or None in the last 3 months", () => {
+    const withNone = msbCaSubmissionIssue(
+      document,
+      null,
+      [...valuesOf(READY), { fieldKey: "prior_msb_cas_none", value: null, checked: ["none"] }],
+      FORM_DATE,
+    );
+    expect(withNone).toBeNull();
+
+    const missing = msbCaSubmissionIssue(document, null, valuesOf(READY), FORM_DATE);
+    expect(missing?.message).toMatch(/Prior MSB CAs \(last 3 months\) is required/);
+    expect(missing?.message).toMatch(/None in the last 3 months/);
+
+    const row = JSON.stringify([{ detail: "Verbal MSB CA, 09/02/2026", signed: "2026-09-04" }]);
+    expect(msbCaSubmissionIssue(document, null, valuesOf({ ...READY, prior_msb_cas: row }), FORM_DATE)).toBeNull();
+
+    const half = JSON.stringify([{ detail: "Verbal MSB CA", signed: "" }]);
+    expect(msbCaSubmissionIssue(document, null, valuesOf({ ...READY, prior_msb_cas: half }), FORM_DATE)?.message).toMatch(
+      /needs what it was and the date it was signed/,
+    );
+  });
+
+  it("counts Spa % toward the three-below rule, with Avg Club and CC % still extra", () => {
+    const spaBelow = {
+      ...filledMetrics(0),
+      ppta_final: "8",
+      lpsva_final: "8",
+      spa_pct_final: "8",
+    };
+    expect(metricComparisons(document, null, spaBelow).filter((row) => row.below).map((row) => row.label)).toEqual([
+      "PPTA",
+      "LPSVA",
+      "Spa %",
+    ]);
+    const none = [{ fieldKey: "prior_msb_cas_none", value: null, checked: ["none"] }];
+    expect(msbCaSubmissionIssue(document, null, [...valuesOf({ ...READY, ...spaBelow }), ...none], FORM_DATE)).toBeNull();
+    const spaNot = { ...spaBelow, spa_pct_final: "20" };
+    const short = msbCaSubmissionIssue(document, null, [...valuesOf({ ...READY, ...spaNot }), ...none], FORM_DATE);
+    expect(short?.message).toMatch(/at least 3 metrics/);
+    expect(short?.message).toMatch(/Spa %/);
   });
 });
 
@@ -244,7 +304,7 @@ describe("a manager filling the form", () => {
       instance.id,
       {
         values: { ...READY, prior_month_coachings: "Coaching — signed 11/03/2026" },
-        checked: { warning_type: ["verbal"], payroll_deduct: ["no"] },
+        checked: { warning_type: ["verbal"], payroll_deduct: ["no"], prior_msb_cas_none: ["none"] },
       },
       "dana",
     );
@@ -264,13 +324,13 @@ describe("a manager filling the form", () => {
     expect(below.filter((row) => row.value === "Yes")).toHaveLength(3);
   });
 
-  it("refuses a blank required field and allows an empty MSB CA list", async () => {
+  it("refuses a blank required field, and accepts None or one signed prior MSB CA", async () => {
     const instance = await draft();
     await saveInstanceValues(
       instance.id,
       {
         values: { ...READY, observation: "" },
-        checked: { warning_type: ["verbal"], payroll_deduct: ["no"] },
+        checked: { warning_type: ["verbal"], payroll_deduct: ["no"], prior_msb_cas_none: ["none"] },
       },
       "dana",
     );
@@ -278,8 +338,33 @@ describe("a manager filling the form", () => {
     expect(blank).toBeInstanceOf(RequiredFieldsBlankError);
     expect((blank as InstanceType<typeof RequiredFieldsBlankError>).fields.map((field) => field.key)).toContain("observation");
 
-    await saveInstanceValues(instance.id, { values: { observation: READY.observation, msb_cas_last_3_months: "" }, checked: {} }, "dana");
+    await saveInstanceValues(instance.id, { values: { observation: READY.observation }, checked: {} }, "dana");
     expect((await finalizeInstance(instance.id, "dana", null, ack)).status).toBe("finalized");
+
+    const withRow = await draft();
+    const row = JSON.stringify([{ detail: "Verbal MSB CA, 09/02/2026", signed: "2026-09-04" }]);
+    await saveInstanceValues(
+      withRow.id,
+      {
+        values: { ...READY, prior_msb_cas: row },
+        checked: { warning_type: ["verbal"], payroll_deduct: ["no"] },
+      },
+      "dana",
+    );
+    expect((await finalizeInstance(withRow.id, "dana", null, ack)).status).toBe("finalized");
+
+    const neither = await draft();
+    await saveInstanceValues(
+      neither.id,
+      {
+        values: READY,
+        checked: { warning_type: ["verbal"], payroll_deduct: ["no"] },
+      },
+      "dana",
+    );
+    const missing = await finalizeInstance(neither.id, "dana", null, ack).catch((error: unknown) => error);
+    expect(missing).toBeInstanceOf(RequiredFieldsBlankError);
+    expect((missing as Error).message).toMatch(/Prior MSB CAs \(last 3 months\) is required/);
   });
 
   it("drops a policy-manual citation the draft tries to write", async () => {
@@ -312,6 +397,7 @@ describe("print", () => {
       ...READY,
       employee_name: "Quinn Harlow",
       policy_violated: MSB_CA_POLICY,
+      prior_msb_cas: JSON.stringify([{ detail: "Verbal MSB CA, 09/02/2026", signed: "2026-09-04" }]),
     });
     const bytes = renderFormPdf(msbCaDocument(), null, { values, checked: { warning_type: ["verbal"], payroll_deduct: ["no"] } }, {
       templateName: "MSB CA",
@@ -328,6 +414,14 @@ describe("print", () => {
     expect(text).toContain("below company average");
     expect(text).toContain("Total Visits for Month");
     expect(text).toContain("Standards of Conduct");
+    expect(text).toContain("Prior MSB CAs");
+    expect(text).toContain("None in the last 3 months");
+    expect(text).toContain("CA date / description");
+    expect(text).toContain("Date signed");
+    expect(text).toContain("Verbal MSB CA, 09/02/2026");
+    expect(text).toContain("2026-09-04");
+    expect(text).toMatch(/Spa %\s+[-—]\s+Final/);
+    expect(text).toMatch(/Spa %\s+[-—]\s+Co\. Avg/);
     expect(text).toContain("Yes");
     expect(text).not.toMatch(/policy manual/i);
     expect(text).not.toMatch(/\bJBA\b/);

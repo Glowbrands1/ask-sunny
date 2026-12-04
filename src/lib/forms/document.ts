@@ -181,6 +181,14 @@ export interface FormField {
    * and the PDF both read it through `withDerivedFieldValues`.
    */
   compares?: { left: string; right: string; relation: "below" };
+  /**
+   * A REPEATABLE LIST stored as JSON on this one field. Each row is an object
+   * whose keys are `columns`. The fill screen adds and removes rows; the PDF
+   * prints them as a table. Absent on every field that is a single line.
+   */
+  entryList?: {
+    columns: readonly { key: string; label: string; input: "text" | "date" }[];
+  };
 }
 
 export interface CheckboxOption {
@@ -555,7 +563,22 @@ function readField(raw: unknown, where: string): FormField {
     raw.compares.right.length > 0
       ? { compares: { left: raw.compares.left, right: raw.compares.right, relation: "below" as const } }
       : {}),
+    ...readEntryList(raw.entryList),
   };
+}
+
+function readEntryList(raw: unknown): { entryList: NonNullable<FormField["entryList"]> } | Record<string, never> {
+  if (!isRecord(raw) || !Array.isArray(raw.columns) || raw.columns.length === 0) return {};
+  const columns: { key: string; label: string; input: "text" | "date" }[] = [];
+  for (const column of raw.columns) {
+    if (!isRecord(column)) continue;
+    const key = typeof column.key === "string" ? column.key.trim() : "";
+    const label = typeof column.label === "string" ? column.label.trim() : "";
+    const input = column.input === "date" ? "date" : column.input === "text" ? "text" : null;
+    if (!key || !label || !input) continue;
+    columns.push({ key, label, input });
+  }
+  return columns.length > 0 ? { entryList: { columns } } : {};
 }
 
 /**
