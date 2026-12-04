@@ -428,6 +428,43 @@ describe("print", () => {
     expect(text).not.toMatch(/policy manual/i);
     expect(text).not.toMatch(/\bJBA\b/);
   });
+
+  it("prints None ticked and no blank prior-CA row", async () => {
+    const values = withDerivedFieldValues(msbCaDocument(), null, {
+      ...READY,
+      employee_name: "Quinn Harlow",
+      policy_violated: MSB_CA_POLICY,
+      prior_msb_cas: "",
+    });
+    const meta = {
+      templateName: "MSB CA",
+      templateVersion: 1,
+      employeeName: "Quinn Harlow",
+      formDate: FORM_DATE,
+      reference: "preview",
+      status: "draft" as const,
+    };
+    const blank = renderFormPdf(msbCaDocument(), null, { values, checked: { warning_type: ["verbal"], payroll_deduct: ["no"] } }, meta);
+    const none = renderFormPdf(
+      msbCaDocument(),
+      null,
+      { values, checked: { warning_type: ["verbal"], payroll_deduct: ["no"], prior_msb_cas_none: ["none"] } },
+      meta,
+    );
+    /*
+     * The tick is an X drawn in the content stream (`1.3 w`), not text, so the
+     * extractor cannot see it. Count it before unpdf reads the buffer: that
+     * read detaches the bytes. None adds exactly one of those marks.
+     */
+    const marks = (bytes: Uint8Array) => new TextDecoder("latin1").decode(bytes).split("1.3 w").length - 1;
+    expect(marks(none.slice())).toBe(marks(blank.slice()) + 1);
+    const blankText = (await extractText(await getDocumentProxy(blank), { mergePages: true })).text;
+    const noneText = (await extractText(await getDocumentProxy(none), { mergePages: true })).text.replace(/\s+/g, " ");
+    expect(blankText).toContain("CA date / description");
+    expect(noneText).toContain("None in the last 3 months");
+    expect(noneText).toContain("Prior MSB CAs");
+    expect(noneText).not.toContain("CA date / description");
+  });
 });
 
 describe("the chat loop reads the MSB CA from its own template", () => {
