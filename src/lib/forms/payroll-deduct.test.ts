@@ -43,12 +43,13 @@ describe("the template", () => {
     expect(PAYROLL_DEDUCT_LABEL).toBe("Is payroll deduct applicable?");
   });
 
-  it("is on the Corrective Action Form only — no other template gained it", () => {
+  it("is on the Corrective Action Form and the MSB CA — no other template gained it", () => {
     for (const seed of TEMPLATE_SEEDS) {
       const keys = checkboxGroupsForVariant(parseFormDocument(seed.document), seed.variants[0]?.key ?? null).map(
         (group) => group.key,
       );
-      expect(keys.includes(PAYROLL_DEDUCT_KEY), seed.key).toBe(seed.key === "dpoa");
+      // The MSB CA is modeled on the Corrective Action Form, including this question.
+      expect(keys.includes(PAYROLL_DEDUCT_KEY), seed.key).toBe(seed.key === "dpoa" || seed.key === "msb-ca");
     }
   });
 

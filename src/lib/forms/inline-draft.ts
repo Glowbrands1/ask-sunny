@@ -94,6 +94,8 @@ const INLINE_DRAFT_TEMPLATE_KEYS: ReadonlySet<string> = new Set([
   "coaching",
   // The Corrective Action Form. Its stored key has always been `dpoa`.
   "dpoa",
+  // MSB corrective action. No variants. Policy is fixed; the draft must not cite a policy manual.
+  "msb-ca",
   "policy-review",
   "follow-up-coaching",
   "sdit-epp",

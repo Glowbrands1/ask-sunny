@@ -28,6 +28,7 @@ import { canPersonEdit } from "@/lib/forms/responsibility";
 import { cn } from "@/lib/utils/cn";
 import { NO_AUTOFILL } from "./autofill";
 import { shownHelp } from "@/lib/forms/required-fields";
+import { comparisonLabel } from "@/lib/forms/msb-ca";
 
 /**
  * ============================================================================
@@ -197,9 +198,10 @@ function BlockField({
           field={block.field}
           variant={variant}
           style={style}
-          value={values.values[block.field.key] ?? ""}
+          value={shownDerived(block.field, values.values)}
           readOnly={readOnly}
           onValue={onValue}
+          lockedNote={derivedNote(block.field)}
           missing={missing.has(block.field.key)}
         />
       );
@@ -219,18 +221,20 @@ function BlockField({
               field={field}
               variant={variant}
               style={style}
-              value={values.values[field.key] ?? ""}
+              value={shownDerived(field, values.values)}
               readOnly={readOnly}
               onValue={onValue}
               /*
                * THE EXIT FORM'S NOTICE DATES ARE LOCKED until "Submitted &
                * Fulfilled Notice" is ticked (Pau, 25 Nov 2026;
                * `exit-submission-rules.ts`). The save route refuses them too.
+               * A derived line (fixed policy, below-average) is locked the same way.
                */
               lockedNote={
-                isNoticeDateField(field.key) && noticeDatesLocked(values.checked[NOTICE_DATE_GATE.group])
+                derivedNote(field) ??
+                (isNoticeDateField(field.key) && noticeDatesLocked(values.checked[NOTICE_DATE_GATE.group])
                   ? NOTICE_DATE_LOCKED_NOTE
-                  : undefined
+                  : undefined)
               }
               missing={missing.has(field.key)}
             />
@@ -512,6 +516,19 @@ function BlockField({
         </div>
       );
   }
+}
+
+/** A fixed or compared field shows its derived text, not whatever was typed. */
+function shownDerived(field: FormField, values: Record<string, string>): string {
+  if (field.fixedValue) return field.fixedValue;
+  if (field.compares) return comparisonLabel(values[field.compares.left], values[field.compares.right]);
+  return values[field.key] ?? "";
+}
+
+function derivedNote(field: FormField): string | undefined {
+  if (field.fixedValue) return "Not edited.";
+  if (field.compares) return "Filled from Final and Co. Avg.";
+  return undefined;
 }
 
 function FieldControl({

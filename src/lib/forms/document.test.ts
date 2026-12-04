@@ -303,13 +303,15 @@ describe("responsibility is per template, not per field name", () => {
 });
 
 describe("the library matches the verified inventory", () => {
-  it("has exactly the seventeen templates, once each", () => {
-    expect(TEMPLATE_SEEDS).toHaveLength(17);
+  it("has exactly the eighteen templates, once each", () => {
+    expect(TEMPLATE_SEEDS).toHaveLength(18);
     const keys = TEMPLATE_SEEDS.map((entry) => entry.key);
-    expect(new Set(keys).size).toBe(17);
+    expect(new Set(keys).size).toBe(18);
     expect(keys).toEqual([
       "coaching",
       "dpoa",
+      // MSB corrective action. Separate from dpoa. display_order 18; listed here beside it.
+      "msb-ca",
       "policy-review",
       "sdit-epp",
       "tsd-epp",
@@ -354,7 +356,7 @@ describe("the library matches the verified inventory", () => {
      * one the honest answer is "none, it comes from the framework".
      */
     const paper = TEMPLATE_SEEDS.filter((entry) => entry.provenance === undefined);
-    expect(paper).toHaveLength(16);
+    expect(paper).toHaveLength(17);
 
     const framework = TEMPLATE_SEEDS.filter((entry) => entry.provenance !== undefined);
     expect(framework.map((entry) => entry.key)).toEqual(["follow-up-coaching"]);
@@ -381,7 +383,8 @@ describe("the library matches the verified inventory", () => {
       // Four: plus the Demotion and Position Transfer Forms, which share the
       // single-page, non-ladder layout. See `employment-change-library.ts`.
       coaching: 4,
-      corrective: 2,
+      // The Corrective Action Form, the MSB CA, and Policy Review.
+      corrective: 3,
       epp: 4,
       dmit_epp: 2,
       interview: 4,
@@ -467,8 +470,8 @@ describe("the library matches the verified inventory", () => {
    * THE HR HEADER, AND THE ONE FORM THAT CARRIES LESS OF IT
    * ==========================================================================
    *
-   * The nine forms read from paper sources all open with the same four
-   * record-filled fields, because all nine paper forms do.
+   * The paper-sourced HR forms all open with the same four record-filled
+   * fields, because those paper forms do. The MSB CA is one of them.
    *
    * The Follow-Up Coaching Form carries only two — the employee and the date —
    * and that is deliberate rather than an oversight. Its source is §9.2 of the
@@ -486,7 +489,7 @@ describe("the library matches the verified inventory", () => {
     const paperHr = TEMPLATE_SEEDS.filter(
       (entry) => entry.category === "hr_performance" && entry.provenance === undefined,
     );
-    expect(paperHr).toHaveLength(9);
+    expect(paperHr).toHaveLength(10);
 
     for (const template of paperHr) {
       const parsed = stored(template.document);

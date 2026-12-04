@@ -1655,7 +1655,29 @@ export function withoutLeadingGlossaryTerm(question: string): string {
   return match && foldsToGlossaryTerm(match[1]!) ? question.slice(match[0].length) : question;
 }
 
+/**
+ * "MSB CA" / "MSB corrective action" names the MSB CA template, not the
+ * Corrective Action Form. Checked on the original text: a leading "MSB" is
+ * otherwise stripped as a glossary term and the rest is read as a regular CA.
+ * "create a ca for must see behaviors" does not match — that stays a regular CA.
+ */
+function namesMsbCaForm(question: string): boolean {
+  const q = question.replace(/\s+/g, " ");
+  return (
+    /\bmsb\s+c\.?a\.?\b/i.test(q) ||
+    /\bmsb\s+corrective\s+actions?\b/i.test(q) ||
+    /\bmust\s+see\s+behaviou?rs?\s+corrective\s+actions?\b/i.test(q)
+  );
+}
+
 export function detectTemplateIntent(rawQuestion: string): TemplateIntent {
+  /*
+   * BEFORE the glossary strip. "MSB CA for <name>" is the MSB CA template.
+   * A question about the form ("what is an MSB CA?") is not a request to open one.
+   */
+  if (namesMsbCaForm(rawQuestion) && !asksAboutForms(rawQuestion)) {
+    return { kind: "explicit", templateKey: "msb-ca" };
+  }
   const question = withoutLeadingGlossaryTerm(formChoiceStatedEnabled() ? withoutPolicyReference(rawQuestion) : rawQuestion);
   /*
    * TERMINATION_REQUEST_IS_CA_ENABLED (QA round 3, 15 Nov 2026): `normalize` lower-cases, so the request is rewritten

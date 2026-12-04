@@ -1,0 +1,473 @@
+import { BRAND, field } from "./catalog";
+import { datesInText } from "./form-date-answer";
+import {
+  fieldsForVariant,
+  type FormBlock,
+  type FormDocument,
+  type FormField,
+} from "./document";
+import {
+  PAYROLL_AMOUNT_HELP,
+  PAYROLL_AMOUNT_KEY,
+  PAYROLL_AMOUNT_LABEL,
+} from "./payroll-amount-field";
+import {
+  PAYROLL_DEDUCT_KEY,
+  PAYROLL_DEDUCT_LABEL,
+  PAYROLL_DEDUCT_OPTIONS,
+} from "./payroll-deduct";
+import { CA_ACTION_PLAN_CLOSING } from "./required-closing";
+
+/**
+ * ============================================================================
+ * MSB CA — A SEPARATE FORM FROM THE CORRECTIVE ACTION
+ * ============================================================================
+ *
+ * Sun Tan City, December 2026. An MSB corrective action (Must See Behaviors)
+ * is its own template. The Corrective Action Form (`dpoa`) is unchanged.
+ *
+ * What differs from that form, and nothing else:
+ *
+ *   Policy Violated is always Standards of Conduct, and it is not editable.
+ *   The form does not cite a policy manual, and it has no signed-manual date.
+ *   Previous coaching lists coachings from the previous month, each with the
+ *   date signed. At least two are required before the form can be submitted.
+ *   MSB corrective actions from the last three months are listed with the date
+ *   signed, and the list may be empty.
+ *   Metrics are a labeled section: Total Visits, then each metric's Final and
+ *   Co. Avg side by side, with whether Final is below Co. Avg. Submission
+ *   needs Final below Co. Avg on at least `MSB_CA_BELOW_AVERAGE_MINIMUM`
+ *   metrics. Total Visits has no Co. Avg and is not one of them.
+ *
+ * THE ADJUSTABLE PARTS ARE THE CONSTANTS BELOW. The minimums, the metric
+ * list, and `MSB_CA_EXTRA_METRICS` (Avg Club and CC %, from the metrics
+ * header — delete that array's entries to drop them) are the only places
+ * those rules are decided.
+ */
+
+export const MSB_CA_TEMPLATE_KEY = "msb-ca";
+
+/** Printed on the form and written into the action plan. Not editable. */
+export const MSB_CA_POLICY = "Standards of Conduct";
+
+export const PRIOR_MONTH_COACHINGS_KEY = "prior_month_coachings";
+export const PRIOR_MONTH_COACHINGS_MINIMUM = 2;
+
+export const MSB_CAS_LAST_3_MONTHS_KEY = "msb_cas_last_3_months";
+
+export const TOTAL_VISITS_KEY = "total_visits";
+
+/**
+ * How many metrics must have Final below Co. Avg. Total Visits is not a
+ * metric here. Change this number to change the rule.
+ */
+export const MSB_CA_BELOW_AVERAGE_MINIMUM = 3;
+
+/** The metrics named in the request, in that order. Each has Final and Co. Avg. */
+export const MSB_CA_EMAIL_METRICS = [
+  { key: "ppta", label: "PPTA" },
+  { key: "lpsva", label: "LPSVA" },
+  { key: "upta", label: "UPTA" },
+  { key: "spa_pct", label: "Spa %" },
+] as const;
+
+/**
+ * Also on the metrics header, after the ones named in the request.
+ * Remove an entry to take that metric off the form and out of the
+ * below-average count. Nothing else names these two.
+ */
+export const MSB_CA_EXTRA_METRICS = [
+  { key: "avg_club", label: "Avg Club" },
+  { key: "cc_pct", label: "CC %" },
+] as const;
+
+export const MSB_CA_METRICS = [...MSB_CA_EMAIL_METRICS, ...MSB_CA_EXTRA_METRICS] as const;
+
+export type MsbMetric = (typeof MSB_CA_METRICS)[number];
+
+export function metricFinalKey(key: string): string {
+  return `${key}_final`;
+}
+
+export function metricAverageKey(key: string): string {
+  return `${key}_co_avg`;
+}
+
+export function metricBelowKey(key: string): string {
+  return `${key}_below`;
+}
+
+/** A number a manager typed: "12.5", "12.5%", "1,200", "$4.50". Anything else is not a number. */
+export function metricNumber(raw: string | null | undefined): number | null {
+  const text = (raw ?? "").trim().replace(/[$,%\s]/g, "").replace(/,/g, "");
+  if (!/^-?\d+(?:\.\d+)?$/.test(text)) return null;
+  const value = Number(text);
+  return Number.isFinite(value) ? value : null;
+}
+
+/** True when Final is strictly below Co. Avg. Equal is not below. Unreadable numbers are null. */
+export function isBelowAverage(finalRaw: string | null | undefined, averageRaw: string | null | undefined): boolean | null {
+  const final = metricNumber(finalRaw);
+  const average = metricNumber(averageRaw);
+  if (final === null || average === null) return null;
+  return final < average;
+}
+
+/** What the below-average line prints. */
+export function comparisonLabel(finalRaw: string | null | undefined, averageRaw: string | null | undefined): string {
+  const below = isBelowAverage(finalRaw, averageRaw);
+  if (below === null) return "—";
+  return below ? "Yes" : "No";
+}
+
+/**
+ * Stored values with every derived line filled: a fixed policy, and each
+ * metric's below-average answer. Used by the screen and by the PDF, so both
+ * show the same words whether or not a save has written them yet.
+ */
+export function withDerivedFieldValues(
+  document: FormDocument,
+  variantKey: string | null,
+  values: Readonly<Record<string, string | null | undefined>>,
+): Record<string, string> {
+  const next: Record<string, string> = {};
+  for (const [key, value] of Object.entries(values)) {
+    if (typeof value === "string") next[key] = value;
+  }
+  for (const field of fieldsForVariant(document, variantKey)) {
+    if (field.fixedValue) next[field.key] = field.fixedValue;
+    if (field.compares) {
+      next[field.key] = comparisonLabel(next[field.compares.left], next[field.compares.right]);
+    }
+  }
+  return next;
+}
+
+export interface MetricComparison {
+  readonly key: string;
+  readonly label: string;
+  /** True, false, or null when Final or Co. Avg is not a number. */
+  readonly below: boolean | null;
+}
+
+/** One row per metric that has Final and Co. Avg, in form order. */
+export function metricComparisons(
+  document: FormDocument,
+  variantKey: string | null,
+  values: Readonly<Record<string, string | null | undefined>>,
+): MetricComparison[] {
+  const rows: MetricComparison[] = [];
+  for (const field of fieldsForVariant(document, variantKey)) {
+    if (!field.compares || field.compares.relation !== "below") continue;
+    const metric = MSB_CA_METRICS.find((entry) => metricBelowKey(entry.key) === field.key);
+    rows.push({
+      key: metric?.key ?? field.key,
+      label: metric?.label ?? field.label,
+      below: isBelowAverage(values[field.compares.left], values[field.compares.right]),
+    });
+  }
+  return rows;
+}
+
+const MONTH_NAMES = [
+  "January", "February", "March", "April", "May", "June",
+  "July", "August", "September", "October", "November", "December",
+] as const;
+
+/** The calendar month before `iso` (`YYYY-MM-DD`), or null when it is not a date. */
+export function previousCalendarMonth(iso: string | null | undefined): { year: number; month: number; label: string } | null {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec((iso ?? "").trim());
+  if (!match) return null;
+  let year = Number(match[1]);
+  let month = Number(match[2]) - 1;
+  if (month < 1) {
+    month = 12;
+    year -= 1;
+  }
+  if (month < 1 || month > 12 || !Number.isFinite(year)) return null;
+  return { year, month, label: `${MONTH_NAMES[month - 1]} ${year}` };
+}
+
+function isoInMonth(iso: string, year: number, month: number): boolean {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso);
+  return !!match && Number(match[1]) === year && Number(match[2]) === month;
+}
+
+/**
+ * Dates in `text` that fall in the previous calendar month. The form's date
+ * is `today` for a yearless "11/3", so that date is read in the form's year.
+ */
+export function previousMonthCoachingDates(text: string, formDate: string): string[] {
+  const previous = previousCalendarMonth(formDate);
+  if (!previous) return [];
+  const found = datesInText(text, formDate);
+  return found.map((date) => date.iso).filter((iso) => isoInMonth(iso, previous.year, previous.month));
+}
+
+/** Whether this document is the MSB CA (it carries the previous-month coaching list; no other form does). */
+export function isMsbCaDocument(document: FormDocument, variantKey: string | null = null): boolean {
+  return fieldsForVariant(document, variantKey).some((field) => field.key === PRIOR_MONTH_COACHINGS_KEY);
+}
+
+export interface MsbSubmissionRow {
+  readonly fieldKey: string;
+  readonly value: string | null;
+}
+
+export interface MsbSubmissionIssue {
+  readonly fields: { key: string; label: string }[];
+  readonly message: string;
+}
+
+/**
+ * Why this MSB CA cannot be submitted yet, or null when the coaching list and
+ * the below-average count both pass. Blank required fields are a separate
+ * check. Pure.
+ */
+export function msbCaSubmissionIssue(
+  document: FormDocument,
+  variantKey: string | null,
+  values: readonly MsbSubmissionRow[],
+  formDate: string | null | undefined,
+): MsbSubmissionIssue | null {
+  if (!isMsbCaDocument(document, variantKey)) return null;
+  const text = new Map(values.map((row) => [row.fieldKey, row.value ?? ""]));
+  const parts: string[] = [];
+  const fields: { key: string; label: string }[] = [];
+
+  const coaching = text.get(PRIOR_MONTH_COACHINGS_KEY) ?? "";
+  const dated = previousMonthCoachingDates(coaching, formDate ?? "");
+  if (dated.length < PRIOR_MONTH_COACHINGS_MINIMUM) {
+    const previous = previousCalendarMonth(formDate);
+    const when = previous ? `the previous month (${previous.label})` : "the previous month";
+    fields.push({
+      key: PRIOR_MONTH_COACHINGS_KEY,
+      label: "Coachings given in the previous month, each with the date signed",
+    });
+    parts.push(
+      `At least ${PRIOR_MONTH_COACHINGS_MINIMUM} coachings from ${when} are required, each with the date signed. This form has ${dated.length}.`,
+    );
+  }
+
+  const comparisons = metricComparisons(document, variantKey, Object.fromEntries(text));
+  const below = comparisons.filter((row) => row.below === true);
+  if (below.length < MSB_CA_BELOW_AVERAGE_MINIMUM) {
+    const unread = comparisons.filter((row) => row.below === null).map((row) => row.label);
+    const notBelow = comparisons.filter((row) => row.below === false).map((row) => row.label);
+    const belowNames = below.map((row) => row.label);
+    fields.push({ key: metricFinalKey(comparisons[0]?.key ?? "ppta"), label: "Metrics" });
+    parts.push(
+      [
+        `An MSB CA needs Final below Co. Avg on at least ${MSB_CA_BELOW_AVERAGE_MINIMUM} metrics. This form has ${below.length}${belowNames.length > 0 ? `: ${belowNames.join(", ")}` : ""}.`,
+        notBelow.length > 0 ? `Not below: ${notBelow.join(", ")}.` : "",
+        unread.length > 0 ? `Not counted (Final and Co. Avg need to be numbers): ${unread.join(", ")}.` : "",
+        "Total Visits is not one of the metrics.",
+      ]
+        .filter((line) => line !== "")
+        .join(" "),
+    );
+  }
+
+  if (parts.length === 0) return null;
+  return { fields, message: parts.join(" ") };
+}
+
+const MANUAL_CITATION = /\bpolicy\s+manual\b|\bjba\s+policy\b|\bemployment\s+policy\s+manual\b/i;
+
+/** Drop sentences that cite a policy manual. The MSB CA does not carry one. */
+export function withoutPolicyManualCitation(value: string): string {
+  const kept = value
+    .split(/\n+/)
+    .map((paragraph) =>
+      paragraph
+        .split(/(?<=[.!?])\s+/)
+        .filter((sentence) => !MANUAL_CITATION.test(sentence))
+        .join(" ")
+        .trim(),
+    )
+    .filter((paragraph) => paragraph !== "");
+  return kept.join("\n\n");
+}
+
+/** AI draft text for this form, with policy-manual citations removed. Other forms are unchanged. */
+export function scrubMsbCaDraft(
+  document: FormDocument,
+  variantKey: string | null,
+  values: Record<string, string>,
+): Record<string, string> {
+  if (!isMsbCaDocument(document, variantKey)) return values;
+  const next = { ...values };
+  for (const [key, value] of Object.entries(next)) {
+    if (MANUAL_CITATION.test(value)) next[key] = withoutPolicyManualCitation(value);
+  }
+  return next;
+}
+
+function employeeInformation(): FormBlock[] {
+  return [
+    { kind: "section", label: "Employee Information" },
+    {
+      kind: "field_row",
+      fields: [
+        field("employee_name", "Employee Name", "system"),
+        field("form_date", "Date", "system", "date"),
+      ],
+    },
+    {
+      kind: "field_row",
+      fields: [
+        field("job_title", "Job Title", "system"),
+        field("location", "Location", "system"),
+      ],
+    },
+  ];
+}
+
+function metricPair(metric: MsbMetric): FormBlock[] {
+  const finalKey = metricFinalKey(metric.key);
+  const averageKey = metricAverageKey(metric.key);
+  return [
+    {
+      kind: "field_row",
+      fields: [
+        field(finalKey, `${metric.label} — Final`, "manager"),
+        field(averageKey, `${metric.label} — Co. Avg`, "manager"),
+      ],
+    },
+    {
+      kind: "field",
+      field: field(metricBelowKey(metric.key), `${metric.label} — below company average`, "system", "text", {
+        compares: { left: finalKey, right: averageKey, relation: "below" },
+        help: "Yes when Final is lower than Co. Avg. Equal is not below. Filled from the two figures; not edited.",
+      }),
+    },
+  ];
+}
+
+/**
+ * The MSB CA document. Same sections as the Corrective Action Form except the
+ * ones this file's header names.
+ */
+export function msbCaDocument(): FormDocument {
+  return {
+    paper: "letter",
+    blocks: [
+      { kind: "letterhead", brand: BRAND, title: "MSB CA" },
+      ...employeeInformation(),
+
+      { kind: "section", label: "Type of Warning" },
+      {
+        kind: "checkbox_group",
+        key: "warning_type",
+        options: [
+          { key: "verbal", label: "Verbal Warning" },
+          { key: "written", label: "Written Warning" },
+          { key: "termination", label: "Termination" },
+          { key: "demotion", label: "Demotion" },
+        ],
+        responsibility: "ai",
+        columns: 2,
+      },
+
+      { kind: "section", label: "Previous coaching" },
+      {
+        kind: "note",
+        text: `List at least ${PRIOR_MONTH_COACHINGS_MINIMUM} coachings from the previous month (the month before this form's date). Each one needs the date it was signed.`,
+      },
+      {
+        kind: "field",
+        field: field(
+          PRIOR_MONTH_COACHINGS_KEY,
+          "Coachings given in the previous month, each with the date signed",
+          "manager",
+          "long_text",
+          {
+            required: true,
+            minLines: 4,
+            help: "One coaching per line, with the date signed. At least two, and each date must fall in the previous month. Example: Coaching — signed 11/03/2026",
+          },
+        ),
+      },
+      {
+        kind: "field",
+        field: field(
+          MSB_CAS_LAST_3_MONTHS_KEY,
+          "MSB corrective actions in the last 3 months, each with the date signed",
+          "manager",
+          "long_text",
+          {
+            minLines: 3,
+            help: "One per line, with the date signed. Leave blank if there are none.",
+          },
+        ),
+      },
+
+      { kind: "section", label: "Details" },
+      {
+        kind: "field",
+        field: field("observation", "Observation of Offense", "ai", "long_text", {
+          help:
+            'Written as "Observed:" — what happened — then "Expectation:" — the ' +
+            'standard the employee is expected to meet — then "Going Forward:" — ' +
+            "what they do differently. One field, three labelled sections.",
+          narrative: "observed_expectation",
+        }),
+      },
+      {
+        kind: "field",
+        field: field("policy_violated", "Policy Violated", "system", "text", {
+          fixedValue: MSB_CA_POLICY,
+          help: "Always Standards of Conduct on this form.",
+        }),
+      },
+      {
+        kind: "field",
+        field: field("action_plan", "Action Plan", "ai", "long_text", {
+          help:
+            "Management will review the Standards of Conduct with the employee, then the form's closing sentence — with the payroll deduction between them when payroll deduct is Yes. Written from the form.",
+          narrative: "plan_of_action",
+          requiredClosing: CA_ACTION_PLAN_CLOSING,
+        }),
+      },
+      {
+        kind: "checkbox_group",
+        key: PAYROLL_DEDUCT_KEY,
+        label: PAYROLL_DEDUCT_LABEL,
+        options: PAYROLL_DEDUCT_OPTIONS.map((option) => ({ ...option })),
+        responsibility: "manager",
+        columns: 2,
+        single: true,
+      },
+      {
+        kind: "field",
+        field: field(PAYROLL_AMOUNT_KEY, PAYROLL_AMOUNT_LABEL, "manager", "text", {
+          help: PAYROLL_AMOUNT_HELP,
+        }),
+      },
+
+      { kind: "section", label: "Metrics" },
+      {
+        kind: "note",
+        text: `An MSB corrective action is issued when Final is below Co. Avg on at least ${MSB_CA_BELOW_AVERAGE_MINIMUM} of these metrics. Total Visits is recorded and is not one of them.`,
+      },
+      {
+        kind: "field",
+        field: field(TOTAL_VISITS_KEY, "Total Visits for Month", "manager"),
+      },
+      ...MSB_CA_METRICS.flatMap((metric) => metricPair(metric)),
+
+      { kind: "section", label: "Acknowledgement of Receipt of Warning" },
+      {
+        kind: "acknowledgement",
+        text: "Employee and supervisor discussed the warning and plan for improvement. Further violations may result in additional action.",
+      },
+      { kind: "signature_row", label: "Employee Signature", dateLabel: "Date" },
+      { kind: "signature_row", label: "Supervisor Signature", dateLabel: "Date" },
+    ],
+  };
+}
+
+/** The fixed policy field, when this document has one. */
+export function fixedPolicyValue(fields: readonly FormField[]): string | null {
+  return fields.find((field) => field.key === "policy_violated")?.fixedValue ?? null;
+}

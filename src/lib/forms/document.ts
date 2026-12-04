@@ -170,6 +170,17 @@ export interface FormField {
    * with the field optional.
    */
   required?: true;
+  /**
+   * THE VALUE THIS FIELD ALWAYS HOLDS. Not editable. The MSB CA's Policy
+   * Violated is Standards of Conduct. Absent on every field that predates it.
+   */
+  fixedValue?: string;
+  /**
+   * FILLED BY COMPARING TWO OTHER FIELDS, not typed. `below` is Yes when the
+   * left field's number is strictly lower than the right field's. The screen
+   * and the PDF both read it through `withDerivedFieldValues`.
+   */
+  compares?: { left: string; right: string; relation: "below" };
 }
 
 export interface CheckboxOption {
@@ -533,6 +544,17 @@ function readField(raw: unknown, where: string): FormField {
       ? { minLines: raw.minLines }
       : {}),
     ...(raw.required === true ? { required: true as const } : {}),
+    ...(typeof raw.fixedValue === "string" && raw.fixedValue.trim() !== ""
+      ? { fixedValue: raw.fixedValue.trim() }
+      : {}),
+    ...(isRecord(raw.compares) &&
+    raw.compares.relation === "below" &&
+    typeof raw.compares.left === "string" &&
+    raw.compares.left.length > 0 &&
+    typeof raw.compares.right === "string" &&
+    raw.compares.right.length > 0
+      ? { compares: { left: raw.compares.left, right: raw.compares.right, relation: "below" as const } }
+      : {}),
   };
 }
 

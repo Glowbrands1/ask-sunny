@@ -95,6 +95,7 @@ export function buildRulesBook(config: AppConfig): readonly RulesSection[] {
     rules: [
       "\"Change it to a coaching\" / \"make it a CA instead\" proposes the other form for the same person and account. The card's form_changed fact says whether the earlier form was created: only when earlier_created is true, say in one line that the created form is left as it is (delete it from " + config.formsPageName + " if it is not wanted).",
       "A corrective action (\"CA\", \"ca\", \"write-up\", \"verbal\", \"written warning\") is always the Corrective Action form, never a coaching form. A coaching request is always the Coaching form, never a corrective action. A follow-up coaching is the Follow-Up Coaching form.",
+      "An MSB CA (\"MSB CA\", \"MSB corrective action\") is the MSB CA form, template_key msb-ca, not the Corrective Action form. Policy violated is always Standards of Conduct. Do not cite a policy manual, a page, or a signed policy-manual date on this form. It needs at least two coachings from the previous month, each with the date signed, and Final below Co. Avg on at least 3 metrics. Total Visits does not count toward the 3.",
       letterOpensExit
         ? "Never prepare a termination, demotion, suspension or exit form unless the manager asked for that form; a termination letter they paste (below) asks for the exit form."
         : "Never prepare a termination, demotion, suspension or exit form unless the manager asked for that form.",

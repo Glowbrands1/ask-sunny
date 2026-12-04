@@ -19,6 +19,7 @@ import {
 } from "./payroll-deduct";
 import { POLICY_MANUAL_SIGNED_KEY, POLICY_MANUAL_SIGNED_LABEL, PRIOR_ACTIONS_KEY, PRIOR_ACTIONS_LABEL_NOW } from "./prior-actions";
 import { PRIOR_ACTIONS_HELP } from "./required-fields";
+import { msbCaDocument } from "./msb-ca";
 import { CA_ACTION_PLAN_CLOSING } from "./required-closing";
 
 /**
@@ -1747,6 +1748,29 @@ export const HR_TEMPLATE_SEEDS: TemplateSeed[] = [
     revisionNote:
       "Renamed to Corrective Action Form, and Observation of Offense drafts as Observed/Expectation/Going Forward with the Action Plan as the plan-of-action paragraph. Revision 3 sets the two policy fields to the business's own reading of them: Policy Violated is the offense category ticked on the form, and Direct policy names the approved manual with its section and page. Revision 4 adds \"Is payroll deduct applicable?\" as a Yes / No the manager answers (one answer, unanswered until they give it). Revision 5 (HR feedback, 3 Oct 2026) replaces \"Previous corrective action for this policy or issue\" and \"Date of previous corrective action\" with one multi-line field, \"List previously received coaching and/or corrective action with date signed\", and ends every Action Plan with \"Future policy violations may be subject to additional corrective action up to and including termination of employment.\" Revision 6 (District Manager feedback, 21 Oct 2026) makes the Action Plan two sentences — \"Management will review the <policy> policy with <employee>.\" and \"Future policy violations may result in additional corrective action up to and including termination of employment.\" — with the payroll deduction between them when payroll deduct is Yes. Revision 7 matches the live library and adds \"Payroll deduction amount\" immediately after the Yes / No. The figure is the manager's and is never taken from the policy. ensureTemplateLibrary does not publish revision 7; the database stays on revision 6 until Pau approves a publish. Revision 8 (client request, 4 Nov 2026; template approved) makes Type of Offense four boxes — Attendance Policy, Standards of Conduct, Dress Code Violation, Other — removing Tardiness/Leaving Early and Absenteeism (now Attendance Policy), Under Performance and Violation of Company Policies (now Standards of Conduct), and the Other write-in line (Other is a box). ensureTemplateLibrary publishes revision 8 with the Payroll deduction amount line from revision 7 (Pau approved both, 4 Nov 2026). Forms filed against earlier versions keep the document they were signed on; Revision 9 (HR via Pau, 19 Nov 2026) replaces the one history line with two required boxes, in HR's words: \"List date of JBA policy manual signed by employee\" (typed by the person creating the form) and \"List previous coaching and corrective actions and include date signed by employee in past 90 days\" (the same key as before). Neither can be left blank at Finalize. The template key and every stored value are unchanged.",
     bundledPdfName: "Corrective Action Form.pdf",
+  },
+  {
+    /*
+     * A SEPARATE TEMPLATE. The Corrective Action Form above is unchanged.
+     * `displayOrder` is 18 because that column is written only on insert, and
+     * 18 is the next free number after the employment-change forms. See
+     * `msb-ca.ts` for what this document contains and the rules that gate it.
+     */
+    key: "msb-ca",
+    name: "MSB CA",
+    shortName: "MSB CA",
+    description:
+      "MSB corrective action. Policy violated is always Standards of Conduct. Separate from the Corrective Action Form.",
+    category: "hr_performance",
+    layoutFamily: "corrective",
+    requiredPermission: "create_corrective_action",
+    displayOrder: 18,
+    document: msbCaDocument(),
+    variants: [],
+    revision: 1,
+    revisionNote:
+      "Sun Tan City, December 2026. Separate from the Corrective Action Form. Policy Violated is always Standards of Conduct and is not editable. No policy-manual citation and no signed-manual date. Previous coaching requires at least two coachings from the previous month, each with the date signed. MSB corrective actions from the last three months are listed with the date signed and may be blank. Metrics: Total Visits for the month, then PPTA, LPSVA, UPTA and Spa % each with Final and Co. Avg, plus Avg Club and CC % from the metrics header. Final must be below Co. Avg on at least three of those metrics. Total Visits is not one of the three.",
+    bundledPdfName: "MSB CA.pdf",
   },
   {
     key: "policy-review",

@@ -13,6 +13,7 @@ import {
 } from "./document";
 import { LEADING, PAGE, SIZE, pageLayout, type PageLayout } from "./paper";
 import { decodePng } from "./png";
+import { withDerivedFieldValues } from "./msb-ca";
 import { closingForDisplay } from "./required-closing";
 import { revisionMarkText, type RevisionMark } from "./revision-history";
 
@@ -1222,6 +1223,10 @@ export function renderFormPdf(
   values: RenderValues,
   meta: RenderMeta,
 ): Uint8Array {
+  const printed = {
+    ...values,
+    values: withDerivedFieldValues(document, variant?.key ?? null, values.values),
+  };
   const sheet = new Sheet(layoutFor(document.style));
 
   /*
@@ -1288,7 +1293,7 @@ export function renderFormPdf(
       }
       sheet.keepWhole(34 + lines * LEADING + (signatures > 0 ? 4 + signatures : 0));
     }
-    drawBlock(sheet, block, values, variant);
+    drawBlock(sheet, block, printed, variant);
   });
 
   drawFooter(sheet, meta);

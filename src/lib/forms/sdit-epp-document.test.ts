@@ -295,6 +295,7 @@ describe("the rest of the library is where it was", () => {
       "demotion",
       "dpoa",
       "follow-up-coaching",
+      "msb-ca",
       "policy-review",
       "position-transfer",
       "sdit-epp",

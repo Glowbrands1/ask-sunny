@@ -550,9 +550,9 @@ describe("the Hiring & Interview category", () => {
       "Employment Change Forms",
       "Hiring & Interview Forms",
     ]);
-    // Ten HR forms now: the nine read from paper sources plus the
-    // framework-defined Follow-Up Coaching Form.
-    expect(grouped[0].templates).toHaveLength(10);
+    // Eleven HR forms now: the nine read from paper sources, the
+    // framework-defined Follow-Up Coaching Form, and the MSB CA.
+    expect(grouped[0].templates).toHaveLength(11);
     expect(grouped[1].templates).toHaveLength(1);
     expect(grouped[2].templates).toHaveLength(2);
     expect(grouped[3].templates).toHaveLength(4);

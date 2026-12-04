@@ -118,6 +118,8 @@ export const NOT_REQUIRED: Readonly<Record<string, string>> = {
   walkthrough_observed: "the column is ✔ / X: an unticked line is the X",
   // Exit form (Pau, 25 Nov 2026: "Exit form 'Additional Details' is required. Should it be optional? - yes").
   details: 'optional on the exit form (Pau, 25 Nov 2026): "Additional Details"',
+  // MSB CA: the last-three-months list may be empty when there are none.
+  msb_cas_last_3_months: "leave blank when there is no MSB corrective action in the last 3 months",
   // EPPs: the draft-details appendix, "not part of the official form pages"; blank when no manual section applies.
   policy_references: "the appendix's policy line is left blank when no section of the manual applies",
 };
@@ -196,7 +198,12 @@ export function blankBeforeSubmission(
     }
     if (block.kind === "field" || block.kind === "field_row") {
       for (const field of block.kind === "field" ? [block.field] : block.fields) {
-        if (asked(field.responsibility, field.key, field.required) && !filled(field.key)) {
+        if (
+          asked(field.responsibility, field.key, field.required) &&
+          !filled(field.key) &&
+          !field.fixedValue &&
+          !field.compares
+        ) {
           blank.push({ key: field.key, label: fieldLabel(field.label), section });
         }
       }

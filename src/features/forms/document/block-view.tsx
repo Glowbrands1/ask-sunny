@@ -3,6 +3,7 @@
 import * as React from "react";
 
 import { LEADING, SIZE, px } from "@/lib/forms/paper";
+import { comparisonLabel } from "@/lib/forms/msb-ca";
 import { closingForDisplay } from "@/lib/forms/required-closing";
 import {
   answerStatementText,
@@ -163,7 +164,12 @@ function FieldSlot({
     );
   }
 
-  const mayType = mode === "fill" && editable.includes(field.responsibility);
+  const mayType = mode === "fill" && !field.fixedValue && !field.compares && editable.includes(field.responsibility);
+  const shown = field.fixedValue
+    ? field.fixedValue
+    : field.compares
+      ? comparisonLabel(values.values[field.compares.left], values.values[field.compares.right])
+      : value;
 
   if (!mayType) {
     return (
@@ -172,7 +178,7 @@ function FieldSlot({
         style={{ fontSize: px(SIZE.body), minHeight: px(LEADING) * lines }}
       >
         {interpolate(
-          field.requiredClosing ? closingForDisplay(value, field.requiredClosing) : value,
+          field.requiredClosing ? closingForDisplay(shown, field.requiredClosing) : shown,
           variant,
         )}
       </span>

@@ -2706,7 +2706,8 @@ async function postFormsDraft(request: Request, context: { params: Promise<{ id:
           : [...labels, otherLabel];
       return withTopic.join(", ");
     };
-    const cardOtherOnViolated = Boolean(cardOther) && fields.some((field) => field.key === "policy_violated") && !managerKeys.has("policy_violated");
+    const fixedPolicy = fields.find((field) => field.key === "policy_violated" && field.fixedValue)?.fixedValue ?? null;
+    const cardOtherOnViolated = Boolean(cardOther) && !fixedPolicy && fields.some((field) => field.key === "policy_violated") && !managerKeys.has("policy_violated");
     if (cardOtherOnViolated) named.values = { ...named.values, policy_violated: cardOtherViolated(named.values.policy_violated) };
     /*
      * The manager's own lines are not overwritten — except a policy line this
@@ -2730,10 +2731,11 @@ async function postFormsDraft(request: Request, context: { params: Promise<{ id:
      */
     const planInput: ActionPlanInput | null = fixedPlan
       ? {
-          citedPolicies: "policy_language" in pinnedProvenance ? manualSections.map((section) => section.heading) : [],
-          policyViolated: keeps("policy_violated")
-            ? (managerRows.find((row) => row.fieldKey === "policy_violated")?.value ?? null)
-            : (named.values.policy_violated ?? null),
+          citedPolicies: fixedPolicy ? [] : "policy_language" in pinnedProvenance ? manualSections.map((section) => section.heading) : [],
+          policyViolated: fixedPolicy
+            ?? (keeps("policy_violated")
+              ? (managerRows.find((row) => row.fieldKey === "policy_violated")?.value ?? null)
+              : (named.values.policy_violated ?? null)),
           employeeName: loaded.instance.employeeName,
           /*
            * The manager's amount; with none stated, the one the section
@@ -2807,7 +2809,7 @@ async function postFormsDraft(request: Request, context: { params: Promise<{ id:
       withTerminationPlan(withPayrollSentence(
         // MEETING_NOT_LATENESS_PLAN_ENABLED: a missed meeting keeps the general plan.
         // QA's production audit (20 Nov 2026, item 21): a loop card recording an absence keeps the general plan, as a missed shift does.
-        attendanceActionPlanEnabled() && isAttendancePlan(input) && !missedMeetingNotLateness(notes) && !loopCardAbsence
+        !fixedPolicy && attendanceActionPlanEnabled() && isAttendancePlan(input) && !missedMeetingNotLateness(notes) && !loopCardAbsence
           ? attendanceActionPlan(input)
           : actionPlanSentencesEnabled()
             ? twoSentenceActionPlan(input)
