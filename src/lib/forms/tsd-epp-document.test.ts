@@ -571,6 +571,9 @@ describe("the rest of the library is where it was", () => {
       "sdit-epp": 3,
       "tsd-epp": 2,
       "stc-exit": 3, // CHANGED ON PURPOSE, revision 3 (Pau, 25 Nov 2026): written-notice wording, full-width Permanent Address, notice-date help.
+      // Revision 2 (Pau, 4 Dec 2026): the printed letter matches the Word original.
+      "asd-offer-letter": 2,
+      "sdit-offer-letter": 2,
     };
     for (const entry of TEMPLATE_SEEDS) {
       expect(entry.revision, entry.key).toBe(expected[entry.key] ?? 1);

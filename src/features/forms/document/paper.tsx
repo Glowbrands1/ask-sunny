@@ -2,7 +2,7 @@
 
 import * as React from "react";
 
-import { PAGE_PX, marginPx } from "@/lib/forms/paper";
+import { PAGE_PX, marginPx, px } from "@/lib/forms/paper";
 import { cn } from "@/lib/utils/cn";
 import type { FormBlock } from "@/lib/forms/document";
 
@@ -25,6 +25,9 @@ export function Sheet({
   pageCount,
   margins,
   letterFooter,
+  banner,
+  footerFace,
+  hidePageCount,
   className,
 }: {
   children: React.ReactNode;
@@ -37,9 +40,16 @@ export function Sheet({
   margins?: "standard" | "wide";
   /** The brand address, when this version is a letter. Sits above the page count. */
   letterFooter?: string;
+  /** Full-width letterhead, edge to edge, on this page. */
+  banner?: boolean;
+  footerFace?: "sans" | "serif";
+  /** A letter has no "Page n of m" line. */
+  hidePageCount?: boolean;
   className?: string;
 }) {
   const MARGIN_PX = marginPx(margins);
+  // The banner is 1275×200 drawn across the 612pt page, plus a gap before the date.
+  const bannerTop = banner ? px(96 + 18) : MARGIN_PX.top;
   return (
     <div
       data-form-page={pageNumber}
@@ -50,12 +60,24 @@ export function Sheet({
       style={{
         width: PAGE_PX.width,
         minHeight: PAGE_PX.height,
-        paddingTop: MARGIN_PX.top,
+        paddingTop: bannerTop,
         paddingBottom: MARGIN_PX.bottom,
         paddingLeft: MARGIN_PX.left,
         paddingRight: MARGIN_PX.right,
       }}
     >
+      {banner ? (
+        <div
+          aria-hidden
+          data-letterhead="/brand/stc-letterhead.jpg"
+          className="pointer-events-none absolute top-0 left-0 w-full"
+          style={{
+            height: px(96),
+            backgroundImage: 'url("/brand/stc-letterhead.jpg")',
+            backgroundSize: "100% 100%",
+          }}
+        />
+      ) : null}
       {children}
 
       {/*
@@ -65,18 +87,28 @@ export function Sheet({
       */}
       {letterFooter ? (
         <p
-          className="absolute right-0 left-0 text-center text-[9px] tracking-wide text-black/55"
-          style={{ bottom: Math.round(MARGIN_PX.bottom / 1.35) }}
+          className={cn(
+            "absolute right-0 left-0 text-center",
+            footerFace === "serif"
+              ? "text-[12px] text-black/85"
+              : "text-[9px] tracking-wide text-black/55",
+          )}
+          style={{
+            bottom: hidePageCount ? 28 : Math.round(MARGIN_PX.bottom / 1.35),
+            fontFamily: footerFace === "serif" ? '"Times New Roman", Times, serif' : undefined,
+          }}
         >
           {letterFooter}
         </p>
       ) : null}
-      <p
-        className="absolute right-0 left-0 text-center text-[9px] tracking-wide text-black/40"
-        style={{ bottom: Math.round(MARGIN_PX.bottom / 2.4) }}
-      >
-        Page {pageNumber} of {pageCount}
-      </p>
+      {hidePageCount ? null : (
+        <p
+          className="absolute right-0 left-0 text-center text-[9px] tracking-wide text-black/40"
+          style={{ bottom: Math.round(MARGIN_PX.bottom / 2.4) }}
+        >
+          Page {pageNumber} of {pageCount}
+        </p>
+      )}
     </div>
   );
 }

@@ -45,7 +45,9 @@ describe("an offer letter on the fill screen", () => {
   it("lets the manager edit the pay line, and the letter follows", async () => {
     const user = userEvent.setup();
     render(<Harness />);
-    expect(screen.getByText(/121 Cherry Hill Blvd/)).toBeTruthy();
+    expect(screen.getAllByText(/121 Cherry Hill Blvd/).length).toBeGreaterThan(0);
+    expect(document.querySelectorAll('[data-letterhead="/brand/stc-letterhead.jpg"]').length).toBeGreaterThan(0);
+    expect(screen.queryByText("Offer Letter")).toBeNull();
     const pay = screen.getByRole("textbox", { name: "Pay type and amount" });
     expect((pay as HTMLTextAreaElement).value).toBe("Hourly pay of $16.00.");
     await user.clear(pay);

@@ -1,3 +1,4 @@
+import { STC_LETTERHEAD } from "./stc-letterhead";
 import { SUN_TAN_CITY_LOGO } from "./sun-tan-city-logo";
 
 /**
@@ -34,10 +35,13 @@ export interface ImageAsset {
   height: number;
   source: string;
   base64: string;
+  /** Absent means PNG, which is every mark added before the letterhead banner. */
+  encoding?: "png" | "jpeg";
 }
 
 const REGISTRY: Record<string, ImageAsset> = {
   [SUN_TAN_CITY_LOGO.key]: SUN_TAN_CITY_LOGO,
+  [STC_LETTERHEAD.key]: STC_LETTERHEAD,
 };
 
 /** Every approved asset, for tests and for an administrator's picker. */
