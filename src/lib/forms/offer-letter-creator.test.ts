@@ -26,8 +26,15 @@ const { createInstance } = await import("./instances");
 const { parseFormDocument } = await import("./document");
 const { renderFormPdf } = await import("./pdf-render");
 
-const USER_A = { id: "user-a", name: "Casey Quinn", role: "regional_manager" as const, title: "Regional Manager" };
-const USER_B = { id: "user-b", name: "Rowan Pell", role: "salon_director" as const, title: "Salon Director" };
+interface Requester {
+  id: string;
+  name: string;
+  role: "regional_manager" | "salon_director";
+  title: string;
+}
+
+const USER_A: Requester = { id: "user-a", name: "Casey Quinn", role: "regional_manager", title: "Regional Manager" };
+const USER_B: Requester = { id: "user-b", name: "Rowan Pell", role: "salon_director", title: "Salon Director" };
 
 function storedValues(instanceId: string): Record<string, string> {
   return Object.fromEntries(
@@ -37,7 +44,7 @@ function storedValues(instanceId: string): Record<string, string> {
   );
 }
 
-async function letter(templateKey: "asd-offer-letter" | "sdit-offer-letter", user: typeof USER_A) {
+async function letter(templateKey: "asd-offer-letter" | "sdit-offer-letter", user: Requester) {
   const instance = await createInstance({
     templateKey,
     variantKey: null,
