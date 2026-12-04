@@ -1,3 +1,4 @@
+import { letterLocation } from "./offer-letter-locations";
 import { withPayrollAmountField } from "./payroll-amount-field";
 
 /**
@@ -1322,19 +1323,6 @@ function letterOrdinal(day: number): string {
   }
 }
 
-/**
- * A salon name as an offer letter prints it.
- *
- * "Kearney" alone is the city. The letter puts the state abbreviation in
- * front of it, in both sentences that name the salon. A name that already
- * has a state ("NE Lincoln South", "Kearney, NE") is left as written.
- */
-export function letterLocation(value: string): string {
-  const trimmed = value.trim().replace(/\s+/g, " ");
-  if (/^kearney$/i.test(trimmed)) return "NE Kearney";
-  return trimmed;
-}
-
 /** An ISO date as an offer letter prints it: "June 30th, 2026". Anything else is unchanged. */
 export function letterDate(value: string): string {
   const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value.trim());
@@ -1368,8 +1356,8 @@ export function mergeFieldText(
     if (typeof raw !== "string" || raw.trim() === "") return "________";
     if (field.input === "date") return letterDate(raw);
     // Offer letters (the only documents that print {{location}}) name the
-    // salon in the opening and again on the bonus line. A bare Kearney
-    // prints with the state abbreviation in front (Glowbrands, 4 Dec 2026).
+    // store in the opening and again on the bonus line. The state and the
+    // place come from that store's record.
     return field.key === "location" ? letterLocation(raw) : raw.trim();
   });
 }

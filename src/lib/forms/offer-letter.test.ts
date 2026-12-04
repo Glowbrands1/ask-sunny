@@ -7,7 +7,13 @@ import { imageAssetBytes, resolveImageAsset } from "./assets";
 import { blankBeforeSubmission } from "./required-fields";
 import { canPersonEdit } from "./responsibility";
 import { detectTemplateIntent, formRequestPhrase } from "./template-intent";
-import { parseFormDocument, fieldsForVariant, mergeFieldText } from "./document";
+import { parseFormDocument, fieldsForVariant, mergeFieldText, type FormDocument } from "./document";
+import {
+  letterLocation,
+  OFFER_LETTER_LOCATIONS,
+  offerLetterLocationName,
+  offerLetterLocationsMissingStateOrPlace,
+} from "./offer-letter-locations";
 import { renderFormPdf } from "./pdf-render";
 import { hiddenUnsubmittedOfferLetter, OFFER_LETTER_FOOTER, OFFER_LETTER_TEMPLATE_SEEDS, assistantSalonDirectorOfferDocument, salonDirectorInTrainingOfferDocument } from "./offer-letter-library";
 
@@ -38,6 +44,17 @@ const FILLED = {
   signer_title: "Regional Director of Operations",
   signer_phone: "402.555.0148",
 };
+
+function letterText(document: FormDocument, values: Record<string, string>): string {
+  const fields = fieldsForVariant(document, null);
+  return document.blocks
+    .map((block) =>
+      block.kind === "paragraph" || block.kind === "acknowledgement"
+        ? mergeFieldText(block.text, null, values, fields)
+        : "",
+    )
+    .join(" ");
+}
 
 function rows(values: Record<string, string>) {
   return Object.entries(values).map(([fieldKey, value]) => ({ fieldKey, value }));
@@ -230,6 +247,59 @@ describe("offer letter templates", () => {
     expect(kearneyText).toContain("at our NE Kearney location");
     expect(kearneyText).toContain("of the NE Kearney location");
     expect(kearneyText).not.toContain("at our Kearney location");
+  });
+
+  it("prints every store as its record's state and place, in the opening and the bonus line", () => {
+    expect(offerLetterLocationsMissingStateOrPlace()).toEqual([]);
+    const asd = assistantSalonDirectorOfferDocument();
+    const sdit = salonDirectorInTrainingOfferDocument();
+    for (const location of OFFER_LETTER_LOCATIONS) {
+      const name = offerLetterLocationName(location);
+      expect(letterLocation(location.place), location.salonNumber).toBe(name);
+      expect(letterLocation(name), location.salonNumber).toBe(name);
+      const asdText = letterText(asd, { ...FILLED, location: location.place });
+      expect(asdText, location.salonNumber).toContain(`at our ${name} location`);
+      expect(asdText, location.salonNumber).toContain(`of the ${name} location`);
+      expect(asdText, location.salonNumber).not.toContain(`at our ${location.place} location`);
+      const sditText = letterText(sdit, { ...FILLED, location: location.place });
+      expect(sditText, location.salonNumber).toContain(`for the ${name} location`);
+      expect(sditText, location.salonNumber).toContain(`for the ${name} salon`);
+    }
+    // "Lincoln" is three stores. The letter does not pick one.
+    expect(letterLocation("Lincoln")).toBe("Lincoln");
+  });
+
+  it("names who the role reports to by that title, and not a person", () => {
+    const asd = assistantSalonDirectorOfferDocument();
+    const sdit = salonDirectorInTrainingOfferDocument();
+    const sentence = (document: FormDocument) => {
+      const block = document.blocks.find(
+        (entry) => entry.kind === "paragraph" && entry.text.includes("direct supervision"),
+      );
+      if (!block || block.kind !== "paragraph") throw new Error("no supervision sentence");
+      return block.text;
+    };
+    expect(sentence(asd)).toContain("the {{supervisor_title}}");
+    expect(sentence(asd)).not.toContain("supervisor_name");
+    expect(sentence(sdit)).toContain("the {{supervisor_title}}");
+    expect(sentence(sdit)).not.toContain("supervisor_name");
+    const fields = fieldsForVariant(asd, null);
+    const asWritten = mergeFieldText(sentence(asd), null, { ...FILLED, supervisor_title: "Area Leader" }, fields);
+    expect(asWritten).toContain("under the direct supervision of the Area Leader");
+    expect(asWritten).not.toContain("under the direct supervision of the Salon Director");
+    expect(asWritten).not.toContain("Quinn Adler");
+    expect(asWritten).not.toContain("Avery Quinn");
+    const sditFields = fieldsForVariant(sdit, null);
+    const sditSentence = mergeFieldText(
+      sentence(sdit),
+      null,
+      { ...FILLED, supervisor_title: "District Manager" },
+      sditFields,
+    );
+    expect(sditSentence).toContain("under the direct supervision of the District Manager");
+    expect(sditSentence).not.toContain("Quinn Adler");
+    expect(fieldsForVariant(asd, null).some((field) => field.key === "supervisor_name")).toBe(false);
+    expect(fieldsForVariant(sdit, null).some((field) => field.key === "supervisor_name")).toBe(false);
   });
 
   it("uses the same letterhead bytes the page shows", () => {

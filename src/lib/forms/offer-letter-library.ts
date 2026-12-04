@@ -336,7 +336,7 @@ function seed(
     variants: [],
     revision: 3,
     revisionNote:
-      "Published from the Sun Tan City offer letters for this role. Person-specific values are fields with the role's own defaults. The benefits list, the at-will acceptance and the signature block are the letter's own wording. Revision 2 prints the two-page letter without the audit footer. Revision 3 uses the JB & Associates letterhead and address band on every page, names the supervisor by title only, and prints a bare Kearney as NE Kearney.",
+      "Published from the Sun Tan City offer letters for this role. Person-specific values are fields with the role's own defaults. The benefits list, the at-will acceptance and the signature block are the letter's own wording. Revision 2 prints the two-page letter without the audit footer. Revision 3 uses the JB & Associates letterhead and address band on every page, names the supervisor by the role's title only, and prints each store as its record's state and place.",
     bundledPdfName: `${role.name}.pdf`,
   };
 }
