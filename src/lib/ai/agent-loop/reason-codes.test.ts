@@ -100,6 +100,8 @@ const KNOWN = new Set([
   // Added on purpose (port of Ask Bubbles #1123; Pau's review, 23 Nov 2026): a CA or Coaching card for a person and
   // incident date that already has that form on file is asked about ("open that one, or is this a separate incident?").
   "same_incident_on_file",
+  // Added on purpose (Pau, 4 Dec 2026): an offer letter with no role named, or no candidate named.
+  "offer_role", "offer_needs_name",
   // Added on purpose (the owner, 27 Nov 2026: hand a form's follow-up to someone else): set_follow_up_owner's refusals.
   "owner_not_stated", "owner_not_allowed", "owner_ambiguous", "no_follow_up",
   // Added on purpose (QA's silent-failure scan, 29 Nov 2026; ONE_CARD_PER_INCIDENT_ENABLED): a second card this turn for the

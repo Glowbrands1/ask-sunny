@@ -161,9 +161,23 @@ function OfferLetterChoices({
       {open ? (
         <span id={`${action.id}-roles`} role="group" aria-label="Offer letter role" className="inline-flex flex-wrap gap-2">
           {action.choices!.map((choice) => (
-            <Link key={choice.label} href={choice.href} className={className}>
+            <a
+              key={choice.label}
+              href={choice.href}
+              className={className}
+              /*
+               * One press opens the letter. A link that appears under the
+               * pointer as the menu opens used to take the first click as a
+               * mouse-up and do nothing until the second press.
+               */
+              onMouseDown={(event) => {
+                if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+                event.preventDefault();
+                window.location.assign(choice.href);
+              }}
+            >
               {choice.label}
-            </Link>
+            </a>
           ))}
         </span>
       ) : null}

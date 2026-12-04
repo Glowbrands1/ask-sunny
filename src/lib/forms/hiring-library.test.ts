@@ -215,8 +215,12 @@ describe("the Coaching Form matches 01. Coaching Form.docx", () => {
     for (const seed of TEMPLATE_SEEDS) {
       // stc-exit is at 3 (changed on purpose, Pau, 25 Nov 2026: the written-notice wording and Permanent Address line).
       if (seed.key === "dpoa" || seed.key === "sdit-epp" || seed.key === "stc-exit") continue;
+      // Offer letters are at 2: revision 2 is the printed letter (banner, serif footer, two pages).
+      if (seed.key === "asd-offer-letter" || seed.key === "sdit-offer-letter") continue;
       expect(seed.revision, seed.key).toBe(reissued.has(seed.key) ? 2 : 1);
     }
+    expect(TEMPLATE_SEEDS.find((seed) => seed.key === "asd-offer-letter")?.revision).toBe(2);
+    expect(TEMPLATE_SEEDS.find((seed) => seed.key === "sdit-offer-letter")?.revision).toBe(2);
     /*
      * THE SDIT EPP IS AT 3. Revision 2 published the form the business issues
      * — the standing expectations, the productivity table, the employee's own

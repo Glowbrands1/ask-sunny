@@ -105,6 +105,9 @@ export function DocumentSurface({
             pageCount={pagesWithIndices.length}
             margins={doc.style?.margins}
             letterFooter={doc.style?.letterFooter}
+            banner={doc.style?.letterhead === "banner"}
+            footerFace={doc.style?.letterFooterFace}
+            hidePageCount={doc.style?.auditFooter === "none"}
           >
             <div className="space-y-[10px]" onClick={() => editing && onSelect?.(null)}>
               {page.blocks.map((entry) => (
@@ -129,13 +132,14 @@ export function DocumentSurface({
                     onToggle={onToggle}
                     onEditBlock={(next) => onEditBlock?.(entry.index, next)}
                     mergeFields={mergeFields}
+                    style={doc.style}
                   />
                 </BlockShell>
               ))}
             </div>
           </Sheet>
 
-          {page.breakEntry ? (
+          {page.breakEntry && (editing || doc.style?.auditFooter !== "none") ? (
             <PageBreakSeam
               editing={editing}
               selected={selectedIndex === page.breakEntry.index}

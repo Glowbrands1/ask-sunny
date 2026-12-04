@@ -205,7 +205,18 @@ export interface CheckboxOption {
 type FormBlockShape =
   | { kind: "letterhead"; brand: string; title: string; variantKey?: string }
   | { kind: "section"; label: string; variantKey?: string }
-  | { kind: "paragraph"; text: string; variantKey?: string }
+  | {
+      kind: "paragraph";
+      text: string;
+      /**
+       * How a letter sets this paragraph. Absent means body text, which is
+       * every paragraph written before offer letters learned a print layout.
+       * `heading` is bold and underlined. `bullet` is an indented dash line.
+       * `tight` sits on the next line, the way a title follows a name.
+       */
+      role?: "heading" | "bullet" | "tight";
+      variantKey?: string;
+    }
   | { kind: "note"; text: string; variantKey?: string }
   | { kind: "field"; field: FormField; variantKey?: string }
   | { kind: "field_row"; fields: FormField[]; variantKey?: string }
@@ -440,8 +451,9 @@ export interface FormVariant {
  */
 export interface FormLogo {
   assetKey: string;
-  placement: "top-right";
-  /** Printed width in points. Height follows the asset's own aspect ratio. */
+  /** `top-right` — the coaching mark. `banner` — full width, every page, edge to edge. */
+  placement: "top-right" | "banner";
+  /** Printed width in points. Height follows the asset's own aspect ratio. A banner ignores this and uses the page width. */
   widthPt: number;
 }
 
@@ -462,13 +474,19 @@ export interface FormLogo {
 export interface FormDocumentStyle {
   /** `bar` — black bar, white type. `rule` — centred type over a thin rule. */
   headingStyle?: "bar" | "rule";
-  /** `chip` — black brand chip beside the title. `centered` — stacked, centred. */
-  letterhead?: "chip" | "centered";
+  /**
+   * `chip` — black brand chip beside the title. `centered` — stacked, centred.
+   * `banner` — no text title; the logo is the letterhead.
+   */
+  letterhead?: "chip" | "centered" | "banner";
   logo?: FormLogo;
   /** `standard` — 54pt. `wide` — 72pt, matching a Word default page. */
   margins?: "standard" | "wide";
-  /** `inline` — captions beside the rules. `ruled` — captions beneath them. */
-  signatureLayout?: "inline" | "ruled";
+  /**
+   * `inline` — captions beside the rules. `ruled` — captions beneath them.
+   * `labeled` — "Signature ______ Date ______" on one line.
+   */
+  signatureLayout?: "inline" | "ruled" | "labeled";
   /**
    * How a date VALUE is shown to a person. `iso` — as stored, 2026-09-20.
    * `us` — 09/20/2026, the way the Resignation/Exit Form's readers write
@@ -481,6 +499,21 @@ export interface FormDocumentStyle {
    * so those pages print the footer they always have.
    */
   letterFooter?: string;
+  /** Absent means Helvetica, which is every form that does not set this. */
+  bodyFace?: "sans" | "serif";
+  /** Absent means the same Helvetica as the audit footer. */
+  letterFooterFace?: "sans" | "serif";
+  /**
+   * `standard` — the gray template line every form prints. `none` — that
+   * line is not drawn. Absent means standard.
+   */
+  auditFooter?: "standard" | "none";
+  /**
+   * `footer` — a draft says DRAFT in the audit line. `watermark` — a light
+   * DRAFT across the page, and nothing once the letter is finalized.
+   * Absent means footer.
+   */
+  draftMark?: "footer" | "watermark";
 }
 
 /**
@@ -635,14 +668,26 @@ function readStyle(raw: unknown): FormDocumentStyle | undefined {
   const style: FormDocumentStyle = {};
   const headingStyle = oneOf(raw.headingStyle, ["bar", "rule"] as const, "headingStyle");
   if (headingStyle) style.headingStyle = headingStyle;
-  const letterhead = oneOf(raw.letterhead, ["chip", "centered"] as const, "letterhead");
+  const letterhead = oneOf(raw.letterhead, ["chip", "centered", "banner"] as const, "letterhead");
   if (letterhead) style.letterhead = letterhead;
   const margins = oneOf(raw.margins, ["standard", "wide"] as const, "margins");
   if (margins) style.margins = margins;
-  const signatureLayout = oneOf(raw.signatureLayout, ["inline", "ruled"] as const, "signatureLayout");
+  const signatureLayout = oneOf(
+    raw.signatureLayout,
+    ["inline", "ruled", "labeled"] as const,
+    "signatureLayout",
+  );
   if (signatureLayout) style.signatureLayout = signatureLayout;
   const dateFormat = oneOf(raw.dateFormat, ["iso", "us"] as const, "dateFormat");
   if (dateFormat) style.dateFormat = dateFormat;
+  const bodyFace = oneOf(raw.bodyFace, ["sans", "serif"] as const, "bodyFace");
+  if (bodyFace) style.bodyFace = bodyFace;
+  const letterFooterFace = oneOf(raw.letterFooterFace, ["sans", "serif"] as const, "letterFooterFace");
+  if (letterFooterFace) style.letterFooterFace = letterFooterFace;
+  const auditFooter = oneOf(raw.auditFooter, ["standard", "none"] as const, "auditFooter");
+  if (auditFooter) style.auditFooter = auditFooter;
+  const draftMark = oneOf(raw.draftMark, ["footer", "watermark"] as const, "draftMark");
+  if (draftMark) style.draftMark = draftMark;
   if (typeof raw.letterFooter === "string" && raw.letterFooter.trim() !== "") {
     style.letterFooter = raw.letterFooter.trim();
   }
@@ -653,7 +698,7 @@ function readStyle(raw: unknown): FormDocumentStyle | undefined {
     if (typeof assetKey !== "string" || assetKey.length === 0) {
       throw new FormDocumentError("style.logo: needs an assetKey");
     }
-    const placement = oneOf(raw.logo.placement, ["top-right"] as const, "logo.placement");
+    const placement = oneOf(raw.logo.placement, ["top-right", "banner"] as const, "logo.placement");
     const widthPt = raw.logo.widthPt;
     if (typeof widthPt !== "number" || !Number.isFinite(widthPt) || widthPt <= 0) {
       throw new FormDocumentError("style.logo: needs a positive widthPt");
@@ -698,7 +743,18 @@ export function parseFormDocument(raw: unknown): FormDocument {
         };
       case "section":
         return { kind, label: String(block.label ?? ""), variantKey };
-      case "paragraph":
+      case "paragraph": {
+        const role = block.role;
+        if (role !== undefined && role !== "heading" && role !== "bullet" && role !== "tight") {
+          throw new FormDocumentError(`${where}: unknown paragraph role "${String(role)}"`);
+        }
+        return {
+          kind,
+          text: String(block.text ?? ""),
+          ...(role === "heading" || role === "bullet" || role === "tight" ? { role } : {}),
+          variantKey,
+        };
+      }
       case "note":
       case "acknowledgement":
         return { kind, text: String(block.text ?? ""), variantKey } as FormBlock;

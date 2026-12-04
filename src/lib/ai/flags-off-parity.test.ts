@@ -1559,6 +1559,10 @@ describe("new flags default off and wrappers are inert", () => {
           ":(exclude)src/features/forms/document/block-view.tsx",
           ":(exclude)src/features/forms/document/document-surface.tsx",
           ":(exclude)src/features/forms/document/paper.tsx",
+          // Owner-approved by Pau Co, Dec 4 2026: offer letter print layout
+          ":(exclude)src/features/forms/document/block-view.tsx",
+          ":(exclude)src/features/forms/document/document-surface.tsx",
+          ":(exclude)src/features/forms/document/paper.tsx",
         ]),
       ).toBe("");
       // CHANGED ON PURPOSE (Pau, 23 Nov 2026, archiving removed): forms are Draft or Finalized only, so

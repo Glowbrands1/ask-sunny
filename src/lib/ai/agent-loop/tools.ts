@@ -25,6 +25,7 @@ import { answeredNameQuestions, answerNamesSomeoneElse, everKeptOrUsedTyped, isC
 import { AFFIRMATIVE, displayName, editDistance, matchEmployeeName, nameConfirmationQuestion, possessiveRead, readNameConfirmation, rosterSpellingOf, type RosterEmployee } from "@/lib/forms/employee-match";
 import { offRosterTyped } from "@/lib/forms/roster-only-names";
 import { detectTemplateIntent } from "@/lib/forms/template-intent";
+import { offerLetterTurn } from "./offer-letter-card";
 import { MSB_CA_POLICY, MSB_CA_TEMPLATE_KEY, msbCaDocument, readMsbCaFromManagerWords, templateKeyForRequest } from "@/lib/forms/msb-ca";
 import { checkboxGroupsForVariant, parseFormDocument } from "@/lib/forms/document";
 import { draftableCheckboxGroups, draftableFields } from "@/lib/forms/responsibility";
@@ -4387,6 +4388,51 @@ export async function proposeForm(
   if (!templates) return { reason_code: "read_failed", error: "The forms library could not be read just now." };
   const template = templates.find((row) => row.key === key);
   if (!template) return { reason_code: "scope", error: "This manager cannot create that form. Use one of these template keys.", templates: templates.map((row) => ({ key: row.key, name: row.name })) };
+  /*
+   * AN OFFER LETTER IS READ OFF THE FORM. The role in the manager's words
+   * picks the template. The person they name is the candidate, staff list or
+   * not. The reply asks only for the form's own required lines that are still
+   * blank (`still_needed`).
+   */
+  {
+    const offer = offerLetterTurn({
+      askedKey: template.key,
+      templates: templates.map((row) => ({
+        key: row.key,
+        name: row.name,
+        document: row.currentVersion?.document ?? null,
+        variants: row.currentVersion?.variants ?? [],
+      })),
+      text: context.question,
+      scope: context.actor.scope,
+      today: context.today,
+    });
+    if (offer?.kind === "ask-role") {
+      return { reason_code: "offer_role", ask_exactly: offer.ask_exactly, templates: offer.templates, card: null };
+    }
+    if (offer?.kind === "ask-name") {
+      effects.formChosen = true;
+      return { reason_code: "offer_needs_name", template_key: offer.template_key, ask_exactly: offer.ask_exactly, card: null };
+    }
+    if (offer?.kind === "card") {
+      effects.formChosen = true;
+      effects.proposal = offer.card;
+      effects.proposalEmployeeId = null;
+      return {
+        card: {
+          form: offer.card.templateName,
+          employee: offer.card.employeeName,
+          status: offer.card.status,
+          ready: offer.card.status === "ready",
+          salon: offer.card.locationId ? salonLabel(offer.card.locationId) : null,
+          form_date: offer.card.formDate ?? null,
+          create_offered: offer.card.supportsInlineDraft,
+        },
+        still_needed: offer.still_needed,
+        note: offer.note,
+      };
+    }
+  }
   /*
    * Port of Ask Bubbles' board f099 fix on the loop (#1111): asked for a form the library has no title for, the model made
    * the nearest form's card, silently. The form the manager asked for (form_asked_evidence, a quote of this turn) is

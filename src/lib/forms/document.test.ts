@@ -691,6 +691,21 @@ describe("the versioned visual style", () => {
     expect(withStyle(style).style).toEqual(style);
   });
 
+  it("reads the offer-letter print style back exactly as it was stored", () => {
+    const style = {
+      letterhead: "banner",
+      margins: "wide",
+      signatureLayout: "labeled",
+      bodyFace: "serif",
+      letterFooterFace: "serif",
+      auditFooter: "none",
+      draftMark: "watermark",
+      letterFooter: "121 Cherry Hill Blvd | Lincoln, NE 68510 | suntancity.com",
+      logo: { assetKey: "stc-letterhead", placement: "banner", widthPt: 612 },
+    };
+    expect(withStyle(style).style).toEqual(style);
+  });
+
   it("is absent, not invented, on a document that has none", () => {
     /*
      * Every version written before the style model has no `style` key at all,
@@ -713,7 +728,7 @@ describe("the versioned visual style", () => {
      * above and below, so these are refusals of the VALUE, not of the key.
      */
     expect(() => withStyle({ headingStyle: "underline" })).toThrow(FormDocumentError);
-    expect(() => withStyle({ letterhead: "banner" })).toThrow(FormDocumentError);
+    expect(() => withStyle({ letterhead: "masthead" })).toThrow(FormDocumentError);
     expect(() => withStyle({ margins: "narrow" })).toThrow(FormDocumentError);
     expect(() => withStyle({ signatureLayout: "stacked" })).toThrow(FormDocumentError);
     expect(() => withStyle({ logo: { assetKey: "x", placement: "middle", widthPt: 10 } })).toThrow(

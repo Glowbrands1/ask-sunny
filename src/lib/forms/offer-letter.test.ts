@@ -1,5 +1,9 @@
+import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { extractText, getDocumentProxy } from "unpdf";
 import { describe, expect, it } from "vitest";
 
+import { imageAssetBytes, resolveImageAsset } from "./assets";
 import { blankBeforeSubmission } from "./required-fields";
 import { canPersonEdit } from "./responsibility";
 import { detectTemplateIntent, formRequestPhrase } from "./template-intent";
@@ -112,31 +116,67 @@ describe("offer letter templates", () => {
     expect(blankBeforeSubmission(document, null, rows({ ...defaults, ...FILLED }))).toEqual([]);
   });
 
-  it("prints the edited numbers and the brand footer, and not the field editor", () => {
+  it("prints the letter like the Word original, and not the field editor", async () => {
     const document = parseFormDocument(assistantSalonDirectorOfferDocument());
-    const bytes = renderFormPdf(
-      document,
-      null,
-      { values: FILLED, checked: {} },
-      {
-        templateName: "Assistant Salon Director Offer Letter",
-        templateVersion: 1,
-        employeeName: "Quinn Adler",
-        formDate: "2026-06-30",
-        status: "draft",
-      },
+    const meta = {
+      templateName: "Assistant Salon Director Offer Letter",
+      templateVersion: 1,
+      employeeName: "Quinn Adler",
+      formDate: "2026-06-30",
+      status: "draft" as const,
+    };
+    const bytes = renderFormPdf(document, null, { values: FILLED, checked: {} }, meta);
+    const raw = Buffer.from(bytes).toString("latin1");
+    const pdf = await getDocumentProxy(bytes.slice());
+    expect(pdf.numPages).toBe(2);
+    const extracted = await extractText(pdf, { mergePages: false });
+    const pages = Array.isArray(extracted.text) ? extracted.text : [extracted.text];
+    const page1 = pages[0].replace(/\s+/g, " ");
+    const page2 = pages[1].replace(/\s+/g, " ");
+
+    expect(page1).toContain(OFFER_LETTER_FOOTER);
+    expect(page2).toContain(OFFER_LETTER_FOOTER);
+    expect(page1).toContain("June 30th, 2026");
+    expect(page1).toContain("Quinn Adler,");
+    expect(page1).toContain("Hourly pay of $17.50.");
+    expect(page1).toContain("Jordan Hale");
+    expect(page1).toContain("Compensation:");
+    expect(page1).toContain("Benefits:");
+    expect(page1).not.toContain("Sincerely");
+    expect(page1).not.toContain("Offer Letter");
+    expect(page1).not.toContain("SUN TAN CITY");
+
+    expect(page2).toContain("minimum of 32 hours per week");
+    expect(page2).toContain("402.555.0148");
+    expect(page2).toContain("Sincerely,");
+    expect(page2).toContain("Avery Quinn");
+    expect(page2).toContain("Regional Director of Operations");
+    expect(page2).toContain("employment offers as described in this letter");
+    expect(page2).toContain("Signature");
+    expect(page2).toContain("Date");
+    expect(page2).not.toContain("Compensation:");
+
+    expect(raw).toContain("/DCTDecode");
+    expect(raw.split("/Im1 Do").length - 1).toBe(2);
+    expect(raw).toContain("DRAFT");
+    expect(raw).not.toContain("Template v1");
+    expect(raw).not.toContain("Page 1 of");
+    expect(raw).not.toContain("Offer details");
+    expect(raw).not.toContain("{{");
+
+    const finalized = Buffer.from(
+      renderFormPdf(document, null, { values: FILLED, checked: {} }, { ...meta, status: "finalized" }),
+    ).toString("latin1");
+    expect(finalized).not.toContain("DRAFT");
+
+    const blank = await extractText(
+      await getDocumentProxy(
+        renderFormPdf(document, null, { values: { ...FILLED, supervisor_name: "" }, checked: {} }, meta),
+      ),
+      { mergePages: true },
     );
-    const text = new TextDecoder().decode(bytes);
-    expect(text).toContain(OFFER_LETTER_FOOTER);
-    expect(text).toContain("Hourly pay of $17.50.");
-    expect(text).toContain("Quinn Adler");
-    expect(text).toContain("Jordan Hale");
-    expect(text).toContain("402.555.0148");
-    expect(text).toContain("June 30th, 2026");
-    expect(text).toContain("July 13th, 2026");
-    expect(text).toContain("minimum of 32 hours per week");
-    expect(text).not.toContain("Offer details");
-    expect(text).not.toContain("{{");
+    expect(String(blank.text)).toContain("________");
+
     const merged = mergeFieldText(
       "Hello {{employee_name}}",
       null,
@@ -144,6 +184,35 @@ describe("offer letter templates", () => {
       fieldsForVariant(document, null),
     );
     expect(merged).toBe("Hello Quinn Adler");
+
+    const sdit = await getDocumentProxy(
+      renderFormPdf(
+        parseFormDocument(salonDirectorInTrainingOfferDocument()),
+        null,
+        {
+          values: {
+            ...FILLED,
+            employee_name: "Riley Chen",
+            position: "Salon Director In Training",
+            pay_line: "Hourly pay of $18.00.",
+            cell_line: "$30 monthly cell phone allowance",
+            sales_line: "Full bonus for sales attained.",
+          },
+          checked: {},
+        },
+        { ...meta, status: "finalized", employeeName: "Riley Chen", templateName: "Salon Director In Training Offer Letter" },
+      ).slice(),
+    );
+    expect(sdit.numPages).toBe(2);
+  });
+
+  it("uses the same letterhead bytes the page shows", () => {
+    const asset = resolveImageAsset("stc-letterhead");
+    expect(asset?.encoding).toBe("jpeg");
+    const bundled = imageAssetBytes(asset!);
+    const file = readFileSync("public/brand/stc-letterhead.jpg");
+    expect(createHash("sha256").update(bundled).digest("hex")).toBe(asset!.sha256);
+    expect(createHash("sha256").update(file).digest("hex")).toBe(asset!.sha256);
   });
 
   it("keeps an unsent draft private to its creator, and a sent or approved letter on the ordinary rules", () => {
