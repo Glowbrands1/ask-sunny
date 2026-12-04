@@ -4,7 +4,9 @@ import { imageAssetBytes, resolveImageAsset } from "./assets";
 import {
   answerStatementText,
   displayDate,
+  fieldsForVariant,
   interpolate,
+  mergeFieldText,
   renderDocument,
   type FormBlock,
   type FormDocument,
@@ -207,6 +209,8 @@ interface Layout extends PageLayout {
   signatureLayout: "inline" | "ruled";
   /** A stored date value as this version prints it. Identity unless the style asks. */
   date: (value: string) => string;
+  /** The brand address line, when this version is a letter. */
+  letterFooter: string | null;
 }
 
 function layoutFor(style: FormDocumentStyle | undefined): Layout {
@@ -216,6 +220,7 @@ function layoutFor(style: FormDocumentStyle | undefined): Layout {
     letterhead: style?.letterhead ?? "chip",
     signatureLayout: style?.signatureLayout ?? "inline",
     date: (value) => displayDate(value, style),
+    letterFooter: style?.letterFooter?.trim() || null,
   };
 }
 
@@ -1118,6 +1123,14 @@ function drawFooter(sheet: Sheet, meta: RenderMeta): void {
     page.ops.push({
       draw: `BT 0.45 0.45 0.45 rg /F1 ${SIZE.footer} Tf 1 0 0 1 ${(PAGE.width - sheet.layout.margin.right - width).toFixed(2)} 36 Tm (${escapeText(right)}) Tj ET`,
     });
+    if (sheet.layout.letterFooter) {
+      const brand = asciiOnly(sheet.layout.letterFooter);
+      const brandWidth = textWidth(brand, SIZE.footer);
+      const brandX = (PAGE.width - brandWidth) / 2;
+      page.ops.push({
+        draw: `BT 0.35 0.35 0.35 rg /F1 ${SIZE.footer} Tf 1 0 0 1 ${brandX.toFixed(2)} 52 Tm (${escapeText(brand)}) Tj ET`,
+      });
+    }
     page.ops.push({
       draw: `0.8 G 0.5 w ${sheet.layout.margin.left} 48 m ${PAGE.width - sheet.layout.margin.right} 48 l S`,
     });
@@ -1274,7 +1287,13 @@ export function renderFormPdf(
    */
   placeLogo(sheet, document.style);
 
-  const blocks = renderDocument(document, variant);
+  const fields = fieldsForVariant(document, variant?.key ?? null);
+  const blocks = renderDocument(document, variant)
+    .filter((block) => block.audience !== "screen")
+    .map((block) => {
+      if (block.kind !== "paragraph" && block.kind !== "note" && block.kind !== "acknowledgement") return block;
+      return { ...block, text: mergeFieldText(block.text, variant, values.values, fields) };
+    });
   blocks.forEach((block, index) => {
     /*
      * AN INSTRUCTION LIST STAYS WITH ITS HEADING. A section whose every block

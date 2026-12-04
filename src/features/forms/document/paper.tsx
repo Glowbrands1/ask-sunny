@@ -24,6 +24,7 @@ export function Sheet({
   pageNumber,
   pageCount,
   margins,
+  letterFooter,
   className,
 }: {
   children: React.ReactNode;
@@ -34,6 +35,8 @@ export function Sheet({
    * printed inch here too, so the sheet on screen stays the sheet that prints.
    */
   margins?: "standard" | "wide";
+  /** The brand address, when this version is a letter. Sits above the page count. */
+  letterFooter?: string;
   className?: string;
 }) {
   const MARGIN_PX = marginPx(margins);
@@ -60,6 +63,14 @@ export function Sheet({
         is the page you get. Positioned inside the bottom margin, not in the
         content flow, so adding a block never pushes it around.
       */}
+      {letterFooter ? (
+        <p
+          className="absolute right-0 left-0 text-center text-[9px] tracking-wide text-black/55"
+          style={{ bottom: Math.round(MARGIN_PX.bottom / 1.35) }}
+        >
+          {letterFooter}
+        </p>
+      ) : null}
       <p
         className="absolute right-0 left-0 text-center text-[9px] tracking-wide text-black/40"
         style={{ bottom: Math.round(MARGIN_PX.bottom / 2.4) }}

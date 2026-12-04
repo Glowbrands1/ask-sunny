@@ -602,6 +602,11 @@ export interface ChatFormSelection {
   primary: ChatFormChoice;
   /** Revealed by "See more forms", in the library's display order. */
   additional: ChatFormChoice[];
+  /**
+   * `roles` shows every choice at once, none of them recommended. Used when
+   * the question is which role an offer letter is for.
+   */
+  layout?: "roles";
 }
 
 export interface ChatFormProposal {

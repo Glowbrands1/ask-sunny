@@ -18,6 +18,7 @@ import { MSB_CA_TEMPLATE_KEY } from "@/lib/forms/msb-ca";
 import {
   detectTemplateIntent,
   eppTemplateForRole,
+  offerTemplateForRole,
   isFormVocabulary,
   type TemplateIntent,
 } from "@/lib/forms/template-intent";
@@ -574,6 +575,18 @@ export async function proposeFormForTurn(input: ProposalTurn): Promise<AskRespon
   }
 
   if (intent.kind === "ambiguous") {
+    if (intent.family === "offer") {
+      const roles = offered.filter(
+        (summary) => summary.key === "asd-offer-letter" || summary.key === "sdit-offer-letter",
+      );
+      return turn(
+        roles.length === 0
+          ? "Offer letters are not available for your role, so I will not open one."
+          : "Which role is this offer letter for?",
+        undefined,
+        formSelection(roles, "roles"),
+      );
+    }
     return turn(ambiguousContent(offered), undefined, formSelection(offered));
   }
 
@@ -1289,12 +1302,12 @@ function intentForTurn(input: ProposalTurn): TemplateIntent {
      * names the role and the look-back is the same bounded window the proposal
      * itself uses.
      */
-    if (spoken.family === "epp") {
+    if (spoken.family === "epp" || spoken.family === "offer") {
       const context = managerContext(input.history, {
         id: input.questionMessageId,
         content: input.question,
       });
-      const byRole = eppTemplateForRole(context.text);
+      const byRole = spoken.family === "epp" ? eppTemplateForRole(context.text) : offerTemplateForRole(context.text);
       if (byRole) return { kind: "explicit", templateKey: byRole };
     }
 
@@ -1954,17 +1967,23 @@ function ambiguousContent(offered: TemplateSummary[]): string {
  * not published it — the first form this person CAN create leads instead. A
  * form they cannot create is never named, not even collapsed.
  */
-function formSelection(offered: TemplateSummary[]): ChatFormSelection | undefined {
+function formSelection(
+  offered: TemplateSummary[],
+  layout?: "roles",
+): ChatFormSelection | undefined {
   if (offered.length === 0) return undefined;
 
   const primary =
-    offered.find((summary) => summary.key === PRIMARY_TEMPLATE_KEY) ?? offered[0]!;
+    layout === "roles"
+      ? offered[0]!
+      : offered.find((summary) => summary.key === PRIMARY_TEMPLATE_KEY) ?? offered[0]!;
 
   return {
     primary: choice(primary),
     additional: offered
       .filter((summary) => summary.key !== primary.key)
       .map(choice),
+    ...(layout ? { layout } : {}),
   };
 }
 

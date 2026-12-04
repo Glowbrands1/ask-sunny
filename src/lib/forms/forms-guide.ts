@@ -106,6 +106,10 @@ const FAMILY_ALIASES: readonly { words: readonly string[]; ref: FamilyRef }[] = 
     words: ["interview form", "interview forms", "hiring form", "hiring forms", "prescreen", "phone interview"],
     ref: { category: "hiring" },
   },
+  {
+    words: ["offer letter", "offer letters", "offer form"],
+    ref: { category: "offer_letters" },
+  },
 ];
 
 const STATIC_ALIASES = new Set(FAMILY_ALIASES.flatMap((family) => family.words));

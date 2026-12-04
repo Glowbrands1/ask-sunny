@@ -57,6 +57,17 @@ export function FormPicker({
     (entry) => entry.templateKey !== selection.primary.templateKey,
   );
 
+  if (selection.layout === "roles") {
+    const roles = [selection.primary, ...additional];
+    return (
+      <div className={cn("mt-4 grid grid-cols-1 gap-2 sm:grid-cols-2", className)} role="group" aria-label="Offer letter role">
+        {roles.map((entry) => (
+          <FormChoiceCard key={entry.templateKey} choice={entry} onChoose={onChoose} />
+        ))}
+      </div>
+    );
+  }
+
   return (
     <div className={cn("mt-4", className)}>
       <FormChoiceCard choice={selection.primary} recommended onChoose={onChoose} />

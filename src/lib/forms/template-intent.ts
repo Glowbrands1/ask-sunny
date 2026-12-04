@@ -57,7 +57,7 @@ export type TemplateIntent =
    * IT IS STILL NOT A DEFAULT. Absent a role, an `epp` family request is the
    * form selector, exactly as a bare "create a form" is.
    */
-  | { kind: "ambiguous"; family?: "epp" }
+  | { kind: "ambiguous"; family?: "epp" | "offer" }
   /**
    * They said "corrective action" — the name of the whole PROGRESSION, not of
    * a document. See `CORRECTIVE_ACTION_REQUEST` below for why that is its own
@@ -349,6 +349,25 @@ const TEMPLATE_INTENT: { key: string; matchers: string[] }[] = [
       "second round management interview",
       "second management interview",
       "second round interview",
+    ],
+  },
+  {
+    key: "asd-offer-letter",
+    matchers: [
+      "assistant salon director offer letter",
+      "assistant salon director offer form",
+      "full-time assistant salon director offer letter",
+      "asd offer letter",
+      "asd offer form",
+    ],
+  },
+  {
+    key: "sdit-offer-letter",
+    matchers: [
+      "salon director in training offer letter",
+      "salon director in training offer form",
+      "sdit offer letter",
+      "sdit offer form",
     ],
   },
 
@@ -949,6 +968,12 @@ const AMBIGUOUS_FORM_REQUEST = [
  * manager who had just described an SDIT's punctuality was handed the full
  * library to choose from.
  */
+/**
+ * "Create an offer letter" names the pair, not one of them. The role phrases
+ * that name one letter are matchers on that letter, further up this file.
+ */
+const OFFER_FAMILY_REQUEST = ["offer letter", "offer letters", "offer form"];
+
 const EPP_FAMILY_REQUEST = [
   "employee performance plan",
   "employee performance plans",
@@ -1846,6 +1871,15 @@ export function detectTemplateIntent(rawQuestion: string): TemplateIntent {
   }
 
   /*
+   * TWO OFFER LETTERS. "Create an offer letter" names the family, not a
+   * role, so the answer is the two roles. Naming the role ("ASD offer
+   * letter") is explicit and was matched further up.
+   */
+  if (OFFER_FAMILY_REQUEST.some((phrase) => mentions(q, phrase))) {
+    return { kind: "ambiguous", family: "offer" };
+  }
+
+  /*
    * "WRITE UP <PERSON>" IS A CORRECTIVE ACTION, as "write up an employee" and
    * "write her up" already are (QA, 22 Oct 2026: "Write up Tess Varga for
    * missing the meeting" was asked which form). Only where a word that can be
@@ -1920,6 +1954,21 @@ export function eppTemplateForRole(text: string): string | null {
 }
 
 /**
+ * The offer letter the stated role names, or null.
+ *
+ * The same rule as a performance plan: one role names one letter, two roles
+ * or none names nothing, and the manager is asked. "Salon director" alone is
+ * not a role here — both letters sit under a salon director.
+ */
+export function offerTemplateForRole(text: string): "asd-offer-letter" | "sdit-offer-letter" | null {
+  const q = normalize(text);
+  const asd = mentions(q, "assistant salon director") || mentions(q, "asd");
+  const sdit = mentions(q, "salon director in training") || mentions(q, "sdit");
+  if (asd === sdit) return null;
+  return asd ? "asd-offer-letter" : "sdit-offer-letter";
+}
+
+/**
  * Words that belong to the FORM LIBRARY, never to a person.
  *
  * "Coaching Form for Sarah Test, she was late today" produced TWO candidate
@@ -1969,6 +2018,7 @@ export const FORM_VOCABULARY: ReadonlySet<string> = new Set(
     ...TEMPLATE_INTENT.flatMap((entry) => entry.matchers),
     ...AMBIGUOUS_FORM_REQUEST,
     ...EPP_FAMILY_REQUEST,
+    ...OFFER_FAMILY_REQUEST,
     ...CORRECTIVE_ACTION_REQUEST,
     ...LIBRARY_NAME_WORDS,
   ]

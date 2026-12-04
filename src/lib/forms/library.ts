@@ -7,6 +7,7 @@ import type {
 import { EMPLOYMENT_CHANGE_TEMPLATE_SEEDS } from "./employment-change-library";
 import { EXIT_TEMPLATE_SEEDS } from "./exit-library";
 import { HIRING_TEMPLATE_SEEDS } from "./hiring-library";
+import { OFFER_LETTER_TEMPLATE_SEEDS } from "./offer-letter-library";
 import {
   PAYROLL_AMOUNT_HELP,
   PAYROLL_AMOUNT_KEY,
@@ -1752,8 +1753,8 @@ export const HR_TEMPLATE_SEEDS: TemplateSeed[] = [
   {
     /*
      * A SEPARATE TEMPLATE. The Corrective Action Form above is unchanged.
-     * `displayOrder` is 18 because that column is written only on insert, and
-     * 18 is the next free number after the employment-change forms. See
+     * `displayOrder` is 20 because that column is written only on insert, and
+     * 20 is the next free number after the offer letters (18 and 19). See
      * `msb-ca.ts` for what this document contains and the rules that gate it.
      */
     key: "msb-ca",
@@ -1764,7 +1765,7 @@ export const HR_TEMPLATE_SEEDS: TemplateSeed[] = [
     category: "hr_performance",
     layoutFamily: "corrective",
     requiredPermission: "create_corrective_action",
-    displayOrder: 18,
+    displayOrder: 20,
     document: msbCaDocument(),
     variants: [],
     revision: 1,
@@ -1976,6 +1977,7 @@ export const TEMPLATE_SEEDS: TemplateSeed[] = [
   /* Demotion and Position Transfer. */
   ...EMPLOYMENT_CHANGE_TEMPLATE_SEEDS,
   ...HIRING_TEMPLATE_SEEDS,
+  ...OFFER_LETTER_TEMPLATE_SEEDS,
 ];
 
 /** The default variant a new form of this template starts on. */

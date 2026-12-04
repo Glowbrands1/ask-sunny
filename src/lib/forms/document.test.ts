@@ -303,14 +303,14 @@ describe("responsibility is per template, not per field name", () => {
 });
 
 describe("the library matches the verified inventory", () => {
-  it("has exactly the eighteen templates, once each", () => {
-    expect(TEMPLATE_SEEDS).toHaveLength(18);
+  it("has exactly the twenty templates, once each", () => {
+    expect(TEMPLATE_SEEDS).toHaveLength(20);
     const keys = TEMPLATE_SEEDS.map((entry) => entry.key);
-    expect(new Set(keys).size).toBe(18);
+    expect(new Set(keys).size).toBe(20);
     expect(keys).toEqual([
       "coaching",
       "dpoa",
-      // MSB corrective action. Separate from dpoa. display_order 18; listed here beside it.
+      // MSB corrective action. Separate from dpoa. display_order 20; listed here beside it.
       "msb-ca",
       "policy-review",
       "sdit-epp",
@@ -344,6 +344,13 @@ describe("the library matches the verified inventory", () => {
       "tanning-consultant-interview",
       "management-interview-round-1",
       "management-interview-round-2",
+      /*
+       * The offer letters, one per role. Listed after hiring because that is
+       * the library array; the Offer Letters section on the page sits before
+       * Hiring so Hiring stays the last section.
+       */
+      "asd-offer-letter",
+      "sdit-offer-letter",
     ]);
   });
 
@@ -356,7 +363,8 @@ describe("the library matches the verified inventory", () => {
      * one the honest answer is "none, it comes from the framework".
      */
     const paper = TEMPLATE_SEEDS.filter((entry) => entry.provenance === undefined);
-    expect(paper).toHaveLength(17);
+    // Sixteen, plus the two offer letters and the MSB CA, which are paper forms.
+    expect(paper).toHaveLength(19);
 
     const framework = TEMPLATE_SEEDS.filter((entry) => entry.provenance !== undefined);
     expect(framework.map((entry) => entry.key)).toEqual(["follow-up-coaching"]);
@@ -370,7 +378,7 @@ describe("the library matches the verified inventory", () => {
     expect(framework[0]!.revisionNote).toContain("Framework-defined");
   });
 
-  it("builds them from six layouts, in the proportions the references showed", () => {
+  it("builds them from seven layouts, in the proportions the references showed", () => {
     const counts = TEMPLATE_SEEDS.reduce<Record<string, number>>((acc, entry) => {
       acc[entry.layoutFamily] = (acc[entry.layoutFamily] ?? 0) + 1;
       return acc;
@@ -390,6 +398,8 @@ describe("the library matches the verified inventory", () => {
       interview: 4,
       // The Resignation/Exit Form. Not a rung of the ladder, so not `corrective`.
       exit: 1,
+      // The two offer letters. Not an interview and not a rung.
+      offer: 2,
     });
   });
 
