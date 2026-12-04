@@ -1541,6 +1541,10 @@ describe("new flags default off and wrappers are inert", () => {
           // greys the two dates out with a note until that box is ticked. Exit form only (`exit-submission-rules.ts`);
           // every other field renders as before.
           ":(exclude)src/features/forms/document/responsive-form.tsx",
+          // MSB CA (Sun Tan City, December 2026): the paper view shows a fixed policy, a below-average
+          // answer, and a prior-CA list instead of the stored JSON. A field with none of those still
+          // types and prints its stored value, so every other form renders as before.
+          ":(exclude)src/features/forms/document/block-view.tsx",
           // The Woven access preview's duplicate-account flag (Pau, 28 Nov 2026: "Ok duplicate check"): one label and one
           // reason line for FLAG_SAME_NAME_ACCOUNT on the admin-only Woven Employee Sync page. No chat or form behaviour
           // changes, no flag involved.
