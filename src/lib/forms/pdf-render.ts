@@ -15,7 +15,12 @@ import {
 } from "./document";
 import { LEADING, PAGE, SIZE, pageLayout, type PageLayout } from "./paper";
 import { decodePng } from "./png";
-import { parsePriorMsbCaRows, withDerivedFieldValues } from "./msb-ca";
+import {
+  PRIOR_MSB_CA_NONE_KEY,
+  PRIOR_MSB_CA_NONE_OPTION,
+  parsePriorMsbCaRows,
+  withDerivedFieldValues,
+} from "./msb-ca";
 import { closingForDisplay } from "./required-closing";
 import { revisionMarkText, type RevisionMark } from "./revision-history";
 
@@ -591,19 +596,26 @@ function drawLetterText(
   sheet.y -= role === "bullet" ? 7 : role === "tight" ? 1 : 12;
 }
 
-/** A repeatable two-column list (prior MSB CAs). One blank row when nothing is stored, so the printed form still has the lines. */
+/**
+ * A repeatable two-column list (prior MSB CAs). One blank row when nothing is
+ * stored, so the printed form still has the lines to fill by hand. When None
+ * is ticked there is nothing to fill, and a blank row would print under a
+ * ticked "None in the last 3 months".
+ */
 function drawEntryList(
   sheet: Sheet,
   label: string,
   columns: readonly { key: string; label: string; input: "text" | "date" }[],
   raw: string,
+  placeholder: boolean,
 ): void {
+  const stored = parsePriorMsbCaRows(raw);
+  if (stored.length === 0 && !placeholder) return;
   for (const line of wrapText(label, sheet.layout.contentWidth, SIZE.label, LABEL_FONT)) {
     sheet.ensure(LEADING);
     sheet.text(line, sheet.layout.margin.left, SIZE.label, LABEL_FONT);
     sheet.y -= LEADING;
   }
-  const stored = parsePriorMsbCaRows(raw);
   const rows = stored.length > 0 ? stored : [{ detail: "", signed: "" }];
   const gutter = 10;
   const width = (sheet.layout.contentWidth - gutter * (columns.length - 1)) / columns.length;
@@ -710,7 +722,14 @@ function drawBlock(
     case "field": {
       sheet.ensure(LEADING + 8);
       if (block.field.entryList) {
-        drawEntryList(sheet, block.field.label, block.field.entryList.columns, values.values[block.field.key] ?? "");
+        const noneOn = (values.checked[PRIOR_MSB_CA_NONE_KEY] ?? []).includes(PRIOR_MSB_CA_NONE_OPTION);
+        drawEntryList(
+          sheet,
+          block.field.label,
+          block.field.entryList.columns,
+          values.values[block.field.key] ?? "",
+          !noneOn,
+        );
         sheet.y -= 4;
         break;
       }

@@ -33,7 +33,6 @@ import { shownHelp } from "@/lib/forms/required-fields";
 import {
   PRIOR_MSB_CA_NONE_KEY,
   PRIOR_MSB_CA_NONE_OPTION,
-  PRIOR_MSB_CA_ROWS_KEY,
   comparisonLabel,
   parsePriorMsbCaRows,
   serializePriorMsbCaRows,
@@ -211,6 +210,15 @@ function BlockField({
 
     case "field":
       if (block.field.entryList) {
+        /*
+         * NONE MEANS THERE IS NO ROW. The control otherwise always shows one
+         * blank row, and that blank row is what the printed form was drawing
+         * under a ticked None. Hiding it while None is on also means the blank
+         * inputs cannot write a value back and untick the box. Unticking shows
+         * the blank row again, because the stored list was cleared.
+         */
+        const noneOn = (values.checked[PRIOR_MSB_CA_NONE_KEY] ?? []).includes(PRIOR_MSB_CA_NONE_OPTION);
+        if (noneOn) return null;
         return (
           <EntryListControl
             field={block.field}
@@ -301,14 +309,13 @@ function BlockField({
                   checked={selected.includes(option.key)}
                   disabled={!mayTick}
                   onCheckedChange={() => {
+                    /*
+                     * The tick and the row clear are one update in the parent.
+                     * Clearing the rows from here as well re-applied the
+                     * pre-tick snapshot and the box never stayed checked
+                     * (production fill form, 4 Dec 2026).
+                     */
                     onToggle?.(block.key, option.key);
-                    if (
-                      block.key === PRIOR_MSB_CA_NONE_KEY &&
-                      option.key === PRIOR_MSB_CA_NONE_OPTION &&
-                      !selected.includes(option.key)
-                    ) {
-                      onValue?.(PRIOR_MSB_CA_ROWS_KEY, "");
-                    }
                   }}
                 />
                 <span className="min-w-0 break-words">{text(option.label)}</span>

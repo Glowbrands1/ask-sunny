@@ -1,6 +1,7 @@
 "use client";
 
 import { NOTICE_DATE_GATE, noticeDatesToClear } from "@/lib/forms/exit-submission-rules";
+import { PRIOR_MSB_CA_NONE_KEY, PRIOR_MSB_CA_NONE_OPTION, PRIOR_MSB_CA_ROWS_KEY } from "@/lib/forms/msb-ca";
 import * as React from "react";
 import Link from "next/link";
 import { AlertTriangle, Check, Download, ExternalLink, Loader2, PencilLine, Plus, Printer } from "lucide-react";
@@ -466,10 +467,19 @@ export function InlineForm({
     }, 50);
   }
 
-  function change(next: ResponsiveFormValues) {
-    setEdits(next);
-    // "Saved" must never survive a keystroke — it would be describing the
-    // previous state of the form.
+  /*
+   * ONE WRITE PER KEYSTROKE, READ FROM THE LATEST EDITS.
+   *
+   * Copying the `edits` closed over by this render, twice in the same click
+   * (tick None, then clear the prior-CA rows), let the second copy win, and
+   * that copy still had the box unticked. Production, 4 Dec 2026: click, the
+   * label, and Space all left "None in the last 3 months" aria-checked false,
+   * so the PDF printed an empty CA row. A recipe runs against the state the
+   * previous recipe just wrote. "Saved" must never survive a keystroke — it
+   * would be describing the previous state of the form.
+   */
+  function update(recipe: (current: ResponsiveFormValues) => ResponsiveFormValues) {
+    setEdits(recipe);
     setSave({ kind: "dirty" });
   }
 
@@ -850,10 +860,9 @@ export function InlineForm({
           missing={readOnly ? undefined : stillBlank}
           readOnly={readOnly}
           onValue={(key, value) =>
-            change({ ...edits, values: { ...edits.values, [key]: value } })
+            update((current) => ({ ...current, values: { ...current.values, [key]: value } }))
           }
           onToggle={(key, option) => {
-            const current = edits.checked[key] ?? [];
             /*
              * A YES / NO HOLDS ONE ANSWER: ticking one unticks the other, and
              * ticking the ticked one clears it back to unanswered. The save
@@ -863,21 +872,40 @@ export function InlineForm({
               loaded.version.document,
               loaded.instance.variantKey,
             ).some((group) => group.key === key && group.single);
-            const next = current.includes(option)
-              ? current.filter((entry) => entry !== option)
-              : single
-                ? [option]
-                : [...current, option];
-            /*
-             * Unticking "Submitted & Fulfilled Notice" clears the two notice
-             * dates: they are only entered with it ticked (Pau, 25 Nov 2026;
-             * `exit-submission-rules.ts`, which the save route applies too).
-             */
-            const cleared =
-              key === NOTICE_DATE_GATE.group
-                ? Object.fromEntries(noticeDatesToClear(next, edits.values).map((date) => [date, ""]))
-                : {};
-            change({ ...edits, values: { ...edits.values, ...cleared }, checked: { ...edits.checked, [key]: next } });
+            update((current) => {
+              const ticks = current.checked[key] ?? [];
+              const next = ticks.includes(option)
+                ? ticks.filter((entry) => entry !== option)
+                : single
+                  ? [option]
+                  : [...ticks, option];
+              /*
+               * Unticking "Submitted & Fulfilled Notice" clears the two notice
+               * dates: they are only entered with it ticked (Pau, 25 Nov 2026;
+               * `exit-submission-rules.ts`, which the save route applies too).
+               *
+               * Ticking "None in the last 3 months" clears the prior-CA rows in
+               * this same write. A second write from the checkbox used the
+               * pre-tick snapshot and turned the box straight back off.
+               */
+              const cleared =
+                key === NOTICE_DATE_GATE.group
+                  ? Object.fromEntries(noticeDatesToClear(next, current.values).map((date) => [date, ""]))
+                  : {};
+              const turningNoneOn =
+                key === PRIOR_MSB_CA_NONE_KEY &&
+                option === PRIOR_MSB_CA_NONE_OPTION &&
+                !ticks.includes(option);
+              return {
+                ...current,
+                values: {
+                  ...current.values,
+                  ...cleared,
+                  ...(turningNoneOn ? { [PRIOR_MSB_CA_ROWS_KEY]: "" } : {}),
+                },
+                checked: { ...current.checked, [key]: next },
+              };
+            });
           }}
         />
       </div>
