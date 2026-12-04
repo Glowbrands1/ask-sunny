@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { useState } from "react";
 import {
   CalendarCheck,
   FilePlus2,
@@ -11,7 +12,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 
-import { DASHBOARD_QUICK_ACTIONS } from "@/data/quick-actions";
+import { DASHBOARD_QUICK_ACTIONS, type QuickAction } from "@/data/quick-actions";
 import { demoRuntime } from "@/lib/demo/runtime";
 import { useSession } from "@/lib/session/session-context";
 
@@ -54,6 +55,7 @@ export const QUICK_ACTION_ICONS: Record<string, LucideIcon> = {
 export function JumpToRow() {
   const pathname = usePathname();
   const { can } = useSession();
+  const [openChoice, setOpenChoice] = useState<string | null>(null);
   if (pathname !== "/") return null;
 
   return (
@@ -82,12 +84,26 @@ export function JumpToRow() {
         const className =
           "inline-flex items-center gap-2 rounded-full bg-surface px-3.5 py-1.5 text-[11.5px] font-bold text-foreground shadow-soft transition-[transform,box-shadow] hover:-translate-y-px hover:shadow-raised";
 
+        if (action.choices && action.choices.length > 0) {
+          return (
+            <OfferLetterChoices
+              key={action.id}
+              action={action}
+              className={className}
+              open={openChoice === action.id}
+              onToggle={() => setOpenChoice(openChoice === action.id ? null : action.id)}
+            />
+          );
+        }
+
         const content = (
           <>
             <Icon className="size-3.5 shrink-0 text-gold-deep" aria-hidden />
             {action.label}
           </>
         );
+
+        if (!action.href) return null;
 
         return action.external ? (
           <a
@@ -107,5 +123,50 @@ export function JumpToRow() {
         );
       })}
     </nav>
+  );
+}
+
+/**
+ * A shortcut that asks which role before it opens a letter.
+ *
+ * The first pill matches the rest of the row: cream, gold file icon, bold
+ * label. Pressing it does not leave the page. The two roles appear beside it
+ * as the same kind of pill, without an icon, and each one opens Ask Sunny
+ * with that role's letter already requested.
+ */
+function OfferLetterChoices({
+  action,
+  className,
+  open,
+  onToggle,
+}: {
+  action: QuickAction;
+  className: string;
+  open: boolean;
+  onToggle: () => void;
+}) {
+  const Icon = QUICK_ACTION_ICONS[action.iconKey] ?? Sparkles;
+  return (
+    <span className="inline-flex flex-wrap items-center gap-2">
+      <button
+        type="button"
+        className={className}
+        aria-expanded={open}
+        aria-controls={`${action.id}-roles`}
+        onClick={onToggle}
+      >
+        <Icon className="size-3.5 shrink-0 text-gold-deep" aria-hidden />
+        {action.label}
+      </button>
+      {open ? (
+        <span id={`${action.id}-roles`} role="group" aria-label="Offer letter role" className="inline-flex flex-wrap gap-2">
+          {action.choices!.map((choice) => (
+            <Link key={choice.label} href={choice.href} className={className}>
+              {choice.label}
+            </Link>
+          ))}
+        </span>
+      ) : null}
+    </span>
   );
 }

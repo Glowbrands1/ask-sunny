@@ -27,11 +27,27 @@ import type { Permission } from "@/types";
 /** The Daily Stats shortcut's question: one read_stats answers (Daily Stats, and what to focus on). */
 export const DAILY_STATS_QUESTION = "Show me the most recent Daily Stats and what I need to focus on today";
 
+/** One role under a shortcut that has to ask before it opens a template. */
+export interface QuickActionChoice {
+  label: string;
+  /** Opens Ask Sunny with this request already sent, the same way a form shortcut does. */
+  href: string;
+}
+
 /** Quick actions on the Overview screen. */
 export interface QuickAction {
   id: string;
   label: string;
-  href: string;
+  /**
+   * Where the shortcut goes. Absent when the shortcut first asks a question
+   * and the answers are `choices`.
+   */
+  href?: string;
+  /**
+   * Shown after the shortcut is pressed, instead of leaving the page. Offer
+   * letter asks which role, and each choice opens that role's template.
+   */
+  choices?: readonly QuickActionChoice[];
   iconKey: string;
   external?: boolean;
   /**
@@ -57,6 +73,28 @@ export const DASHBOARD_QUICK_ACTIONS: QuickAction[] = [
      */
     href: `/chat?q=${encodeURIComponent("Create a coaching form.")}`,
     iconKey: "file-plus",
+  },
+  {
+    id: "qa-offer-letter",
+    label: "Offer letter",
+    /*
+     * THE ROLE FIRST. There are two letters, and the shortcut must not pick
+     * one. Pressing it asks Assistant Salon Director or Salon Director In
+     * Training; each answer is the same kind of chat request as the coaching
+     * shortcut, and that sentence names one template.
+     */
+    iconKey: "file-plus",
+    permission: "create_hiring_form",
+    choices: [
+      {
+        label: "Assistant Salon Director",
+        href: `/chat?q=${encodeURIComponent("Create an assistant salon director offer letter")}`,
+      },
+      {
+        label: "Salon Director In Training",
+        href: `/chat?q=${encodeURIComponent("Create a salon director in training offer letter")}`,
+      },
+    ],
   },
   {
     id: "qa-stats",

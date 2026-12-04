@@ -56,7 +56,7 @@ describe("offer letter templates", () => {
       kind: "explicit",
       templateKey: "sdit-offer-letter",
     });
-    expect(detectTemplateIntent("create an offer letter")).toEqual({ kind: "ambiguous" });
+    expect(detectTemplateIntent("create an offer letter")).toEqual({ kind: "ambiguous", family: "offer" });
   });
 
   it("keeps the benefits list and the acceptance in each letter's own words", () => {
