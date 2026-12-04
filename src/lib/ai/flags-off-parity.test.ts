@@ -1549,6 +1549,12 @@ describe("new flags default off and wrappers are inert", () => {
           // inside are placeholders"): the page calls notFound() while MANAGER_RESOURCES_ENABLED is off
           // (`src/config/manager-resources.ts`). That page only; no chat or form behaviour changes.
           ":(exclude)src/app/(app)/resources/page.tsx",
+          // Owner-approved by Pau Co, Dec 4 2026: offer letter templates + button
+          ":(exclude)src/components/shell/no-generic-create-form.test.ts",
+          ":(exclude)src/features/chat/form-picker.tsx",
+          ":(exclude)src/features/forms/document/block-view.tsx",
+          ":(exclude)src/features/forms/document/document-surface.tsx",
+          ":(exclude)src/features/forms/document/paper.tsx",
         ]),
       ).toBe("");
       // CHANGED ON PURPOSE (Pau, 23 Nov 2026, archiving removed): forms are Draft or Finalized only, so

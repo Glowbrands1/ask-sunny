@@ -4,6 +4,7 @@ import * as React from "react";
 
 import {
   blockAppliesToVariant,
+  fieldsForVariant,
   type FieldResponsibility,
   type FormBlock,
   type FormDocument,
@@ -70,6 +71,11 @@ export function DocumentSurface({
    * position would rewrite the wrong block the moment one reading hides a block
    * the other prints.
    */
+  const mergeFields = React.useMemo(
+    () => fieldsForVariant(doc, variant?.key ?? null),
+    [doc, variant?.key],
+  );
+
   const visible = React.useMemo(
     () =>
       doc.blocks
@@ -98,6 +104,7 @@ export function DocumentSurface({
             pageNumber={pageIndex + 1}
             pageCount={pagesWithIndices.length}
             margins={doc.style?.margins}
+            letterFooter={doc.style?.letterFooter}
           >
             <div className="space-y-[10px]" onClick={() => editing && onSelect?.(null)}>
               {page.blocks.map((entry) => (
@@ -121,6 +128,7 @@ export function DocumentSurface({
                     onValue={onValue}
                     onToggle={onToggle}
                     onEditBlock={(next) => onEditBlock?.(entry.index, next)}
+                    mergeFields={mergeFields}
                   />
                 </BlockShell>
               ))}

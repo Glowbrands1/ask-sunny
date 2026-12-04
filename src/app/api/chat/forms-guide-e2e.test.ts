@@ -292,8 +292,10 @@ describe("flag on: the answer is the published template", () => {
     "%s is the role's exact list",
     async (wording) => {
       const reply = await say(wording);
-      expect(reply.content).toContain("As a Salon Director you can create these 11 forms in Ask Sunny:");
+      expect(reply.content).toContain("As a Salon Director you can create these 13 forms in Ask Sunny:");
       expect(reply.content).toContain("- Corrective Action Form");
+      expect(reply.content).toContain("- Assistant Salon Director Offer Letter");
+      expect(reply.content).toContain("- Salon Director In Training Offer Letter");
       expect(reply.content).not.toContain("- SDIT EPP");
     },
   );

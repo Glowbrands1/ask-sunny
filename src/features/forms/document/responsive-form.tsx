@@ -14,7 +14,9 @@ import {
   answerStatementText,
   blockAppliesToVariant,
   displayDate,
+  fieldsForVariant,
   interpolate,
+  mergeFieldText,
   numberedListLines,
   withNumberedListLine,
   RESPONSIBILITY_LABEL,
@@ -101,6 +103,10 @@ export function ResponsiveForm({
     () => doc.blocks.filter((block) => blockAppliesToVariant(block, variant?.key ?? null)),
     [doc.blocks, variant?.key],
   );
+  const mergeFields = React.useMemo(
+    () => fieldsForVariant(doc, variant?.key ?? null),
+    [doc, variant?.key],
+  );
 
   return (
     <div className={cn("min-w-0 space-y-4", className)}>
@@ -115,6 +121,7 @@ export function ResponsiveForm({
           onValue={onValue}
           onToggle={onToggle}
           missing={missing ?? NONE_MISSING}
+          mergeFields={mergeFields}
         />
       ))}
     </div>
@@ -130,6 +137,7 @@ function BlockField({
   onValue,
   onToggle,
   missing,
+  mergeFields,
 }: {
   block: FormBlock;
   variant: FormVariant | null;
@@ -139,8 +147,9 @@ function BlockField({
   onValue?: (key: string, value: string) => void;
   onToggle?: (key: string, option: string) => void;
   missing: ReadonlySet<string>;
+  mergeFields: readonly Pick<FormField, "key" | "input">[];
 }) {
-  const text = (value: string) => interpolate(value, variant);
+  const text = (value: string) => mergeFieldText(value, variant, values.values, mergeFields);
 
   switch (block.kind) {
     /*

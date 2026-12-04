@@ -5,6 +5,7 @@ import { EMPLOYMENT_CHANGE_TEMPLATE_SEEDS } from "./employment-change-library";
 import { EXIT_TEMPLATE_SEEDS } from "./exit-library";
 import { HIRING_TEMPLATE_SEEDS } from "./hiring-library";
 import { HR_TEMPLATE_SEEDS, TEMPLATE_SEEDS } from "./library";
+import { OFFER_LETTER_TEMPLATE_SEEDS } from "./offer-letter-library";
 
 /**
  * ============================================================================
@@ -69,7 +70,13 @@ const catalogStrings = { where: "catalog", texts: strings(catalog) };
 describe("every Ask Sunny form seed is free of Buff City Soap content", () => {
   it("the walk covers every form library", () => {
     expect(TEMPLATE_SEEDS.map((seed) => seed.key).sort()).toEqual(
-      [...HR_TEMPLATE_SEEDS, ...EXIT_TEMPLATE_SEEDS, ...EMPLOYMENT_CHANGE_TEMPLATE_SEEDS, ...HIRING_TEMPLATE_SEEDS]
+      [
+        ...HR_TEMPLATE_SEEDS,
+        ...EXIT_TEMPLATE_SEEDS,
+        ...EMPLOYMENT_CHANGE_TEMPLATE_SEEDS,
+        ...HIRING_TEMPLATE_SEEDS,
+        ...OFFER_LETTER_TEMPLATE_SEEDS,
+      ]
         .map((seed) => seed.key)
         .sort(),
     );

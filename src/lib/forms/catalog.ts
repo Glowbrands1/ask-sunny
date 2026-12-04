@@ -80,6 +80,16 @@ export const FORM_CATEGORIES = [
       "Demotions and position transfers for people already on the team.",
   },
   {
+    /*
+     * BEFORE HIRING, which stays the last section. A category this build does
+     * not know still falls into the last one, and that has always been Hiring.
+     */
+    key: "offer_letters",
+    label: "Offer Letters",
+    blurb:
+      "One letter per role. Edit the pay, dates and bullets, then send it for approval.",
+  },
+  {
     key: "hiring",
     label: "Hiring & Interview Forms",
     blurb:
@@ -142,7 +152,9 @@ export type FormLayoutFamily =
   | "dmit_epp"
   | "interview"
   /** The Resignation/Exit Form. Not a rung of the performance ladder. */
-  | "exit";
+  | "exit"
+  /** Offer letters. One document per role, not a rung of the performance ladder. */
+  | "offer";
 
 /**
  * WHERE A TEMPLATE'S SCHEMA WAS READ FROM, WHEN IT WAS NOT A PAPER FORM.

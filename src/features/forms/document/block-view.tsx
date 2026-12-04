@@ -7,6 +7,7 @@ import { closingForDisplay } from "@/lib/forms/required-closing";
 import {
   answerStatementText,
   interpolate,
+  mergeFieldText,
   numberedListLines,
   withNumberedListLine,
   type CheckboxOption,
@@ -61,6 +62,11 @@ export interface BlockViewProps {
   onToggle?: (key: string, option: string) => void;
   /** `edit` mode: change the block's own static content. */
   onEditBlock?: (next: FormBlock) => void;
+  /**
+   * Fields a letter paragraph may fill from. Edit mode keeps the
+   * placeholders, so a template still shows `{{employee_name}}`.
+   */
+  mergeFields?: readonly Pick<FormField, "key" | "input">[];
 }
 
 const EMPTY: BlockValues = { values: {}, checked: {}, filledBy: {} };
@@ -251,8 +257,12 @@ export function BlockView({
   onValue,
   onToggle,
   onEditBlock,
+  mergeFields,
 }: BlockViewProps) {
-  const text = (raw: string) => interpolate(raw, variant);
+  const text = (raw: string) =>
+    mode === "edit" || !mergeFields
+      ? interpolate(raw, variant)
+      : mergeFieldText(raw, variant, values.values, mergeFields);
   const editing = mode === "edit";
 
   switch (block.kind) {

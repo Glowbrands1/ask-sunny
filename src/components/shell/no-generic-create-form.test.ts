@@ -51,8 +51,12 @@ describe("no generic Create a Form entry point", () => {
 
   it("no Overview shortcut leads to a form builder — a form shortcut opens the chat", () => {
     for (const action of DASHBOARD_QUICK_ACTIONS) {
-      expect(action.href, action.label).not.toMatch(/^\/forms/);
-      if (/form/i.test(action.label)) expect(action.href, action.label).toMatch(/^\/chat\?q=/);
+      const hrefs = [action.href, ...(action.choices ?? []).map((choice) => choice.href)].filter(
+        (href): href is string => typeof href === "string",
+      );
+      for (const href of hrefs) expect(href, action.label).not.toMatch(/^\/forms/);
+      if (/form/i.test(action.label) && action.href) expect(action.href, action.label).toMatch(/^\/chat\?q=/);
+      for (const choice of action.choices ?? []) expect(choice.href, choice.label).toMatch(/^\/chat\?q=/);
     }
   });
 

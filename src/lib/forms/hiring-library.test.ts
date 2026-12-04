@@ -548,6 +548,7 @@ describe("the Hiring & Interview category", () => {
       // The Resignation/Exit Form's own section, then the employment change forms.
       "Separation & Exit Forms",
       "Employment Change Forms",
+      "Offer Letters",
       "Hiring & Interview Forms",
     ]);
     // Ten HR forms now: the nine read from paper sources plus the
@@ -555,7 +556,8 @@ describe("the Hiring & Interview category", () => {
     expect(grouped[0].templates).toHaveLength(10);
     expect(grouped[1].templates).toHaveLength(1);
     expect(grouped[2].templates).toHaveLength(2);
-    expect(grouped[3].templates).toHaveLength(4);
+    expect(grouped[3].templates).toHaveLength(2);
+    expect(grouped[4].templates).toHaveLength(4);
   });
 
   it("leaves Coaching where it was", () => {

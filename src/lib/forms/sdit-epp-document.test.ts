@@ -291,6 +291,8 @@ describe("the rest of the library is where it was", () => {
     ).map((entry) => entry.key);
 
     expect(inline.sort()).toEqual([
+      // Offer letters: nothing on them is drafted; the manager edits the letter.
+      "asd-offer-letter",
       "coaching",
       "demotion",
       "dpoa",
@@ -298,6 +300,7 @@ describe("the rest of the library is where it was", () => {
       "policy-review",
       "position-transfer",
       "sdit-epp",
+      "sdit-offer-letter",
       // The Resignation/Exit Form, whose workflow shipped with it.
       "stc-exit",
       "tsd-epp",

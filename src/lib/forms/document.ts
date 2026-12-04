@@ -170,6 +170,12 @@ export interface FormField {
    * with the field optional.
    */
   required?: true;
+  /**
+   * What a new form of this template starts with. The person filling it in
+   * can change it; a draft is not stuck with it. Absent means the line
+   * starts blank.
+   */
+  defaultValue?: string;
 }
 
 export interface CheckboxOption {
@@ -177,7 +183,7 @@ export interface CheckboxOption {
   label: string;
 }
 
-export type FormBlock =
+type FormBlockShape =
   | { kind: "letterhead"; brand: string; title: string; variantKey?: string }
   | { kind: "section"; label: string; variantKey?: string }
   | { kind: "paragraph"; text: string; variantKey?: string }
@@ -338,6 +344,13 @@ export type FormBlock =
   | { kind: "reference"; label: string; body: string[]; variantKey?: string }
   | { kind: "acknowledgement"; text: string; variantKey?: string };
 
+/**
+ * A block the fill screen shows and the PDF does not (`screen`), or the
+ * letter the PDF prints (`print`). Absent means both, which is every block
+ * written before offer letters.
+ */
+export type FormBlock = FormBlockShape & { audience?: "screen" | "print" };
+
 /** One checkbox group, read as a sentence. */
 export interface AnswerStatementPart {
   /** The checkbox group this reads. Owned by that group, never by this block. */
@@ -443,6 +456,12 @@ export interface FormDocumentStyle {
    * dates. Display only: the stored value is always ISO. See `displayDate`.
    */
   dateFormat?: "iso" | "us";
+  /**
+   * A line in the bottom margin of every printed page, above the audit
+   * footer. Offer letters use the brand address. Absent everywhere else,
+   * so those pages print the footer they always have.
+   */
+  letterFooter?: string;
 }
 
 /**
@@ -533,6 +552,9 @@ function readField(raw: unknown, where: string): FormField {
       ? { minLines: raw.minLines }
       : {}),
     ...(raw.required === true ? { required: true as const } : {}),
+    ...(typeof raw.defaultValue === "string" && raw.defaultValue.trim() !== ""
+      ? { defaultValue: raw.defaultValue }
+      : {}),
   };
 }
 
@@ -576,6 +598,9 @@ function readStyle(raw: unknown): FormDocumentStyle | undefined {
   if (signatureLayout) style.signatureLayout = signatureLayout;
   const dateFormat = oneOf(raw.dateFormat, ["iso", "us"] as const, "dateFormat");
   if (dateFormat) style.dateFormat = dateFormat;
+  if (typeof raw.letterFooter === "string" && raw.letterFooter.trim() !== "") {
+    style.letterFooter = raw.letterFooter.trim();
+  }
 
   if (raw.logo !== undefined && raw.logo !== null) {
     if (!isRecord(raw.logo)) throw new FormDocumentError("style.logo: must be an object");
@@ -609,7 +634,7 @@ export function parseFormDocument(raw: unknown): FormDocument {
     seen.add(key);
   };
 
-  const parsed: FormBlock[] = blocks.map((block, index) => {
+  const builtBlocks: FormBlock[] = blocks.map((block, index) => {
     const where = `block ${index}`;
     if (!isRecord(block)) throw new FormDocumentError(`${where}: must be an object`);
     const kind = block.kind;
@@ -846,6 +871,14 @@ export function parseFormDocument(raw: unknown): FormDocument {
       default:
         throw new FormDocumentError(`${where}: unhandled block kind "${kind}"`);
     }
+  });
+  const parsed: FormBlock[] = builtBlocks.map((built, index) => {
+    const raw = blocks[index];
+    if (!isRecord(raw) || raw.audience === undefined || raw.audience === null) return built;
+    if (raw.audience !== "screen" && raw.audience !== "print") {
+      throw new FormDocumentError(`block ${index}: unknown audience "${String(raw.audience)}"`);
+    }
+    return { ...built, audience: raw.audience } as FormBlock;
   });
 
   for (const { key, where } of echoed) {
@@ -1144,6 +1177,71 @@ export function interpolate(text: string, variant: FormVariant | null): string {
     if (name === "roleAbbr") return variant.roleAbbr || match;
     if (name === "reviewedPosition") return variant.reviewedPosition || match;
     return match;
+  });
+}
+
+const LETTER_MONTHS = [
+  "January",
+  "February",
+  "March",
+  "April",
+  "May",
+  "June",
+  "July",
+  "August",
+  "September",
+  "October",
+  "November",
+  "December",
+] as const;
+
+function letterOrdinal(day: number): string {
+  const teen = day % 100;
+  if (teen >= 11 && teen <= 13) return `${day}th`;
+  switch (day % 10) {
+    case 1:
+      return `${day}st`;
+    case 2:
+      return `${day}nd`;
+    case 3:
+      return `${day}rd`;
+    default:
+      return `${day}th`;
+  }
+}
+
+/** An ISO date as an offer letter prints it: "June 30th, 2026". Anything else is unchanged. */
+export function letterDate(value: string): string {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value.trim());
+  if (!match) return value.trim();
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  if (month < 1 || month > 12 || day < 1 || day > 31) return value.trim();
+  return `${LETTER_MONTHS[month - 1]} ${letterOrdinal(day)}, ${match[1]}`;
+}
+
+/**
+ * Fills `{{field_key}}` from the form's own values.
+ *
+ * Only keys that are fields on this document. `{{role}}` and anything else
+ * stay as written, which is what an EPP with no variant chosen must keep
+ * showing. A blank field prints a blank line, never a sample.
+ */
+export function mergeFieldText(
+  text: string,
+  variant: FormVariant | null,
+  values: Readonly<Record<string, string | null | undefined>>,
+  fields: readonly Pick<FormField, "key" | "input">[],
+): string {
+  const base = interpolate(text, variant);
+  if (!base.includes("{{")) return base;
+  const byKey = new Map(fields.map((field) => [field.key, field]));
+  return base.replace(/\{\{(\w+)\}\}/g, (match, name: string) => {
+    const field = byKey.get(name);
+    if (!field) return match;
+    const raw = values[name];
+    if (typeof raw !== "string" || raw.trim() === "") return "________";
+    return field.input === "date" ? letterDate(raw) : raw.trim();
   });
 }
 
