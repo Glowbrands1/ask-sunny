@@ -2,6 +2,8 @@ import "server-only";
 
 import { getSupabaseAdmin } from "@/lib/supabase/server";
 
+import { classInboxEnabled, type ClassInboxBell } from "./class-inbox";
+import { scheduleClassInboxDelivery } from "./class-inbox.server";
 import { PINNED_REQUEST_KIND, pinnedIds, readPinnedIds } from "./pinned";
 import { safeNotificationHref, type AppNotification, type BellData, type NewNotification } from "./types";
 
@@ -40,18 +42,37 @@ function row(r: NotificationDb, pinned: boolean): AppNotification {
 
 export async function createNotifications(rows: NewNotification[]): Promise<void> {
   if (!rows.length) return;
-  const { error } = await getSupabaseAdmin()
-    .from("app_notifications")
-    .insert(
-      rows.map((n) => ({
-        recipient_email: normalise(n.recipientEmail),
-        kind: n.kind,
-        title: n.title.slice(0, 300),
-        body: n.body.slice(0, 2000),
-        href: safeNotificationHref(n.href),
-      })),
-    );
+  const inserted = rows.map((n) => ({
+    recipient_email: normalise(n.recipientEmail),
+    kind: n.kind,
+    title: n.title.slice(0, 300),
+    body: n.body.slice(0, 2000),
+    href: safeNotificationHref(n.href),
+  }));
+  const query = getSupabaseAdmin().from("app_notifications").insert(inserted);
+  /*
+   * CLASS INBOX, off unless CLASS_INBOX_WEBHOOKS_ENABLED. The post happens after this save and is not awaited, so a
+   * slow or dead webhook cannot fail or delay the bell. While the switch is off the insert is unchanged.
+   */
+  if (!classInboxEnabled()) {
+    const { error } = await query;
+    if (error) throw new Error(`Could not save the notification: ${error.message}`);
+    return;
+  }
+  const { data, error } = await query.select("recipient_email, kind, title, href, created_at");
   if (error) throw new Error(`Could not save the notification: ${error.message}`);
+  const returned = (Array.isArray(data) ? data : data ? [data] : []) as { created_at?: unknown }[];
+  const bells: ClassInboxBell[] = inserted.map((row, index) => {
+    const createdAt = returned[index]?.created_at;
+    return {
+      recipientEmail: row.recipient_email,
+      kind: row.kind,
+      title: row.title,
+      href: row.href,
+      createdAt: typeof createdAt === "string" && createdAt ? createdAt : new Date().toISOString(),
+    };
+  });
+  scheduleClassInboxDelivery(bells);
 }
 
 /** The newest notifications for one person, and how many are unread (pinned ones count as unread, see pinned.ts). */
