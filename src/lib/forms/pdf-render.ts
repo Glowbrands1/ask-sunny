@@ -1,6 +1,6 @@
 import { deflateSync } from "node:zlib";
 
-import { imageAssetBytes, resolveImageAsset } from "./assets";
+import { imageAssetBytes, resolveImageAsset, type ImageAsset } from "./assets";
 import {
   answerStatementText,
   displayDate,
@@ -260,6 +260,8 @@ interface Layout extends PageLayout {
   date: (value: string) => string;
   /** The brand address line, when this version is a letter. */
   letterFooter: string | null;
+  /** A full-width footer image replaces the address line. */
+  footerBanner: boolean;
   bodyFace: "sans" | "serif";
   letterFooterFace: "sans" | "serif";
   auditFooter: "standard" | "none";
@@ -274,6 +276,7 @@ function layoutFor(style: FormDocumentStyle | undefined): Layout {
     signatureLayout: style?.signatureLayout ?? "inline",
     date: (value) => displayDate(value, style),
     letterFooter: style?.letterFooter?.trim() || null,
+    footerBanner: Boolean(style?.footerBanner?.assetKey),
     bodyFace: style?.bodyFace === "serif" ? "serif" : "sans",
     letterFooterFace: style?.letterFooterFace === "serif" ? "serif" : "sans",
     auditFooter: style?.auditFooter === "none" ? "none" : "standard",
@@ -310,6 +313,13 @@ class Sheet {
   y: number;
   /** Points reserved under a full-width banner. Zero unless this version has one. */
   bannerClearance = 0;
+  /** Points reserved above a full-width footer image. Zero unless this version has one. */
+  footerClearance = 0;
+
+  /** The lowest the body may sit. A footer image raises it; otherwise the margin. */
+  contentFloor(): number {
+    return Math.max(this.layout.margin.bottom, this.footerClearance);
+  }
 
   constructor(readonly layout: Layout) {
     this.y = this.contentTop();
@@ -337,7 +347,7 @@ class Sheet {
 
   /** Starts a new page when the next thing would not fit above the footer. */
   ensure(height: number): void {
-    if (this.y - height < this.layout.margin.bottom) this.newPage();
+    if (this.y - height < this.contentFloor()) this.newPage();
   }
 
   /**
@@ -350,8 +360,8 @@ class Sheet {
    * flow and break as before, so this can never loop.
    */
   keepWhole(height: number): void {
-    if (this.y - height >= this.layout.margin.bottom) return;
-    const page = PAGE.height - this.layout.margin.top - this.layout.margin.bottom;
+    if (this.y - height >= this.contentFloor()) return;
+    const page = this.contentTop() - this.contentFloor();
     if (height > page) return;
     this.newPage();
   }
@@ -1273,7 +1283,7 @@ function drawFooter(sheet: Sheet, meta: RenderMeta): void {
       if (sheet.layout.draftMark === "watermark" && meta.status === "draft") {
         page.ops.unshift({ draw: draftWatermark() });
       }
-      if (!sheet.layout.letterFooter) return;
+      if (sheet.layout.footerBanner || !sheet.layout.letterFooter) return;
       const brand = asciiOnly(sheet.layout.letterFooter);
       const serif = sheet.layout.letterFooterFace === "serif";
       const size = serif ? 9 : SIZE.footer;
@@ -1570,6 +1580,57 @@ export function renderFormPdf(
   );
 }
 
+/** A letterhead or footer band, edge to edge, on every page. */
+function placeEdgeBanner(sheet: Sheet, asset: ImageAsset, edge: "top" | "bottom"): void {
+  const bytes = imageAssetBytes(asset);
+  const gap = 14;
+  const drawWidth = PAGE.width;
+  const drawHeight = (asset.height / asset.width) * drawWidth;
+  const y = edge === "top" ? PAGE.height - drawHeight : 0;
+  if (asset.encoding === "jpeg") {
+    if (edge === "top") {
+      sheet.bannerClearance = drawHeight + gap;
+      sheet.y = sheet.contentTop();
+    } else {
+      sheet.footerClearance = drawHeight + gap;
+    }
+    sheet.place({
+      width: asset.width,
+      height: asset.height,
+      rgb: new Uint8Array(),
+      jpeg: bytes,
+      repeat: true,
+      x: 0,
+      y,
+      drawWidth,
+      drawHeight,
+    });
+    return;
+  }
+  let decoded;
+  try {
+    decoded = decodePng(bytes);
+  } catch {
+    return;
+  }
+  if (edge === "top") {
+    sheet.bannerClearance = drawHeight + gap;
+    sheet.y = sheet.contentTop();
+  } else {
+    sheet.footerClearance = drawHeight + gap;
+  }
+  sheet.place({
+    width: decoded.width,
+    height: decoded.height,
+    rgb: decoded.rgb,
+    repeat: true,
+    x: 0,
+    y,
+    drawWidth,
+    drawHeight,
+  });
+}
+
 function placeLogo(sheet: Sheet, style: FormDocumentStyle | undefined): void {
   const logo = style?.logo;
   if (!logo) return;
@@ -1578,23 +1639,10 @@ function placeLogo(sheet: Sheet, style: FormDocumentStyle | undefined): void {
   if (!asset) return;
 
   if (logo.placement === "banner") {
-    if (asset.encoding !== "jpeg") return;
-    const drawWidth = PAGE.width;
-    const drawHeight = (asset.height / asset.width) * drawWidth;
-    const gap = 18;
-    sheet.bannerClearance = drawHeight + gap;
-    sheet.y = sheet.contentTop();
-    sheet.place({
-      width: asset.width,
-      height: asset.height,
-      rgb: new Uint8Array(),
-      jpeg: imageAssetBytes(asset),
-      repeat: true,
-      x: 0,
-      y: PAGE.height - drawHeight,
-      drawWidth,
-      drawHeight,
-    });
+    placeEdgeBanner(sheet, asset, "top");
+    const footerKey = style?.footerBanner?.assetKey;
+    const footer = footerKey ? resolveImageAsset(footerKey) : null;
+    if (footer) placeEdgeBanner(sheet, footer, "bottom");
     return;
   }
 

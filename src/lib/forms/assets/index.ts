@@ -1,3 +1,5 @@
+import { JBA_LETTERHEAD_FOOTER } from "./jba-letterhead-footer";
+import { JBA_LETTERHEAD_HEADER } from "./jba-letterhead-header";
 import { STC_LETTERHEAD } from "./stc-letterhead";
 import { SUN_TAN_CITY_LOGO } from "./sun-tan-city-logo";
 
@@ -42,6 +44,8 @@ export interface ImageAsset {
 const REGISTRY: Record<string, ImageAsset> = {
   [SUN_TAN_CITY_LOGO.key]: SUN_TAN_CITY_LOGO,
   [STC_LETTERHEAD.key]: STC_LETTERHEAD,
+  [JBA_LETTERHEAD_HEADER.key]: JBA_LETTERHEAD_HEADER,
+  [JBA_LETTERHEAD_FOOTER.key]: JBA_LETTERHEAD_FOOTER,
 };
 
 /** Every approved asset, for tests and for an administrator's picker. */

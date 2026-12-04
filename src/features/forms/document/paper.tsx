@@ -25,7 +25,10 @@ export function Sheet({
   pageCount,
   margins,
   letterFooter,
-  banner,
+  bannerSrc,
+  bannerHeight,
+  footerSrc,
+  footerHeight,
   footerFace,
   hidePageCount,
   className,
@@ -40,16 +43,20 @@ export function Sheet({
   margins?: "standard" | "wide";
   /** The brand address, when this version is a letter. Sits above the page count. */
   letterFooter?: string;
-  /** Full-width letterhead, edge to edge, on this page. */
-  banner?: boolean;
+  /** Full-width letterhead image, edge to edge. Height is in points. */
+  bannerSrc?: string;
+  bannerHeight?: number;
+  /** Full-width footer image, edge to edge. Height is in points. */
+  footerSrc?: string;
+  footerHeight?: number;
   footerFace?: "sans" | "serif";
   /** A letter has no "Page n of m" line. */
   hidePageCount?: boolean;
   className?: string;
 }) {
   const MARGIN_PX = marginPx(margins);
-  // The banner is 1275×200 drawn across the 612pt page, plus a gap before the date.
-  const bannerTop = banner ? px(96 + 18) : MARGIN_PX.top;
+  const bannerTop = bannerHeight != null ? px(bannerHeight + 14) : MARGIN_PX.top;
+  const footerPad = footerHeight != null ? px(footerHeight + 14) : MARGIN_PX.bottom;
   return (
     <div
       data-form-page={pageNumber}
@@ -61,19 +68,19 @@ export function Sheet({
         width: PAGE_PX.width,
         minHeight: PAGE_PX.height,
         paddingTop: bannerTop,
-        paddingBottom: MARGIN_PX.bottom,
+        paddingBottom: footerPad,
         paddingLeft: MARGIN_PX.left,
         paddingRight: MARGIN_PX.right,
       }}
     >
-      {banner ? (
+      {bannerSrc && bannerHeight != null ? (
         <div
           aria-hidden
-          data-letterhead="/brand/stc-letterhead.jpg"
+          data-letterhead={bannerSrc}
           className="pointer-events-none absolute top-0 left-0 w-full"
           style={{
-            height: px(96),
-            backgroundImage: 'url("/brand/stc-letterhead.jpg")',
+            height: px(bannerHeight),
+            backgroundImage: `url("${bannerSrc}")`,
             backgroundSize: "100% 100%",
           }}
         />
@@ -85,7 +92,18 @@ export function Sheet({
         is the page you get. Positioned inside the bottom margin, not in the
         content flow, so adding a block never pushes it around.
       */}
-      {letterFooter ? (
+      {footerSrc && footerHeight != null ? (
+        <div
+          aria-hidden
+          data-letterfoot={footerSrc}
+          className="pointer-events-none absolute right-0 bottom-0 left-0 w-full"
+          style={{
+            height: px(footerHeight),
+            backgroundImage: `url("${footerSrc}")`,
+            backgroundSize: "100% 100%",
+          }}
+        />
+      ) : letterFooter ? (
         <p
           className={cn(
             "absolute right-0 left-0 text-center",

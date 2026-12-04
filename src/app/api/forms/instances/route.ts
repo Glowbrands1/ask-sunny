@@ -743,6 +743,7 @@ export async function POST(request: Request) {
       locationName,
       createdBy: actor.id,
       createdByRole: actor.role,
+      createdByName: actor.displayName,
       source: body.source === "ask_sunny" ? "ask_sunny" : "manual",
       // A real calendar day or nothing, in which case the form is dated today.
       formDate: isIsoCalendarDate(body.formDate) ? body.formDate : undefined,

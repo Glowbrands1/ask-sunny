@@ -1,3 +1,4 @@
+import { letterLocation } from "./offer-letter-locations";
 import { withPayrollAmountField } from "./payroll-amount-field";
 
 /**
@@ -499,6 +500,11 @@ export interface FormDocumentStyle {
    * so those pages print the footer they always have.
    */
   letterFooter?: string;
+  /**
+   * A full-width image in place of the address line, on every page.
+   * Offer letters use the JB & Associates footer band. Absent means no image.
+   */
+  footerBanner?: { assetKey: string };
   /** Absent means Helvetica, which is every form that does not set this. */
   bodyFace?: "sans" | "serif";
   /** Absent means the same Helvetica as the audit footer. */
@@ -690,6 +696,12 @@ function readStyle(raw: unknown): FormDocumentStyle | undefined {
   if (draftMark) style.draftMark = draftMark;
   if (typeof raw.letterFooter === "string" && raw.letterFooter.trim() !== "") {
     style.letterFooter = raw.letterFooter.trim();
+  }
+  if (raw.footerBanner !== undefined && raw.footerBanner !== null) {
+    if (!isRecord(raw.footerBanner) || typeof raw.footerBanner.assetKey !== "string" || raw.footerBanner.assetKey.length === 0) {
+      throw new FormDocumentError("style.footerBanner: needs an assetKey");
+    }
+    style.footerBanner = { assetKey: raw.footerBanner.assetKey };
   }
 
   if (raw.logo !== undefined && raw.logo !== null) {
@@ -1342,7 +1354,11 @@ export function mergeFieldText(
     if (!field) return match;
     const raw = values[name];
     if (typeof raw !== "string" || raw.trim() === "") return "________";
-    return field.input === "date" ? letterDate(raw) : raw.trim();
+    if (field.input === "date") return letterDate(raw);
+    // Offer letters (the only documents that print {{location}}) name the
+    // store in the opening and again on the bonus line. The state and the
+    // place come from that store's record.
+    return field.key === "location" ? letterLocation(raw) : raw.trim();
   });
 }
 
