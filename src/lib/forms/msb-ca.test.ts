@@ -44,6 +44,8 @@ const {
   MSB_CA_METRICS,
   MSB_CA_POLICY,
   comparisonLabel,
+  readMsbCaFromManagerWords,
+  templateKeyForRequest,
   isBelowAverage,
   metricComparisons,
   msbCaDocument,
@@ -425,6 +427,46 @@ describe("print", () => {
     expect(text).toContain("Yes");
     expect(text).not.toMatch(/policy manual/i);
     expect(text).not.toMatch(/\bJBA\b/);
+  });
+});
+
+describe("the chat loop reads the MSB CA from its own template", () => {
+  const SAID = "write an MSB CA for Quinn Harlow, she missed spa and PPTA";
+
+  it("opens the MSB CA for that sentence and leaves a generic CA on the Corrective Action Form", () => {
+    expect(templateKeyForRequest(SAID, "dpoa")).toBe("msb-ca");
+    expect(templateKeyForRequest("create a CA for Quinn Harlow, she was late", "msb-ca")).toBe("dpoa");
+    expect(templateKeyForRequest("her PPTA final was 8", "msb-ca")).toBe("msb-ca");
+  });
+
+  it("fills the account and names the score rows, and does not invent numbers", () => {
+    const read = readMsbCaFromManagerWords(msbCaDocument(), SAID, FORM_DATE);
+    expect(read.values.observation).toMatch(/missed spa and PPTA/i);
+    expect(read.values.ppta_final).toBeUndefined();
+    expect(read.values.spa_pct_final).toBeUndefined();
+    expect(read.scores.filter((row) => row.named).map((row) => row.label)).toEqual(["PPTA", "Spa %"]);
+    expect(read.stillNeeded.map((row) => row.key)).toEqual(
+      expect.arrayContaining(["prior_month_coachings", "prior_msb_cas", "ppta_final", "spa_pct_final"]),
+    );
+  });
+
+  it("writes Final and Co. Avg only from numbers the manager typed, and a signed prior CA", () => {
+    const said = [
+      "write an MSB CA for Quinn Harlow, she missed spa and PPTA.",
+      "PPTA final 8 co avg 12. Spa final 6% company average 14%.",
+      "Coaching — signed 11/03/2026",
+      "Coaching — signed 11/18/2026",
+      "Verbal MSB CA signed 2026-09-04",
+    ].join("\n");
+    const read = readMsbCaFromManagerWords(msbCaDocument(), said, FORM_DATE);
+    expect(read.values.ppta_final).toBe("8");
+    expect(read.values.ppta_co_avg).toBe("12");
+    expect(read.values.spa_pct_final).toBe("6%");
+    expect(read.values.spa_pct_co_avg).toBe("14%");
+    expect(read.values.prior_month_coachings).toMatch(/11\/03\/2026/);
+    expect(read.values.prior_msb_cas).toMatch(/2026-09-04/);
+    expect(read.stillNeeded.map((row) => row.key)).not.toContain("prior_month_coachings");
+    expect(read.stillNeeded.map((row) => row.key)).not.toContain("ppta_final");
   });
 });
 

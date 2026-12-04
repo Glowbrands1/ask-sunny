@@ -751,6 +751,13 @@ export interface ChatFormProposal {
    */
   priorActions?: string | null;
   /**
+   * Values read from this template's own fields (the MSB CA's coachings, prior
+   * CAs and scores). Create writes a value only when that field is on the form.
+   */
+  templateFieldValues?: Record<string, string>;
+  /** Checkbox groups read the same way (None in the last 3 months). */
+  templateChecked?: Record<string, string[]>;
+  /**
    * The agent loop's Corrective Action card could not read this person's forms on file (audit, 28 Nov 2026): Create
    * never writes "N/A" into Prior actions for it, and the box is left for the manager to check.
    */

@@ -70,6 +70,8 @@ import { currentFormRequestText } from "@/lib/forms/current-request";
 import { authorizeInstance, InstanceNotVisibleError } from "@/lib/forms/instance-scope";
 import { readPriorFormsOnFile } from "@/lib/forms/prior-forms";
 import {
+  checkboxGroupsForVariant,
+  parseFormDocument,
   parseFormVariants,
   interpolate,
   objectiveRowFields,
@@ -368,6 +370,10 @@ interface DraftBody {
    * (QA, 20 Nov 2026; c198, `withCardTimes`) and every fact on it (QA's live test of #1121, f061, `account-facts-kept.ts`).
    */
   cardAccount?: string;
+  /** Field values the loop read from this template's own definition (MSB CA coachings, prior CAs, scores). */
+  cardTemplateValues?: Record<string, string>;
+  /** Checkbox groups read the same way. */
+  cardTemplateChecked?: Record<string, string[]>;
   /**
    * SAME_FORM_COPY_NEW_PERSON_ENABLED: the form the card was asked to copy
    * ("the same draft that we did with <name>"). Re-checked: this account's
@@ -3044,6 +3050,24 @@ async function postFormsDraft(request: Request, context: { params: Promise<{ id:
       : null;
     if (body.cardFromLoop === true && cardPriorActions && !keeps("prior_actions") && fields.some((field) => field.key === "prior_actions")) {
       draftedPayload.values = { ...draftedPayload.values, prior_actions: cardPriorActions.slice(0, 600) };
+    }
+    if (body.cardFromLoop === true && body.cardTemplateValues) {
+      const written: Record<string, string> = {};
+      for (const [key, value] of Object.entries(body.cardTemplateValues)) {
+        if (typeof value !== "string" || value.trim() === "" || keeps(key)) continue;
+        if (!fields.some((field) => field.key === key)) continue;
+        written[key] = value.slice(0, 2_000);
+      }
+      if (Object.keys(written).length > 0) draftedPayload.values = { ...draftedPayload.values, ...written };
+    }
+    if (body.cardFromLoop === true && body.cardTemplateChecked) {
+      const groups = new Set(checkboxGroupsForVariant(parseFormDocument(loaded.version.document), loaded.instance.variantKey).map((group) => group.key));
+      const ticks: Record<string, string[]> = {};
+      for (const [key, value] of Object.entries(body.cardTemplateChecked)) {
+        if (!Array.isArray(value) || !groups.has(key) || keeps(key)) continue;
+        ticks[key] = value.filter((option) => typeof option === "string");
+      }
+      if (Object.keys(ticks).length > 0) draftedPayload.checked = { ...draftedPayload.checked, ...ticks };
     }
     // The citation line above is rebuilt from the cited sections; the card's Other goes back on it.
     if (cardOtherOnViolated && typeof draftedPayload.values.policy_violated === "string") {

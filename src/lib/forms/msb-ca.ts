@@ -1,3 +1,4 @@
+import { detectTemplateIntent } from "./template-intent";
 import { BRAND, field } from "./catalog";
 import { datesInText } from "./form-date-answer";
 import {
@@ -551,4 +552,122 @@ export function msbCaDocument(): FormDocument {
 /** The fixed policy field, when this document has one. */
 export function fixedPolicyValue(fields: readonly FormField[]): string | null {
   return fields.find((field) => field.key === "policy_violated")?.fixedValue ?? null;
+}
+
+/**
+ * The template the manager's own words name, ahead of the model's guess.
+ * "Write an MSB CA for …" is this form. "Create a CA" stays the Corrective Action Form.
+ */
+export function templateKeyForRequest(question: string, modelKey: string): string {
+  const spoken = detectTemplateIntent(question);
+  if (spoken.kind === "explicit" && spoken.templateKey === MSB_CA_TEMPLATE_KEY) return MSB_CA_TEMPLATE_KEY;
+  const genericCa =
+    (spoken.kind === "explicit" && spoken.templateKey === "dpoa") ||
+    (spoken.kind === "corrective_action" && spoken.requestedCreation);
+  if (genericCa && modelKey === MSB_CA_TEMPLATE_KEY) return "dpoa";
+  return modelKey;
+}
+
+export interface MsbScoreRow {
+  readonly label: string;
+  readonly named: boolean;
+  readonly final: string | null;
+  readonly average: string | null;
+}
+
+export interface MsbCaFromRequest {
+  readonly values: Record<string, string>;
+  readonly checked: Record<string, string[]>;
+  /** Sections and score rows the template still needs the manager to give. */
+  readonly stillNeeded: { key: string; label: string }[];
+  readonly scores: MsbScoreRow[];
+}
+
+function toSignedIso(raw: string): string | null {
+  if (/^\d{4}-\d{2}-\d{2}$/.test(raw)) return raw;
+  const us = /^(\d{1,2})\/(\d{1,2})\/(\d{2,4})$/.exec(raw);
+  if (!us) return null;
+  const year = us[3]!.length === 2 ? `20${us[3]}` : us[3]!;
+  return `${year}-${us[1]!.padStart(2, "0")}-${us[2]!.padStart(2, "0")}`;
+}
+
+function escapedLabel(label: string): string {
+  return label.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+function metricNamed(text: string, label: string): boolean {
+  const word = label.replace(/\s*%$/, "").trim();
+  return new RegExp(`\\b${escapedLabel(word)}\\b`, "i").test(text);
+}
+
+function numbersBeside(text: string, label: string): { final: string | null; average: string | null } {
+  const word = label.replace(/\s*%$/, "").trim();
+  const number = "(\\d+(?:\\.\\d+)?%?)";
+  const finalPattern = new RegExp(`(?:final|was|of|:)\\s*${number}|\\b${number}\\s*(?:final|/)`, "i");
+  const averagePattern = new RegExp(`(?:co\\.?\\s*avg(?:erage)?|company\\s+average|avg)\\s*[:=]?\\s*${number}|/\\s*${number}`, "i");
+  let final: string | null = null;
+  let average: string | null = null;
+  for (const match of text.matchAll(new RegExp(`\\b${escapedLabel(word)}\\b[^\\n]{0,90}`, "gi"))) {
+    const window = match[0];
+    const foundFinal = finalPattern.exec(window);
+    const foundAverage = averagePattern.exec(window);
+    if (foundFinal) final = foundFinal[1] ?? foundFinal[2] ?? null;
+    if (foundAverage) average = foundAverage[1] ?? foundAverage[2] ?? null;
+  }
+  return { final, average };
+}
+
+/**
+ * What this MSB CA's own fields can take from the manager's words.
+ * Field keys and labels come from the document. Numbers are written only when
+ * the manager wrote them beside that metric. Anything else stays for them to give.
+ */
+export function readMsbCaFromManagerWords(document: FormDocument, text: string, formDate?: string | null): MsbCaFromRequest {
+  const fields = fieldsForVariant(document, null);
+  const values: Record<string, string> = {};
+  const checked: Record<string, string[]> = {};
+  const stillNeeded: { key: string; label: string }[] = [];
+
+  const account = text.replace(/^.*?\bmsb\s+(?:c\.?a\.?|corrective\s+actions?)\b(?:\s+for\s+[^,.]{0,80})?[,:]?\s*/i, "").trim();
+  if (account && fields.some((field) => field.key === "observation")) values.observation = account;
+
+  const coaching = fields.find((field) => field.key === PRIOR_MONTH_COACHINGS_KEY);
+  if (coaching) {
+    const lines = text
+      .split(/\n+/)
+      .map((line) => line.trim())
+      .filter((line) => /\bcoach/i.test(line) && /\d{1,2}\/\d{1,2}/.test(line));
+    const dated = formDate ? previousMonthCoachingDates(lines.join("\n"), formDate) : lines;
+    if (lines.length > 0 && dated.length >= PRIOR_MONTH_COACHINGS_MINIMUM) values[coaching.key] = lines.join("\n");
+    else stillNeeded.push({ key: coaching.key, label: coaching.label });
+  }
+
+  const prior = fields.find((field) => field.key === PRIOR_MSB_CA_ROWS_KEY);
+  if (prior) {
+    if (/\b(?:no|none)\b[^.\n]{0,40}\b(?:last\s+3\s+months|prior\s+msb|msb\s+c\.?a\.?s?)\b/i.test(text) || /\bnone in the last 3 months\b/i.test(text)) {
+      checked[PRIOR_MSB_CA_NONE_KEY] = [PRIOR_MSB_CA_NONE_OPTION];
+    } else {
+      const row = [...text.matchAll(/([^.\n]{0,80}?)\bsigned\s+(\d{4}-\d{2}-\d{2}|\d{1,2}\/\d{1,2}\/\d{2,4})/gi)]
+        .map((match) => ({ detail: (match[1] ?? "").replace(/\s+/g, " ").trim(), iso: toSignedIso(match[2] ?? "") }))
+        .find((entry) => entry.iso && /\bmsb\b/i.test(entry.detail));
+      if (row?.iso) {
+        values[prior.key] = serializePriorMsbCaRows([{ detail: row.detail, signed: row.iso }]);
+      } else {
+        stillNeeded.push({ key: prior.key, label: "Prior MSB CAs (last 3 months)" });
+      }
+    }
+  }
+
+  const scores: MsbScoreRow[] = MSB_CA_METRICS.filter((metric) => fields.some((field) => field.key === metricFinalKey(metric.key))).map((metric) => {
+    const named = metricNamed(text, metric.label);
+    const numbers = named ? numbersBeside(text, metric.label) : { final: null, average: null };
+    if (numbers.final) values[metricFinalKey(metric.key)] = numbers.final;
+    if (numbers.average) values[metricAverageKey(metric.key)] = numbers.average;
+    if (!numbers.final || !numbers.average) {
+      stillNeeded.push({ key: metricFinalKey(metric.key), label: `${metric.label} — Final and Co. Avg` });
+    }
+    return { label: metric.label, named, final: numbers.final, average: numbers.average };
+  });
+
+  return { values, checked, stillNeeded, scores };
 }
