@@ -26,6 +26,7 @@ import { AFFIRMATIVE, displayName, editDistance, matchEmployeeName, nameConfirma
 import { offRosterTyped } from "@/lib/forms/roster-only-names";
 import { detectTemplateIntent } from "@/lib/forms/template-intent";
 import { offerLetterTurn } from "./offer-letter-card";
+import { MSB_CA_POLICY, MSB_CA_TEMPLATE_KEY, msbCaDocument, readMsbCaFromManagerWords, templateKeyForRequest } from "@/lib/forms/msb-ca";
 import { checkboxGroupsForVariant, parseFormDocument } from "@/lib/forms/document";
 import { draftableCheckboxGroups, draftableFields } from "@/lib/forms/responsibility";
 import { readSalonMentions, rosterSalonName } from "@/lib/forms/salon-mention";
@@ -4184,7 +4185,7 @@ const DATE = /^\d{4}-\d{2}-\d{2}$/;
 const ACCOUNT_FORMS = {
   has: (key: string): boolean => {
     const { corrective, coaching, followUpCoaching } = appConfig().formKeys;
-    return key === corrective || key === coaching || key === followUpCoaching;
+    return key === corrective || key === coaching || key === followUpCoaching || key === MSB_CA_TEMPLATE_KEY;
   },
 };
 
@@ -4382,7 +4383,7 @@ export async function proposeForm(
       reason_code: "advice_not_form", error: "The manager asked for advice, not a form: answer it now in your reply (practical steps, a short checklist, a sample script or role-play where it helps, citing the manual where a policy applies). Propose no card and never ask who a form is for. You may offer the form in one closing line; propose it only when the manager asks for it.",
     };
   }
-  const key = typeof input.template_key === "string" ? input.template_key.trim() : "";
+  const key = templateKeyForRequest(context.question, typeof input.template_key === "string" ? input.template_key.trim() : "");
   const templates = await creatableTemplates(context.actor.role).catch(() => null);
   if (!templates) return { reason_code: "read_failed", error: "The forms library could not be read just now." };
   const template = templates.find((row) => row.key === key);
@@ -6234,6 +6235,24 @@ export async function proposeForm(
     }
   }
   /*
+   * MSB CA is filled from its own template (Pau, 4 Dec 2026: the loop picks this up from the form).
+   * The document's fields decide what can be written. Numbers land only when the manager wrote them.
+   * Coachings, prior MSB CAs and the scores table stay listed until they are complete.
+   */
+  const fromTemplate = template.key === MSB_CA_TEMPLATE_KEY
+    ? readMsbCaFromManagerWords(
+        template.currentVersion?.document ? parseFormDocument(template.currentVersion.document) : msbCaDocument(),
+        `${requestWords}\n${whatHappened}`,
+        card.formDate ?? today,
+      )
+    : null;
+  if (fromTemplate) {
+    card.templateFieldValues = fromTemplate.values;
+    if (Object.keys(fromTemplate.checked).length > 0) card.templateChecked = fromTemplate.checked;
+    if (!card.issue && fromTemplate.values.observation) card.issue = fromTemplate.values.observation;
+    card.policyLine = MSB_CA_POLICY;
+  }
+  /*
    * THE JOB TITLE IS THIS PERSON'S (TITLE_OF_THE_EMPLOYEE, TITLE_NOT_SPEAKERS_MANAGER, EXIT_OTHER_PERSON_NOT_SUBJECT;
    * parity gaps #33, #34, #39): from the roster row's Woven title, never read off the whole chat, where it can be the
    * manager's ("my DM told me"), a coworker's or a letter signer's. A name not on the roster gets none; the manager fills it.
@@ -6867,6 +6886,16 @@ export async function proposeForm(
       ...(template.key === appConfig().formKeys.exit ? { how_resigned: card.exitMethod ?? null } : {}),
       prior_actions: priorActions,
       policy: policyLine,
+      ...(fromTemplate
+        ? {
+            from_template: {
+              filled: Object.entries(fromTemplate.values).map(([key, value]) => ({ key, value })),
+              still_needed: fromTemplate.stillNeeded,
+              scores: fromTemplate.scores,
+              note: "These are this form's own fields. Ask for every still_needed row (previous-month coachings with the date signed, a prior MSB CA with the date signed or None, and Final and Co. Avg for each score). Policy Violated is Standards of Conduct. Do not cite a policy manual.",
+            },
+          }
+        : {}),
       create_offered: card.supportsInlineDraft,
     },
     facts,

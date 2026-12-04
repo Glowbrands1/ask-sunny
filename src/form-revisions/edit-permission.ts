@@ -22,6 +22,7 @@ import type { Permission } from "@/types";
 export const EDIT_PERMISSION_BY_TEMPLATE: Readonly<Record<string, Permission>> = {
   "Coaching Form": "create_coaching_form",
   "Corrective Action Form": "create_corrective_action",
+  "MSB CA": "create_corrective_action",
   "Policy Review": "create_policy_review",
   "SDIT EPP": "create_epp",
   "TSD EPP": "create_epp",

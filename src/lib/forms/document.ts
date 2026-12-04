@@ -171,9 +171,28 @@ export interface FormField {
    */
   required?: true;
   /**
+   * THE VALUE THIS FIELD ALWAYS HOLDS. Not editable. The MSB CA's Policy
+   * Violated is Standards of Conduct. Absent on every field that predates it.
+   */
+  fixedValue?: string;
+  /**
+   * FILLED BY COMPARING TWO OTHER FIELDS, not typed. `below` is Yes when the
+   * left field's number is strictly lower than the right field's. The screen
+   * and the PDF both read it through `withDerivedFieldValues`.
+   */
+  compares?: { left: string; right: string; relation: "below" };
+  /**
+   * A REPEATABLE LIST stored as JSON on this one field. Each row is an object
+   * whose keys are `columns`. The fill screen adds and removes rows; the PDF
+   * prints them as a table. Absent on every field that is a single line.
+   */
+  entryList?: {
+    columns: readonly { key: string; label: string; input: "text" | "date" }[];
+  };
+  /**
    * What a new form of this template starts with. The person filling it in
    * can change it; a draft is not stuck with it. Absent means the line
-   * starts blank.
+   * starts blank. The offer letters use this for the role's own pay and hours.
    */
   defaultValue?: string;
 }
@@ -585,10 +604,36 @@ function readField(raw: unknown, where: string): FormField {
       ? { minLines: raw.minLines }
       : {}),
     ...(raw.required === true ? { required: true as const } : {}),
+    ...(typeof raw.fixedValue === "string" && raw.fixedValue.trim() !== ""
+      ? { fixedValue: raw.fixedValue.trim() }
+      : {}),
+    ...(isRecord(raw.compares) &&
+    raw.compares.relation === "below" &&
+    typeof raw.compares.left === "string" &&
+    raw.compares.left.length > 0 &&
+    typeof raw.compares.right === "string" &&
+    raw.compares.right.length > 0
+      ? { compares: { left: raw.compares.left, right: raw.compares.right, relation: "below" as const } }
+      : {}),
+    ...readEntryList(raw.entryList),
     ...(typeof raw.defaultValue === "string" && raw.defaultValue.trim() !== ""
       ? { defaultValue: raw.defaultValue }
       : {}),
   };
+}
+
+function readEntryList(raw: unknown): { entryList: NonNullable<FormField["entryList"]> } | Record<string, never> {
+  if (!isRecord(raw) || !Array.isArray(raw.columns) || raw.columns.length === 0) return {};
+  const columns: { key: string; label: string; input: "text" | "date" }[] = [];
+  for (const column of raw.columns) {
+    if (!isRecord(column)) continue;
+    const key = typeof column.key === "string" ? column.key.trim() : "";
+    const label = typeof column.label === "string" ? column.label.trim() : "";
+    const input = column.input === "date" ? "date" : column.input === "text" ? "text" : null;
+    if (!key || !label || !input) continue;
+    columns.push({ key, label, input });
+  }
+  return columns.length > 0 ? { entryList: { columns } } : {};
 }
 
 /**

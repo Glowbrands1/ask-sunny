@@ -70,6 +70,8 @@ import { currentFormRequestText } from "@/lib/forms/current-request";
 import { authorizeInstance, InstanceNotVisibleError } from "@/lib/forms/instance-scope";
 import { readPriorFormsOnFile } from "@/lib/forms/prior-forms";
 import {
+  checkboxGroupsForVariant,
+  parseFormDocument,
   parseFormVariants,
   interpolate,
   objectiveRowFields,
@@ -368,6 +370,10 @@ interface DraftBody {
    * (QA, 20 Nov 2026; c198, `withCardTimes`) and every fact on it (QA's live test of #1121, f061, `account-facts-kept.ts`).
    */
   cardAccount?: string;
+  /** Field values the loop read from this template's own definition (MSB CA coachings, prior CAs, scores). */
+  cardTemplateValues?: Record<string, string>;
+  /** Checkbox groups read the same way. */
+  cardTemplateChecked?: Record<string, string[]>;
   /**
    * SAME_FORM_COPY_NEW_PERSON_ENABLED: the form the card was asked to copy
    * ("the same draft that we did with <name>"). Re-checked: this account's
@@ -2706,7 +2712,8 @@ async function postFormsDraft(request: Request, context: { params: Promise<{ id:
           : [...labels, otherLabel];
       return withTopic.join(", ");
     };
-    const cardOtherOnViolated = Boolean(cardOther) && fields.some((field) => field.key === "policy_violated") && !managerKeys.has("policy_violated");
+    const fixedPolicy = fields.find((field) => field.key === "policy_violated" && field.fixedValue)?.fixedValue ?? null;
+    const cardOtherOnViolated = Boolean(cardOther) && !fixedPolicy && fields.some((field) => field.key === "policy_violated") && !managerKeys.has("policy_violated");
     if (cardOtherOnViolated) named.values = { ...named.values, policy_violated: cardOtherViolated(named.values.policy_violated) };
     /*
      * The manager's own lines are not overwritten — except a policy line this
@@ -2730,10 +2737,11 @@ async function postFormsDraft(request: Request, context: { params: Promise<{ id:
      */
     const planInput: ActionPlanInput | null = fixedPlan
       ? {
-          citedPolicies: "policy_language" in pinnedProvenance ? manualSections.map((section) => section.heading) : [],
-          policyViolated: keeps("policy_violated")
-            ? (managerRows.find((row) => row.fieldKey === "policy_violated")?.value ?? null)
-            : (named.values.policy_violated ?? null),
+          citedPolicies: fixedPolicy ? [] : "policy_language" in pinnedProvenance ? manualSections.map((section) => section.heading) : [],
+          policyViolated: fixedPolicy
+            ?? (keeps("policy_violated")
+              ? (managerRows.find((row) => row.fieldKey === "policy_violated")?.value ?? null)
+              : (named.values.policy_violated ?? null)),
           employeeName: loaded.instance.employeeName,
           /*
            * The manager's amount; with none stated, the one the section
@@ -2807,7 +2815,7 @@ async function postFormsDraft(request: Request, context: { params: Promise<{ id:
       withTerminationPlan(withPayrollSentence(
         // MEETING_NOT_LATENESS_PLAN_ENABLED: a missed meeting keeps the general plan.
         // QA's production audit (20 Nov 2026, item 21): a loop card recording an absence keeps the general plan, as a missed shift does.
-        attendanceActionPlanEnabled() && isAttendancePlan(input) && !missedMeetingNotLateness(notes) && !loopCardAbsence
+        !fixedPolicy && attendanceActionPlanEnabled() && isAttendancePlan(input) && !missedMeetingNotLateness(notes) && !loopCardAbsence
           ? attendanceActionPlan(input)
           : actionPlanSentencesEnabled()
             ? twoSentenceActionPlan(input)
@@ -3042,6 +3050,24 @@ async function postFormsDraft(request: Request, context: { params: Promise<{ id:
       : null;
     if (body.cardFromLoop === true && cardPriorActions && !keeps("prior_actions") && fields.some((field) => field.key === "prior_actions")) {
       draftedPayload.values = { ...draftedPayload.values, prior_actions: cardPriorActions.slice(0, 600) };
+    }
+    if (body.cardFromLoop === true && body.cardTemplateValues) {
+      const written: Record<string, string> = {};
+      for (const [key, value] of Object.entries(body.cardTemplateValues)) {
+        if (typeof value !== "string" || value.trim() === "" || keeps(key)) continue;
+        if (!fields.some((field) => field.key === key)) continue;
+        written[key] = value.slice(0, 2_000);
+      }
+      if (Object.keys(written).length > 0) draftedPayload.values = { ...draftedPayload.values, ...written };
+    }
+    if (body.cardFromLoop === true && body.cardTemplateChecked) {
+      const groups = new Set(checkboxGroupsForVariant(parseFormDocument(loaded.version.document), loaded.instance.variantKey).map((group) => group.key));
+      const ticks: Record<string, string[]> = {};
+      for (const [key, value] of Object.entries(body.cardTemplateChecked)) {
+        if (!Array.isArray(value) || !groups.has(key) || keeps(key)) continue;
+        ticks[key] = value.filter((option) => typeof option === "string");
+      }
+      if (Object.keys(ticks).length > 0) draftedPayload.checked = { ...draftedPayload.checked, ...ticks };
     }
     // The citation line above is rebuilt from the cited sections; the card's Other goes back on it.
     if (cardOtherOnViolated && typeof draftedPayload.values.policy_violated === "string") {

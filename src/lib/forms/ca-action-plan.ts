@@ -68,7 +68,7 @@ import { CA_ACTION_PLAN_CLOSING, TERMINATION_PLAN_CLOSING, withRequiredClosing }
  */
 
 /** The templates whose Action Plan is built here rather than drafted. */
-const FIXED_ACTION_PLAN_TEMPLATES: ReadonlySet<string> = new Set(["dpoa"]);
+const FIXED_ACTION_PLAN_TEMPLATES: ReadonlySet<string> = new Set(["dpoa", "msb-ca"]);
 
 export function hasFixedActionPlan(templateKey: string | null | undefined): boolean {
   return FIXED_ACTION_PLAN_TEMPLATES.has(templateKey ?? "");

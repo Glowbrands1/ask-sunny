@@ -139,8 +139,10 @@ describe("the pieces", () => {
     expect(policyPhrase(["the Attendance policy"])).toBe("the Attendance policy");
   });
 
-  it("is the Corrective Action Form's alone", () => {
+  it("is the Corrective Action Form's and the MSB CA's", () => {
     expect(hasFixedActionPlan("dpoa")).toBe(true);
+    // MSB CA uses the same two-sentence plan, naming Standards of Conduct, never a manual citation.
+    expect(hasFixedActionPlan("msb-ca")).toBe(true);
     expect(hasFixedActionPlan("policy-review")).toBe(false);
     const review = TEMPLATE_SEEDS.find((seed) => seed.key === "policy-review")!;
     expect(fixedActionPlanKey("policy-review", parseFormDocument(review.document), null)).toBeNull();
