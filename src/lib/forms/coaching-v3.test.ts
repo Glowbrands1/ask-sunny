@@ -505,7 +505,14 @@ describe("no other template is touched by any of this", () => {
    * version carries the same style — declared by its own document, which is
    * exactly the mechanism this describe block protects. It is asserted below.
    */
-  const styledFromTheirOwnSource = new Set(["coaching", "stc-exit"]);
+  const styledFromTheirOwnSource = new Set([
+    "coaching",
+    "stc-exit",
+    // Offer letters carry their own letterhead and the brand address footer.
+    // They are not the Coaching Form's style and are not "no style".
+    "asd-offer-letter",
+    "sdit-offer-letter",
+  ]);
   const others = TEMPLATE_SEEDS.filter((seed) => !styledFromTheirOwnSource.has(seed.key));
 
   it("covers the rest of the library", () => {
