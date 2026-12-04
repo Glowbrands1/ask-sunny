@@ -13,11 +13,12 @@ import type { FormBlock, FormDocument, FormField } from "./document";
  * PERSON-SPECIFIC VALUES ARE FIELDS, NEVER SAMPLE TEXT. A letter starts with
  * the role's own wording (the position, the entity, the bonus program, the
  * hours, the allowances that role carries, and the title the role reports
- * to). The candidate, the salon, the dates, the pay and the signer start
- * blank, or — for the name, the letter date and the salon — from the
- * record, and every one of them can be edited before the letter is sent.
- * The letter names the supervisor by that title only. Nothing in here is a
- * person's name, a phone number, or a salon from a sample letter.
+ * to). The candidate, the salon, the dates and the pay start blank, or —
+ * for the name, the letter date and the salon — from the record. The
+ * sign-off is the person who starts the letter: their name and their role
+ * title, not a name typed into the form. The letter names the supervisor
+ * by that title only. Nothing in here is a person's name, a phone number,
+ * or a salon from a sample letter.
  *
  * WHAT STAYS THE LETTER'S OWN WORDS. The benefits list, the duties sentence
  * around the hour fields, the at-will acceptance and the signature block.
@@ -216,8 +217,12 @@ function offerDocument(role: OfferRole): FormDocument {
     offerField("peak_season_end", "Peak season ends", "manager", "text", {
       defaultValue: "May 31",
     }),
-    offerField("signer_name", "Signer name", "manager"),
-    offerField("signer_title", "Signer title", "manager"),
+    offerField("signer_name", "Signer name", "system", "text", {
+      help: "The person who starts this letter. Filled from who is signed in.",
+    }),
+    offerField("signer_title", "Signer title", "system", "text", {
+      help: "That person's role. Filled from who is signed in.",
+    }),
     offerField("signer_phone", "Signer phone", "manager"),
   ];
 
@@ -336,7 +341,7 @@ function seed(
     variants: [],
     revision: 3,
     revisionNote:
-      "Published from the Sun Tan City offer letters for this role. Person-specific values are fields with the role's own defaults. The benefits list, the at-will acceptance and the signature block are the letter's own wording. Revision 2 prints the two-page letter without the audit footer. Revision 3 uses the JB & Associates letterhead and address band on every page, names the supervisor by the role's title only, and prints each store as its record's state and place.",
+      "Published from the Sun Tan City offer letters for this role. Person-specific values are fields with the role's own defaults. The benefits list, the at-will acceptance and the signature block are the letter's own wording. Revision 2 prints the two-page letter without the audit footer. Revision 3 uses the JB & Associates letterhead and address band on every page, names the supervisor by the role's title only, prints each store as its record's state and place, and signs the letter with the person who started it.",
     bundledPdfName: `${role.name}.pdf`,
   };
 }

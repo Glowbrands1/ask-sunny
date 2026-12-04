@@ -41,8 +41,10 @@ describe("the offer letter the manager's words name", () => {
     expect(turn.still_needed.map((field) => field.key)).not.toContain("pay_line");
     expect(turn.still_needed.map((field) => field.key)).not.toContain("position");
     expect(turn.still_needed.map((field) => field.key)).toEqual(
-      expect.arrayContaining(["start_date", "signer_name", "signer_phone"]),
+      expect.arrayContaining(["start_date", "signer_phone"]),
     );
+    expect(turn.still_needed.map((field) => field.key)).not.toContain("signer_name");
+    expect(turn.still_needed.map((field) => field.key)).not.toContain("signer_title");
     expect(turn.still_needed.map((field) => field.key)).not.toContain("supervisor_name");
   });
 

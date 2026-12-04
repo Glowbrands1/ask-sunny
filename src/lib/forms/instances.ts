@@ -5,7 +5,9 @@ import { recordToday } from "@/lib/business-today";
 import { createHash } from "node:crypto";
 
 import { actionPlanSentencesEnabled } from "@/lib/config/chat-quality-flags";
+import { ROLE_LABEL } from "@/lib/permissions";
 import { getSupabaseAdmin } from "@/lib/supabase/server";
+import type { Role } from "@/types";
 
 import { isProposalId } from "./proposal-id";
 
@@ -487,6 +489,8 @@ export interface NewInstance {
   locationName?: string | null;
   createdBy: string;
   createdByRole?: string | null;
+  /** The signed-in person's name. Offer letters sign off with it. */
+  createdByName?: string | null;
   source: InstanceSource;
   formDate?: string;
   /** The chat card this form was created from; recorded so a repeated press finds it. */
@@ -629,6 +633,12 @@ const UNIQUE_VIOLATION = "23505";
  * Starts a form, or — for a second create of the same chat card — returns the
  * row the first one made, marked `reused`. See `cardInstanceId`.
  */
+/** The signed-in role, as the letter prints it. An unknown role is not a title. */
+export function creatorRoleTitle(role: string | null | undefined): string | null {
+  if (!role || !(role in ROLE_LABEL)) return null;
+  return ROLE_LABEL[role as Role];
+}
+
 export async function createInstance(input: NewInstance): Promise<InstanceRow & { reused?: true }> {
   const supabase = getSupabaseAdmin();
 
@@ -696,6 +706,10 @@ export async function createInstance(input: NewInstance): Promise<InstanceRow & 
     // FORM_DATE_BUSINESS_TODAY_ENABLED: the business date, not UTC's (`lib/business-today.ts`).
     form_date: input.formDate ?? recordToday(),
     date: input.formDate ?? recordToday(),
+    // Offer letters sign off as the person who started the form. Other
+    // templates have neither field, so the keys are unused there.
+    signer_name: input.createdByName?.trim() || null,
+    signer_title: creatorRoleTitle(input.createdByRole),
   };
 
   const seeded: Record<string, string> = {};
