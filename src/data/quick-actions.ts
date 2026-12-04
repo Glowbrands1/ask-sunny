@@ -59,6 +59,18 @@ export const DASHBOARD_QUICK_ACTIONS: QuickAction[] = [
     iconKey: "file-plus",
   },
   {
+    id: "qa-msb-ca",
+    label: "Create an MSB CA",
+    /*
+     * Beside the coaching shortcut, the same way. "Create an MSB CA." is read
+     * as the MSB CA template (`msb-ca`), not the regular Corrective Action Form.
+     * Hidden from anyone who cannot create a corrective action.
+     */
+    href: `/chat?q=${encodeURIComponent("Create an MSB CA.")}`,
+    iconKey: "file-plus",
+    permission: "create_corrective_action",
+  },
+  {
     id: "qa-stats",
     label: "Review Daily Stats",
     /*
