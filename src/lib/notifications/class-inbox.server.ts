@@ -142,6 +142,7 @@ export async function deliverClassInboxes(bells: readonly ClassInboxBell[], env:
       logClassInbox({ reason: "missing_secret", count: targets.length });
       return;
     }
+    // The map key is app_users.email. The bell stores that same address; a row whose email does not match, or a disabled account, is not posted.
     const emails = [...new Set(targets.map((bell) => bell.recipientEmail.trim().toLowerCase()))];
     const lookup = await classInboxAccountStatuses(emails);
     if (!lookup.ok) {

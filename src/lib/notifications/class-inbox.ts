@@ -21,9 +21,12 @@ import { safeNotificationHref } from "./types";
  *   CLASS_INBOX_WEBHOOK_SECRET     sent as `x-class-secret`. Never logged.
  *   CLASS_INBOX_WEBHOOKS           email=https://… pairs, comma or newline
  *                                  separated, or a JSON object
- *                                  {"email":"https://…"}. Email match ignores
- *                                  case. https only; a user:pass URL is
- *                                  dropped. The same email twice: the last
+ *                                  {"email":"https://…"}. The email is the
+ *                                  Ask Sunny account (app_users.email), the
+ *                                  same address the bell is saved under — not
+ *                                  the inbox the webhook sends mail to. Match
+ *                                  ignores case. https only; a user:pass URL
+ *                                  is dropped. The same email twice: the last
  *                                  one wins.
  */
 
