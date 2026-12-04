@@ -40,7 +40,7 @@ describe("the MSB CA quick action", () => {
   });
 
   it("opens Ask Sunny with a request Sunny reads as the MSB CA template", () => {
-    const url = new URL(action.href, "https://ask-sunny.test");
+    const url = new URL(action.href!, "https://ask-sunny.test");
     expect(url.pathname).toBe("/chat");
     expect(url.searchParams.get("q")).toBe("Create an MSB CA.");
     expect(detectTemplateIntent(url.searchParams.get("q")!)).toEqual({
