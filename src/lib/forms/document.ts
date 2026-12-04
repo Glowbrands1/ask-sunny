@@ -499,6 +499,11 @@ export interface FormDocumentStyle {
    * so those pages print the footer they always have.
    */
   letterFooter?: string;
+  /**
+   * A full-width image in place of the address line, on every page.
+   * Offer letters use the JB & Associates footer band. Absent means no image.
+   */
+  footerBanner?: { assetKey: string };
   /** Absent means Helvetica, which is every form that does not set this. */
   bodyFace?: "sans" | "serif";
   /** Absent means the same Helvetica as the audit footer. */
@@ -690,6 +695,12 @@ function readStyle(raw: unknown): FormDocumentStyle | undefined {
   if (draftMark) style.draftMark = draftMark;
   if (typeof raw.letterFooter === "string" && raw.letterFooter.trim() !== "") {
     style.letterFooter = raw.letterFooter.trim();
+  }
+  if (raw.footerBanner !== undefined && raw.footerBanner !== null) {
+    if (!isRecord(raw.footerBanner) || typeof raw.footerBanner.assetKey !== "string" || raw.footerBanner.assetKey.length === 0) {
+      throw new FormDocumentError("style.footerBanner: needs an assetKey");
+    }
+    style.footerBanner = { assetKey: raw.footerBanner.assetKey };
   }
 
   if (raw.logo !== undefined && raw.logo !== null) {
@@ -1311,6 +1322,19 @@ function letterOrdinal(day: number): string {
   }
 }
 
+/**
+ * A salon name as an offer letter prints it.
+ *
+ * "Kearney" alone is the city. The letter puts the state abbreviation in
+ * front of it, in both sentences that name the salon. A name that already
+ * has a state ("NE Lincoln South", "Kearney, NE") is left as written.
+ */
+export function letterLocation(value: string): string {
+  const trimmed = value.trim().replace(/\s+/g, " ");
+  if (/^kearney$/i.test(trimmed)) return "NE Kearney";
+  return trimmed;
+}
+
 /** An ISO date as an offer letter prints it: "June 30th, 2026". Anything else is unchanged. */
 export function letterDate(value: string): string {
   const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value.trim());
@@ -1342,7 +1366,11 @@ export function mergeFieldText(
     if (!field) return match;
     const raw = values[name];
     if (typeof raw !== "string" || raw.trim() === "") return "________";
-    return field.input === "date" ? letterDate(raw) : raw.trim();
+    if (field.input === "date") return letterDate(raw);
+    // Offer letters (the only documents that print {{location}}) name the
+    // salon in the opening and again on the bonus line. A bare Kearney
+    // prints with the state abbreviation in front (Glowbrands, 4 Dec 2026).
+    return field.key === "location" ? letterLocation(raw) : raw.trim();
   });
 }
 

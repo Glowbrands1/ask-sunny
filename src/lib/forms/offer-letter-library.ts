@@ -12,10 +12,11 @@ import type { FormBlock, FormDocument, FormField } from "./document";
  *
  * PERSON-SPECIFIC VALUES ARE FIELDS, NEVER SAMPLE TEXT. A letter starts with
  * the role's own wording (the position, the entity, the bonus program, the
- * hours, the allowances that role carries). The candidate, the salon, the
- * supervisor, the dates, the pay and the signer start blank, or — for the
- * name, the letter date and the salon — from the record, and every one of
- * them can be edited before the letter is sent. Nothing in here is a
+ * hours, the allowances that role carries, and the title the role reports
+ * to). The candidate, the salon, the dates, the pay and the signer start
+ * blank, or — for the name, the letter date and the salon — from the
+ * record, and every one of them can be edited before the letter is sent.
+ * The letter names the supervisor by that title only. Nothing in here is a
  * person's name, a phone number, or a salon from a sample letter.
  *
  * WHAT STAYS THE LETTER'S OWN WORDS. The benefits list, the duties sentence
@@ -24,9 +25,9 @@ import type { FormBlock, FormDocument, FormField } from "./document";
  *
  * THE FILL SCREEN HOLDS THE FIELDS (`audience: "screen"`). The PDF prints
  * the letter (`audience: "print"`) with those fields filled in: the
- * letterhead banner on every page, the brand address in a serif footer,
- * and no audit line. The fill screen shows the letter too, so editing a
- * number changes the letter on the page.
+ * JB & Associates letterhead and address band on every page, and no audit
+ * line. The fill screen shows the letter too, so editing a number changes
+ * the letter on the page.
  */
 
 export const OFFER_LETTER_KEYS = ["asd-offer-letter", "sdit-offer-letter"] as const;
@@ -58,8 +59,11 @@ export function hiddenUnsubmittedOfferLetter(
   return reader.id !== instance.createdBy;
 }
 
-/** The footer both letters print on every page. */
-export const OFFER_LETTER_FOOTER = "121 Cherry Hill Blvd | Lincoln, NE 68510 | suntancity.com";
+/**
+ * The address printed in the JB & Associates footer band. The band is an
+ * image, so this string is not drawn again as type.
+ */
+export const OFFER_LETTER_FOOTER = "121 Cherry Hill Blvd., Lincoln NE, 68510";
 
 const ENTITY = "JB & Associates, Inc. dba Sun Tan City";
 
@@ -170,10 +174,10 @@ function offerDocument(role: OfferRole): FormDocument {
     offerField("position", "Position", "manager", "text", { defaultValue: role.position }),
     offerField("entity_line", "Entity line", "manager", "long_text", { defaultValue: ENTITY }),
     offerField("location", "Location", "system"),
-    offerField("supervisor_title", "Supervisor title", "manager", "text", {
+    offerField("supervisor_title", "Reports to", "manager", "text", {
       defaultValue: role.supervisorTitle,
+      help: "The position they report to. The letter names this title and not a person.",
     }),
-    offerField("supervisor_name", "Supervisor name", "manager"),
     offerField("start_date", "Start date", "manager", "date"),
     offerField("pay_line", "Pay type and amount", "manager", "long_text", {
       defaultValue: role.payLine,
@@ -221,9 +225,8 @@ function offerDocument(role: OfferRole): FormDocument {
     paper: "letter",
     style: {
       letterhead: "banner",
-      logo: { assetKey: "stc-letterhead", placement: "banner", widthPt: 612 },
-      letterFooter: OFFER_LETTER_FOOTER,
-      letterFooterFace: "serif",
+      logo: { assetKey: "jba-letterhead-header", placement: "banner", widthPt: 612 },
+      footerBanner: { assetKey: "jba-letterhead-footer" },
       bodyFace: "serif",
       dateFormat: "us",
       margins: "wide",
@@ -253,10 +256,10 @@ function offerDocument(role: OfferRole): FormDocument {
 }
 
 const ASD_OPENING =
-  "On behalf of {{entity_line}}, we are pleased to offer you the position of {{position}} at our {{location}} location, under the direct supervision of {{supervisor_name}}, {{supervisor_title}}. The compensation for this Full-time position and benefits are described below. The proposed start date for the following benefits and compensation is {{start_date}}.";
+  "On behalf of {{entity_line}}, we are pleased to offer you the position of {{position}} at our {{location}} location, under the direct supervision of the {{supervisor_title}}. The compensation for this Full-time position and benefits are described below. The proposed start date for the following benefits and compensation is {{start_date}}.";
 
 const SDIT_OPENING =
-  "On behalf of {{entity_line}}, we are pleased to offer you the position of {{position}} for the {{location}} location. This position will be under the direct supervision of {{supervisor_name}}, {{supervisor_title}}. The compensation for this full-time position and benefits are described below. The proposed start date of the following benefits and compensation is {{start_date}}.";
+  "On behalf of {{entity_line}}, we are pleased to offer you the position of {{position}} for the {{location}} location. This position will be under the direct supervision of the {{supervisor_title}}. The compensation for this full-time position and benefits are described below. The proposed start date of the following benefits and compensation is {{start_date}}.";
 
 export function assistantSalonDirectorOfferDocument(): FormDocument {
   return offerDocument({
@@ -331,9 +334,9 @@ function seed(
     displayOrder: role.displayOrder,
     document,
     variants: [],
-    revision: 2,
+    revision: 3,
     revisionNote:
-      "Published from the Sun Tan City offer letters for this role. Person-specific values are fields with the role's own defaults. The benefits list, the at-will acceptance and the signature block are the letter's own wording. Revision 2 prints the letterhead banner on every page, the serif address footer and the two-page letter, without the audit footer.",
+      "Published from the Sun Tan City offer letters for this role. Person-specific values are fields with the role's own defaults. The benefits list, the at-will acceptance and the signature block are the letter's own wording. Revision 2 prints the two-page letter without the audit footer. Revision 3 uses the JB & Associates letterhead and address band on every page, names the supervisor by title only, and prints a bare Kearney as NE Kearney.",
     bundledPdfName: `${role.name}.pdf`,
   };
 }

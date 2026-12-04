@@ -701,7 +701,8 @@ describe("the versioned visual style", () => {
       auditFooter: "none",
       draftMark: "watermark",
       letterFooter: "121 Cherry Hill Blvd | Lincoln, NE 68510 | suntancity.com",
-      logo: { assetKey: "stc-letterhead", placement: "banner", widthPt: 612 },
+      footerBanner: { assetKey: "jba-letterhead-footer" },
+      logo: { assetKey: "jba-letterhead-header", placement: "banner", widthPt: 612 },
     };
     expect(withStyle(style).style).toEqual(style);
   });

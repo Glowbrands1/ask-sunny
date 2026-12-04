@@ -23,7 +23,6 @@ const FILLED = {
   entity_line: "JB & Associates, Inc. dba Sun Tan City",
   location: "NE Lincoln South",
   supervisor_title: "Salon Director",
-  supervisor_name: "Jordan Hale",
   start_date: "2026-07-13",
   pay_line: "Hourly pay of $17.50.",
   bonus_line: "Participation in the Assistant Salon Director bonus program",
@@ -92,7 +91,9 @@ describe("offer letter templates", () => {
     expect(value(sdit, "peak_weekly_hours")?.defaultValue).toBe("45");
     expect(value(sdit, "cell_line")?.defaultValue).toBe("$30 monthly cell phone allowance");
     expect(value(asd, "cell_line")).toBeUndefined();
-    for (const key of ["employee_name", "supervisor_name", "start_date", "bonus_effective", "signer_name", "signer_title", "signer_phone"]) {
+    expect(value(asd, "supervisor_name")).toBeUndefined();
+    expect(value(sdit, "supervisor_name")).toBeUndefined();
+    for (const key of ["employee_name", "start_date", "bonus_effective", "signer_name", "signer_title", "signer_phone"]) {
       expect(value(asd, key)?.defaultValue, key).toBeUndefined();
       expect(value(sdit, key)?.defaultValue, key).toBeUndefined();
     }
@@ -111,8 +112,9 @@ describe("offer letter templates", () => {
     );
     const blank = blankBeforeSubmission(document, null, rows(defaults));
     expect(blank.map((part) => part.key)).toEqual(
-      expect.arrayContaining(["supervisor_name", "start_date", "bonus_effective", "signer_name", "signer_phone"]),
+      expect.arrayContaining(["start_date", "bonus_effective", "signer_name", "signer_phone"]),
     );
+    expect(blank.map((part) => part.key)).not.toContain("supervisor_name");
     expect(blankBeforeSubmission(document, null, rows({ ...defaults, ...FILLED }))).toEqual([]);
   });
 
@@ -134,12 +136,15 @@ describe("offer letter templates", () => {
     const page1 = pages[0].replace(/\s+/g, " ");
     const page2 = pages[1].replace(/\s+/g, " ");
 
-    expect(page1).toContain(OFFER_LETTER_FOOTER);
-    expect(page2).toContain(OFFER_LETTER_FOOTER);
+    expect(page1).not.toContain("suntancity.com");
+    expect(page2).not.toContain("suntancity.com");
+    expect(OFFER_LETTER_FOOTER).toContain("121 Cherry Hill Blvd.");
     expect(page1).toContain("June 30th, 2026");
     expect(page1).toContain("Quinn Adler,");
     expect(page1).toContain("Hourly pay of $17.50.");
-    expect(page1).toContain("Jordan Hale");
+    expect(page1).toContain("under the direct supervision of the Salon Director");
+    expect(page1).toContain("at our NE Lincoln South location");
+    expect(page1).not.toContain("Jordan Hale");
     expect(page1).toContain("Compensation:");
     expect(page1).toContain("Benefits:");
     expect(page1).not.toContain("Sincerely");
@@ -156,13 +161,14 @@ describe("offer letter templates", () => {
     expect(page2).toContain("Date");
     expect(page2).not.toContain("Compensation:");
 
-    expect(raw).toContain("/DCTDecode");
     expect(raw.split("/Im1 Do").length - 1).toBe(2);
+    expect(raw.split("/Im2 Do").length - 1).toBe(2);
     expect(raw).toContain("DRAFT");
     expect(raw).not.toContain("Template v1");
     expect(raw).not.toContain("Page 1 of");
     expect(raw).not.toContain("Offer details");
-    expect(raw).not.toContain("{{");
+    expect(page1).not.toContain("{{");
+    expect(page2).not.toContain("{{");
 
     const finalized = Buffer.from(
       renderFormPdf(document, null, { values: FILLED, checked: {} }, { ...meta, status: "finalized" }),
@@ -171,7 +177,7 @@ describe("offer letter templates", () => {
 
     const blank = await extractText(
       await getDocumentProxy(
-        renderFormPdf(document, null, { values: { ...FILLED, supervisor_name: "" }, checked: {} }, meta),
+        renderFormPdf(document, null, { values: { ...FILLED, signer_name: "" }, checked: {} }, meta),
       ),
       { mergePages: true },
     );
@@ -194,6 +200,7 @@ describe("offer letter templates", () => {
             ...FILLED,
             employee_name: "Riley Chen",
             position: "Salon Director In Training",
+            supervisor_title: "District Manager",
             pay_line: "Hourly pay of $18.00.",
             cell_line: "$30 monthly cell phone allowance",
             sales_line: "Full bonus for sales attained.",
@@ -204,15 +211,38 @@ describe("offer letter templates", () => {
       ).slice(),
     );
     expect(sdit.numPages).toBe(2);
+    const sditText = String((await extractText(sdit, { mergePages: true })).text).replace(/\s+/g, " ");
+    expect(sditText).toContain("under the direct supervision of the District Manager");
+    expect(sditText).toContain("for the NE Lincoln South salon");
+
+    const kearney = await extractText(
+      await getDocumentProxy(
+        renderFormPdf(
+          document,
+          null,
+          { values: { ...FILLED, location: "Kearney" }, checked: {} },
+          { ...meta, status: "finalized" },
+        ).slice(),
+      ),
+      { mergePages: true },
+    );
+    const kearneyText = String(kearney.text).replace(/\s+/g, " ");
+    expect(kearneyText).toContain("at our NE Kearney location");
+    expect(kearneyText).toContain("of the NE Kearney location");
+    expect(kearneyText).not.toContain("at our Kearney location");
   });
 
   it("uses the same letterhead bytes the page shows", () => {
-    const asset = resolveImageAsset("stc-letterhead");
-    expect(asset?.encoding).toBe("jpeg");
-    const bundled = imageAssetBytes(asset!);
-    const file = readFileSync("public/brand/stc-letterhead.jpg");
-    expect(createHash("sha256").update(bundled).digest("hex")).toBe(asset!.sha256);
-    expect(createHash("sha256").update(file).digest("hex")).toBe(asset!.sha256);
+    for (const [key, file] of [
+      ["jba-letterhead-header", "public/brand/jba-letterhead-header.png"],
+      ["jba-letterhead-footer", "public/brand/jba-letterhead-footer.png"],
+    ] as const) {
+      const asset = resolveImageAsset(key);
+      expect(asset?.encoding).toBe("png");
+      const bundled = imageAssetBytes(asset!);
+      expect(createHash("sha256").update(bundled).digest("hex")).toBe(asset!.sha256);
+      expect(createHash("sha256").update(readFileSync(file)).digest("hex")).toBe(asset!.sha256);
+    }
   });
 
   it("keeps an unsent draft private to its creator, and a sent or approved letter on the ordinary rules", () => {

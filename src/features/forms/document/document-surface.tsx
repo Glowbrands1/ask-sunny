@@ -10,6 +10,7 @@ import {
   type FormDocument,
   type FormVariant,
 } from "@/lib/forms/document";
+import { letterheadDrawHeight, PUBLIC_LETTERHEADS } from "@/lib/forms/assets/public-letterheads";
 import { cn } from "@/lib/utils/cn";
 
 import { BlockControls } from "./block-controls";
@@ -95,6 +96,10 @@ export function DocumentSurface({
   });
 
   const editing = mode === "edit";
+  const headerKey = doc.style?.logo?.placement === "banner" ? doc.style.logo.assetKey : undefined;
+  const footerKey = doc.style?.footerBanner?.assetKey;
+  const header = headerKey ? PUBLIC_LETTERHEADS[headerKey] : undefined;
+  const footer = footerKey ? PUBLIC_LETTERHEADS[footerKey] : undefined;
 
   return (
     <Workspace gutter={editing} className={className}>
@@ -104,8 +109,11 @@ export function DocumentSurface({
             pageNumber={pageIndex + 1}
             pageCount={pagesWithIndices.length}
             margins={doc.style?.margins}
-            letterFooter={doc.style?.letterFooter}
-            banner={doc.style?.letterhead === "banner"}
+            letterFooter={footer ? undefined : doc.style?.letterFooter}
+            bannerSrc={header?.src}
+            bannerHeight={headerKey ? letterheadDrawHeight(headerKey) : undefined}
+            footerSrc={footer?.src}
+            footerHeight={footerKey ? letterheadDrawHeight(footerKey) : undefined}
             footerFace={doc.style?.letterFooterFace}
             hidePageCount={doc.style?.auditFooter === "none"}
           >
