@@ -1541,6 +1541,14 @@ async function loop(input: AgentTurnInput): Promise<AskResponse> {
         const note = [
           ...(wrong.length > 0 ? [`[app check] Your reply says the card has: ${wrong.join("; ")}. ${effects.proposal ? "The card you proposed this turn does not." : "No card was proposed this turn, so the card on the manager's screen did not change."}`] : []),
           ...(missing ? [`[app check] Your reply does not say what is on the card you proposed: give the form and the person, any assumption line, the Observation, and end with "**Policy:** ${effects.proposal!.policyLine}".`] : []),
+          /*
+           * HR (4 Dec 2026): 'Reason for Resignation: "Felt disrespected and unappreciated," as you said.' on a turn with no
+           * card call; Create saved the card from the turn before, with no reason. A reply that says a card field is set,
+           * with nothing saved this turn, saves it first: Create saves only what propose_form put on the card.
+           */
+          ...(noCardThisTurn() && wrong.some((field) => /^(?:card line "|exit field ")/.test(field))
+            ? ["Your reply says a field on the card is set, but nothing was saved this turn: Create saves only what propose_form put on the card. If the manager gave that value (this turn or earlier), save it now before you reply: call propose_form again for the same person and form with it (a resignation reason goes in exit_reason, with exit_reason_evidence quoting the manager's words) and everything else the card already has. Only if the manager never gave it, take it out of your reply."]
+            : []),
           `Card now: ${JSON.stringify(cardFacts(effects.proposal))}.`,
           "If the manager asked for that change, call propose_form again for the same person and form with it (and everything else the card already has). Otherwise correct your reply. Never state a value the card does not hold. Then write your reply to the manager again.",
         ].join("\n");
@@ -1605,6 +1613,18 @@ async function loop(input: AgentTurnInput): Promise<AskResponse> {
         if (!(offer.length > 0 && cardShownNow()) && still.some(exitField)) text = exitOnScreenOnly ? withoutUnsavedExitLines(text, [], true) : withoutUnsavedExitLines(text, effects.proposal?.exitReadBack);
         /* Saved ≠ card: still writing card lines with no card call, they are left out (the card under the earlier reply is what is saved). */
         if (noCardThisTurn() && still.some(cardLine)) text = withoutCardLines(text);
+        /*
+         * HR (4 Dec 2026): still saying a field is set with nothing saved, the line is left out and the manager is told it is
+         * not on the card, so Create is never pressed on a card the reply said held it.
+         */
+        const notSavedByLabel = new Map<string, string>();
+        for (const field of noCardThisTurn() ? still : []) {
+          const named = /^(?:card line|exit field) "([^"]+)"(?: \((.*)\))?$/.exec(field);
+          /* One field reported as a card line and as an exit field is named once, with its value. */
+          if (named && (named[2] || !notSavedByLabel.has(named[1]!))) notSavedByLabel.set(named[1]!, named[2] ? `${named[1]} (${named[2]})` : named[1]!);
+        }
+        const notSaved = [...notSavedByLabel.values()];
+        if (notSaved.length > 0 && !/isn't on the card yet/.test(text)) text = `${text}\n\nThat isn't on the card yet: ${notSaved.join("; ")}. Tell me again and I'll update the card.`.trim();
       }
       /*
        * THE DRAFT'S HONESTY CHECK HANDS BACK FIRST (code-check #48, batch D): with a draft open, a reply that claims the
