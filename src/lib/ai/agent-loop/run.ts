@@ -1532,6 +1532,13 @@ async function loop(input: AgentTurnInput): Promise<AskResponse> {
           ...(noCardThisTurn() && /\[(?:app note|card shown under this reply):/i.test(reply) ? ["card line (an app note copied from an earlier card reply)"] : []),
         ];
       };
+      /*
+       * A field the reply gives a value the card does not hold ('exit field "Reason for Resignation" (Felt …)'). A card
+       * line with no value ('card line "Policy"') is any card line on a turn with no card call, the card's own too
+       * (c219: a restated **Policy:** line), so it is only left out, never "isn't on the card yet".
+       */
+      const UNSAVED_VALUE = /^(?:card line|exit field) "([^"]+)" \((.+)\)$/;
+      const unsavedValue = (field: string) => UNSAVED_VALUE.test(field);
       const reviewed = stoppedAt === "reply" && !effects.formUpdate && !effects.formOpened && !input.openFormId && cardShownNow();
       const wrong = reviewed ? mismatchOf(text) : [];
       /* Batch E (E8): a new card that cites a policy, and a reply with no **Policy:** line, goes back once; never rewritten. */
@@ -1546,7 +1553,7 @@ async function loop(input: AgentTurnInput): Promise<AskResponse> {
            * card call; Create saved the card from the turn before, with no reason. A reply that says a card field is set,
            * with nothing saved this turn, saves it first: Create saves only what propose_form put on the card.
            */
-          ...(noCardThisTurn() && wrong.some((field) => /^(?:card line "|exit field ")/.test(field))
+          ...(noCardThisTurn() && wrong.some(unsavedValue)
             ? ["Your reply says a field on the card is set, but nothing was saved this turn: Create saves only what propose_form put on the card. If the manager gave that value (this turn or earlier), save it now before you reply: call propose_form again for the same person and form with it (a resignation reason goes in exit_reason, with exit_reason_evidence quoting the manager's words) and everything else the card already has. Only if the manager never gave it, take it out of your reply."]
             : []),
           `Card now: ${JSON.stringify(cardFacts(effects.proposal))}.`,
@@ -1617,13 +1624,7 @@ async function loop(input: AgentTurnInput): Promise<AskResponse> {
          * HR (4 Dec 2026): still saying a field is set with nothing saved, the line is left out and the manager is told it is
          * not on the card, so Create is never pressed on a card the reply said held it.
          */
-        const notSavedByLabel = new Map<string, string>();
-        for (const field of noCardThisTurn() ? still : []) {
-          const named = /^(?:card line|exit field) "([^"]+)"(?: \((.*)\))?$/.exec(field);
-          /* One field reported as a card line and as an exit field is named once, with its value. */
-          if (named && (named[2] || !notSavedByLabel.has(named[1]!))) notSavedByLabel.set(named[1]!, named[2] ? `${named[1]} (${named[2]})` : named[1]!);
-        }
-        const notSaved = [...notSavedByLabel.values()];
+        const notSaved = [...new Set((noCardThisTurn() ? still : []).filter(unsavedValue).map((field) => UNSAVED_VALUE.exec(field)!.slice(1).join(" (") + ")"))];
         if (notSaved.length > 0 && !/isn't on the card yet/.test(text)) text = `${text}\n\nThat isn't on the card yet: ${notSaved.join("; ")}. Tell me again and I'll update the card.`.trim();
       }
       /*
