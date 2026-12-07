@@ -11,6 +11,7 @@ import { Input, Label, Textarea } from "@/components/ui/field";
 import { SUBMISSION_STATUS_LABEL, type SubmissionStatus, type TrainingSubmission } from "@/lib/ai-training/types";
 
 import { editMySubmission } from "./actions";
+import { AttachedFiles, AttachmentPicker, uploadAttachments, useAttachments } from "./submission-files";
 
 export const STATUS_TONE: Record<SubmissionStatus, BadgeTone> = {
   pending: "neutral",
@@ -84,6 +85,7 @@ export function SubmissionBody({ submission }: { submission: TrainingSubmission 
           {submission.linkUrl} <ExternalLink aria-hidden className="size-3.5 shrink-0" />
         </a>
       ) : null}
+      <AttachedFiles submissionId={submission.id} files={submission.files ?? []} />
       {submission.feedback ? (
         <div className="mt-3 rounded-[var(--radius-md)] bg-surface-muted p-3 text-sm">
           <p className="text-xs font-semibold text-muted-foreground">
@@ -100,6 +102,7 @@ function EditForm({ submission, onDone }: { submission: TrainingSubmission; onDo
   const [title, setTitle] = useState(submission.title);
   const [body, setBody] = useState(submission.body);
   const [link, setLink] = useState(submission.linkUrl ?? "");
+  const attachments = useAttachments(submission.files ?? []);
   const [error, setError] = useState<string | null>(null);
   const [pending, start] = useTransition();
   return (
@@ -107,8 +110,16 @@ function EditForm({ submission, onDone }: { submission: TrainingSubmission; onDo
       className="mt-3 space-y-3"
       onSubmit={(e) => {
         e.preventDefault();
+        setError(null);
         start(async () => {
-          const result = await editMySubmission({ id: submission.id, title, body, linkUrl: link });
+          let files: { path: string; name: string }[];
+          try {
+            files = await uploadAttachments(attachments.items);
+          } catch (problem) {
+            setError(problem instanceof Error ? problem.message : "The files could not be uploaded. Try again.");
+            return;
+          }
+          const result = await editMySubmission({ id: submission.id, title, body, linkUrl: link, files });
           if (result.ok) onDone();
           else setError(result.message);
         });
@@ -126,6 +137,7 @@ function EditForm({ submission, onDone }: { submission: TrainingSubmission; onDo
         <Label htmlFor={`l-${submission.id}`}>Link (optional)</Label>
         <Input id={`l-${submission.id}`} value={link} onChange={(e) => setLink(e.target.value)} placeholder="https://" />
       </div>
+      <AttachmentPicker id={`f-${submission.id}`} items={attachments.items} onChange={attachments.setItems} disabled={pending} />
       {error ? <p className="text-sm text-status-failed" role="alert">{error}</p> : null}
       <p className="text-xs text-muted-foreground">Saving sends it back for review.</p>
       <div className="flex gap-2">

@@ -3,6 +3,7 @@ import "server-only";
 import { getSupabaseAdmin } from "@/lib/supabase/server";
 
 import { canShowLesson, visibleCatalog } from "./catalog";
+import { storedFiles, type SubmissionFile } from "./files";
 import type { LessonRow, ModuleRow, PageRow, TrackRow } from "./import";
 import type {
   LessonStatus,
@@ -78,6 +79,7 @@ interface SubmissionDb {
   title: string;
   body: string;
   link_url: string | null;
+  files: unknown;
   status: SubmissionStatus;
   feedback: string;
   reviewed_by_name: string | null;
@@ -380,7 +382,7 @@ export async function importRows(
 /* ---------------- submissions ---------------- */
 
 const SUBMISSION_COLUMNS =
-  "id, lesson_id, user_subject, user_name, title, body, link_url, status, feedback, reviewed_by_name, reviewed_at, created_at";
+  "id, lesson_id, user_subject, user_name, title, body, link_url, files, status, feedback, reviewed_by_name, reviewed_at, created_at";
 
 async function withLessons(rows: SubmissionDb[]): Promise<TrainingSubmission[]> {
   const ids = [...new Set(rows.map((r) => r.lesson_id).filter((v): v is string => !!v))];
@@ -403,6 +405,7 @@ async function withLessons(rows: SubmissionDb[]): Promise<TrainingSubmission[]> 
     title: r.title,
     body: r.body,
     linkUrl: r.link_url,
+    files: storedFiles(r.files),
     status: r.status,
     feedback: r.feedback,
     reviewedByName: r.reviewed_by_name,
@@ -419,6 +422,7 @@ export async function createSubmission(input: {
   title: string;
   body: string;
   linkUrl: string | null;
+  files: SubmissionFile[];
 }): Promise<void> {
   const { error } = await getSupabaseAdmin().from("ai_training_submissions").insert({
     lesson_id: input.lessonId,
@@ -428,6 +432,7 @@ export async function createSubmission(input: {
     title: input.title,
     body: input.body,
     link_url: input.linkUrl,
+    files: input.files,
   });
   if (error) fail("save your submission", error);
 }
@@ -479,17 +484,30 @@ export async function reviewSubmission(
 export async function updateOwnSubmission(
   id: string,
   userSubject: string,
-  input: { title: string; body: string; linkUrl: string | null },
+  input: { title: string; body: string; linkUrl: string | null; files: SubmissionFile[] },
 ): Promise<boolean> {
   const { data, error } = await getSupabaseAdmin()
     .from("ai_training_submissions")
-    .update({ title: input.title, body: input.body, link_url: input.linkUrl, status: "pending" })
+    .update({ title: input.title, body: input.body, link_url: input.linkUrl, files: input.files, status: "pending" })
     .eq("id", id)
     .eq("user_subject", userSubject)
     .neq("status", "approved")
     .select("id");
   if (error) fail("save your submission", error);
   return (data ?? []).length > 0;
+}
+
+/** Who wrote a submission and what it has attached, for opening one of its files. Null when it does not exist. */
+export async function getSubmissionFiles(id: string): Promise<{ userSubject: string; files: SubmissionFile[] } | null> {
+  const { data, error } = await getSupabaseAdmin()
+    .from("ai_training_submissions")
+    .select("user_subject, files")
+    .eq("id", id)
+    .maybeSingle();
+  if (error) fail("read the submission", error);
+  if (!data) return null;
+  const row = data as { user_subject: string; files: unknown };
+  return { userSubject: row.user_subject, files: storedFiles(row.files) };
 }
 
 /* ---------------- publishing to the other app ---------------- */

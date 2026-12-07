@@ -13,7 +13,19 @@ import type { TrainingLesson, TrainingSubmission } from "@/lib/ai-training/types
  */
 
 const submitLessonResponse = vi.fn();
-vi.mock("./actions", () => ({ submitLessonResponse: (input: unknown) => submitLessonResponse(input), editMySubmission: vi.fn() }));
+const prepareSubmissionFile = vi.fn();
+const finishSubmissionFile = vi.fn();
+const uploadToSignedUrl = vi.fn();
+vi.mock("./actions", () => ({
+  submitLessonResponse: (input: unknown) => submitLessonResponse(input),
+  editMySubmission: vi.fn(),
+  prepareSubmissionFile: (input: unknown) => prepareSubmissionFile(input),
+  finishSubmissionFile: (input: unknown) => finishSubmissionFile(input),
+  openSubmissionFile: vi.fn(),
+}));
+vi.mock("@/lib/supabase/browser-client", () => ({
+  getSupabaseBrowserClient: () => ({ storage: { from: () => ({ uploadToSignedUrl: (...args: unknown[]) => uploadToSignedUrl(...args) }) } }),
+}));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn(), replace: vi.fn() }) }));
 
 const { LessonScreen } = await import("./lesson-screen");
@@ -152,13 +164,66 @@ describe("the lesson page", () => {
     await act(async () => {
       fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Submit" }));
     });
-    expect(submitLessonResponse).toHaveBeenCalledWith({ lessonId: "l4", title: "", body: "My closing checklist", linkUrl: "" });
+    // `files: []` since 7 Dec 2026: the form now also sends what was attached (nothing, here).
+    expect(submitLessonResponse).toHaveBeenCalledWith({ lessonId: "l4", title: "", body: "My closing checklist", linkUrl: "", files: [] });
     expect(screen.getByText(/your submission was sent for review/)).toBeTruthy();
+  });
+
+  it('"I can see the option to submit, but I cannot attach a document.": the form takes a file', async () => {
+    // A manager, 7 Dec 2026: "I was not able to upload my lesson 4 through the new leadership hub."
+    submitLessonResponse.mockResolvedValue({ ok: true });
+    prepareSubmissionFile.mockResolvedValue({ ok: true, value: { path: "f/AbCdEf123456-Lesson_4.pdf", token: "tok", bucket: "ai-training-files" } });
+    uploadToSignedUrl.mockResolvedValue({ data: {}, error: null });
+    finishSubmissionFile.mockResolvedValue({ ok: true, value: { path: "f/AbCdEf123456-Lesson_4.pdf", name: "Lesson 4.pdf", size: 9 } });
+    render(<LessonScreen problem={null} view={view(OLDER_LESSON)} mine={[]} nav={nav} isAdmin={false} />);
+    fireEvent.click(screen.getByRole("button", { name: /Submit your work/ }));
+    const dialog = within(screen.getByRole("dialog"));
+    const picker = dialog.getByLabelText("Attach a file (optional)") as HTMLInputElement;
+    expect(picker.type).toBe("file");
+    expect(picker.multiple).toBe(true);
+    expect(dialog.getByText("PDF, Word, Excel, PowerPoint, PNG or JPG, up to 25 MB each, 5 files at most.")).toBeTruthy();
+
+    const doc = new File(["%PDF-1.7 x"], "Lesson 4.pdf", { type: "application/pdf" });
+    fireEvent.change(picker, { target: { files: [doc] } });
+    expect(dialog.getByRole("list", { name: "Attached files" }).textContent).toContain("Lesson 4.pdf");
+
+    // A file it does not take is named, and not added.
+    fireEvent.change(picker, { target: { files: [new File(["x"], "notes.txt")] } });
+    expect(dialog.getByRole("alert").textContent).toMatch(/^Only PDF/);
+    expect(dialog.getAllByRole("button", { name: /^Remove / })).toHaveLength(1);
+
+    await act(async () => {
+      fireEvent.click(dialog.getByRole("button", { name: "Submit" }));
+    });
+    expect(prepareSubmissionFile).toHaveBeenCalledWith({ name: "Lesson 4.pdf", size: doc.size });
+    expect(uploadToSignedUrl).toHaveBeenCalledWith("f/AbCdEf123456-Lesson_4.pdf", "tok", doc, { contentType: "application/pdf" });
+    expect(submitLessonResponse).toHaveBeenCalledWith({
+      lessonId: "l4",
+      title: "",
+      body: "",
+      linkUrl: "",
+      files: [{ path: "f/AbCdEf123456-Lesson_4.pdf", name: "Lesson 4.pdf" }],
+    });
+  });
+
+  it("says plainly when a file could not be uploaded, and submits nothing", async () => {
+    submitLessonResponse.mockReset();
+    prepareSubmissionFile.mockResolvedValue({ ok: true, value: { path: "f/AbCdEf123456-Plan.docx", token: "tok", bucket: "ai-training-files" } });
+    uploadToSignedUrl.mockResolvedValue({ data: null, error: { message: "network" } });
+    render(<LessonScreen problem={null} view={view(OLDER_LESSON)} mine={[]} nav={nav} isAdmin={false} />);
+    fireEvent.click(screen.getByRole("button", { name: /Submit your work/ }));
+    const dialog = within(screen.getByRole("dialog"));
+    fireEvent.change(dialog.getByLabelText("Attach a file (optional)"), { target: { files: [new File(["PK.."], "Plan.docx")] } });
+    await act(async () => {
+      fireEvent.click(dialog.getByRole("button", { name: "Submit" }));
+    });
+    expect(dialog.getByRole("alert").textContent).toBe('"Plan.docx" could not be uploaded. Nothing was submitted; check your connection and try again.');
+    expect(submitLessonResponse).not.toHaveBeenCalled();
   });
 
   it("says how many you have submitted and where the latest stands", () => {
     const mine = [{ id: "s1", lessonId: "l4", status: "approved" }, { id: "s0", lessonId: "l4", status: "pending" }] as TrainingSubmission[];
-    render(<LessonScreen problem={null} view={view(OLDER_LESSON)} mine={mine.map((s) => ({ ...s, lessonTitle: null, lessonHref: null, userName: "", title: "T", body: "", linkUrl: null, feedback: "", reviewedByName: null, reviewedAt: null, createdAt: "2026-11-20T00:00:00Z" }))} nav={nav} isAdmin={false} />);
+    render(<LessonScreen problem={null} view={view(OLDER_LESSON)} mine={mine.map((s) => ({ ...s, lessonTitle: null, lessonHref: null, userName: "", title: "T", body: "", linkUrl: null, files: [], feedback: "", reviewedByName: null, reviewedAt: null, createdAt: "2026-11-20T00:00:00Z" }))} nav={nav} isAdmin={false} />);
     expect(within(document.getElementById("lesson-submit")!).getByText("2 submitted · Approved")).toBeTruthy();
   });
 
