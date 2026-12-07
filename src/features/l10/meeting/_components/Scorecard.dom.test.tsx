@@ -186,17 +186,22 @@ describe("STC SD L10 scorecard: a divider around each salon (QA, 19 Nov 2026)", 
     ["Manhattan", "Lincoln O Street"].flatMap((s, si) =>
       ["YOY Revenue", "Club Close", "PPTA", "Spa per Unique", "SMS Opt-in %"].map((m, mi) => row(`h${si}${mi}`, `${s} · ${m}`, "Bo Lark", [null, null, null])),
     );
-  const renderWith = (scorecard: ReturnType<typeof row>[]) => {
+  const renderWith = (scorecard: ReturnType<typeof row>[], byLocation = true) => {
     const doc = { weekEndings: ["11/01/2026", "11/08/2026", "11/15/2026"], scorecard } as unknown as MeetingDoc;
-    return render(<Scorecard doc={doc} edit={() => {}} people={["Bo Lark"]} bloom today="2026-11-12" salons={salons} />);
+    return render(<Scorecard doc={doc} edit={() => {}} people={["Bo Lark"]} bloom today="2026-11-12" salons={salons} byLocation={byLocation} />);
   };
 
   it("rows the Hub named '<salon> · <metric>' sit under a divider row per salon, the metric without the salon again", () => {
     renderWith(hubRows());
     const table = screen.getByTestId("bloom-scorecard");
     const dividers = [...table.querySelectorAll("[data-salon-row]")].map((r) => r.textContent);
-    expect(dividers).toEqual(["Manhattan · DM: Bo Lark", "Lincoln O Street · DM: Bo Lark"]);
-    const manhattan = within(screen.getByRole("rowgroup", { name: "Manhattan (Bo Lark)" }));
+    // Changed on purpose 7 Dec 2026 (Pau, port from the Leadership Hub): "remove the 'who' under the store scorecards
+    // since these are set up by location, we wouldnt need the DM name": the divider names the salon only, no Who column.
+    // Changed on purpose 7 Dec 2026 (QA): salons are sorted by name ("keep a stable order").
+    expect(dividers).toEqual(["Lincoln O Street", "Manhattan"]);
+    expect([...table.querySelectorAll("thead th")].map((h) => h.textContent)[0]).toBe("Metric");
+    expect(within(table).queryByTitle("Bo Lark")).toBeNull();
+    const manhattan = within(screen.getByRole("rowgroup", { name: "Manhattan metrics" }));
     expect(manhattan.getByRole("button", { name: "Remove metric Manhattan · YOY Revenue" }).closest("td")!.textContent).toBe("YOY Revenue✕");
     expect(manhattan.getAllByRole("row")).toHaveLength(6);
   });
@@ -206,10 +211,35 @@ describe("STC SD L10 scorecard: a divider around each salon (QA, 19 Nov 2026)", 
     expect(screen.queryByRole("region", { name: "Set up the salon scorecard" })).toBeNull();
   });
 
-  it("a metric named like a salon that is not this meeting's stays with its owner", () => {
+  // Changed on purpose 7 Dec 2026 (QA): it went under a divider named after its owner (the DM); on a salon meeting a
+  // metric with no salon of this meeting now goes under "District".
+  it("a metric named like a salon that is not this meeting's is not read as a salon's: it goes under District", () => {
     renderWith([row("x", "Omaha Maple · PPTA", "Bo Lark", [null, null, null])]);
     expect(screen.getByTestId("bloom-scorecard").querySelector("[data-salon-row]")).toBeNull();
-    expect(screen.getByRole("rowgroup", { name: "Bo Lark's metrics" })).toBeTruthy();
+    expect(screen.getByRole("rowgroup", { name: "District metrics" })).toBeTruthy();
+  });
+
+  // QA, 7 Dec 2026: "On SD L10 scorecards, metrics with no store prefix get a divider titled with the DM's name. Put
+  // those under a "District" divider instead"; "keep a stable order (sort by store name), and make grouping tolerant
+  // of spacing/case differences in the store prefix"; "only hide "Who" when the meeting is store-based".
+  it("district metrics sit under District at the top, then the salons sorted by name, whatever the spacing or case", () => {
+    renderWith([
+      row("l1", "Lincoln O Street · PPTA", "Bo Lark", [null, null, null]),
+      row("d1", "District PTA", "Bo Lark", [null, null, null]),
+      row("m1", "Manhattan · PPTA", "Bo Lark", [null, null, null]),
+      row("m2", "manhattan  ·Club Close", "Bo Lark", [null, null, null]),
+      row("l2", " Lincoln o street · Club Close", "Bo Lark", [null, null, null]),
+    ]);
+    const table = screen.getByTestId("bloom-scorecard");
+    expect([...table.querySelectorAll("[data-group-row]")].map((r) => r.textContent)).toEqual(["District", "Lincoln O Street", "Manhattan"]);
+    expect(table.textContent).not.toMatch(/Bo Lark/);
+    const manhattan = within(screen.getByRole("rowgroup", { name: "Manhattan metrics" }));
+    expect(manhattan.getAllByRole("row").slice(1).map((r) => r.querySelector("td")!.textContent!.replace("✕", ""))).toEqual(["PPTA", "Club Close"]);
+  });
+
+  it("a meeting that is not set up by salon keeps Who, even when it is given salons", () => {
+    renderWith(hubRows(), false);
+    expect(screen.getByTestId("bloom-scorecard").querySelector("thead th")?.textContent).toBe("Who");
   });
 
   it("every owner's group starts with a divider row naming it, too", () => {

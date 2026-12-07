@@ -929,10 +929,12 @@ describe("the STC SD L10s", () => {
     fireEvent.click(setup.getByRole("button", { name: "Add 2 salons" }));
 
     const table = within(screen.getByTestId("bloom-scorecard"));
-    expect(table.getAllByRole("rowgroup").filter((g) => g.tagName === "TBODY").map((g) => g.getAttribute("aria-label"))).toEqual(["Lawrence (Bo Lark)", "Overland Park (Bo Lark)"]);
-    const lawrence = within(table.getByRole("rowgroup", { name: "Lawrence (Bo Lark)" }));
-    expect(lawrence.getByRole("rowheader", { name: /Lawrence/ }).textContent).toBe("Lawrence · DM: Bo Lark");
-    expect(lawrence.getAllByRole("row").slice(1).map((r) => r.querySelectorAll("td")[1]?.textContent?.replace("✕", "").trim())).toEqual(["YOY Revenue", "Club Close", "PPTA", "Spa per Unique", "SMS Opt-in %"]);
+    // Changed on purpose 7 Dec 2026 (Pau, port from the Leadership Hub): "remove the 'who' under the store scorecards
+    // since these are set up by location, we wouldnt need the DM name": the divider names the salon only, no Who column.
+    expect(table.getAllByRole("rowgroup").filter((g) => g.tagName === "TBODY").map((g) => g.getAttribute("aria-label"))).toEqual(["Lawrence metrics", "Overland Park metrics"]);
+    const lawrence = within(table.getByRole("rowgroup", { name: "Lawrence metrics" }));
+    expect(lawrence.getByRole("rowheader", { name: /Lawrence/ }).textContent).toBe("Lawrence");
+    expect(lawrence.getAllByRole("row").slice(1).map((r) => r.querySelectorAll("td")[0]?.textContent?.replace("✕", "").trim())).toEqual(["YOY Revenue", "Club Close", "PPTA", "Spa per Unique", "SMS Opt-in %"]);
     // Shawnee was left out, so the set-up stays for it.
     expect(within(screen.getByRole("region", { name: "Set up the salon scorecard" })).getAllByRole("checkbox").map((c) => c.parentElement?.textContent)).toEqual(["Shawnee"]);
 
