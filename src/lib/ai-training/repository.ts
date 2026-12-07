@@ -527,19 +527,6 @@ export async function getSubmissionFiles(id: string): Promise<{ userSubject: str
   return { userSubject: row.user_subject, files: storedFiles(row.files) };
 }
 
-/** Who wrote a submission and what it has attached, for opening one of its files. Null when it does not exist. */
-export async function getSubmissionFiles(id: string): Promise<{ userSubject: string; files: SubmissionFile[] } | null> {
-  const { data, error } = await getSupabaseAdmin()
-    .from("ai_training_submissions")
-    .select("user_subject, files")
-    .eq("id", id)
-    .maybeSingle();
-  if (error) fail("read the submission", error);
-  if (!data) return null;
-  const row = data as { user_subject: string; files: unknown };
-  return { userSubject: row.user_subject, files: storedFiles(row.files) };
-}
-
 /* ---------------- publishing to the other app ---------------- */
 
 const SYNC_COLUMNS = {
