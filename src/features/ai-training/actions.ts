@@ -31,6 +31,7 @@ import { announceNewLessons } from "@/lib/ai-training/announce.server";
 import { canEditAiTraining } from "@/lib/ai-training/editors";
 import { aiTrainingNotifyEmails, resubmissionNotifications, reviewNotifications, submissionNotifications, submittedConfirmation } from "@/lib/ai-training/notify";
 import { createNotifications } from "@/lib/notifications/repository";
+import { tellHubAboutSubmission } from "@/lib/ai-training/review-bridge";
 import { cleanNewModuleTitle } from "@/lib/ai-training/module-name";
 import { AI_TRAINING_FILES_BUCKET, NOTHING_TO_SUBMIT, type SubmissionFile } from "@/lib/ai-training/files";
 import { checkAttachment, checkAttachments, openAttachment, prepareAttachment } from "@/lib/ai-training/files.server";
@@ -145,7 +146,7 @@ export async function submitLessonResponse(input: {
     const linkUrl = linkField(input.linkUrl);
     const files = await checkAttachments(identity.subject, input.files);
     if (!body && !linkUrl && !files.length) throw new Error(NOTHING_TO_SUBMIT);
-    await createSubmission({
+    const submissionId = await createSubmission({
       lessonId,
       userSubject: identity.subject,
       userName: identity.displayName || identity.email,
@@ -156,6 +157,8 @@ export async function submitLessonResponse(input: {
       files,
     });
     await notifyReviewers(identity, found.title, await quietly(() => lessonPageHref(found)));
+    // The Leadership Hub's reviewers hear of it too (review-bridge.ts); never fails the submission.
+    await tellHubAboutSubmission({ submissionId, submitterName: identity.displayName || identity.email, lessonTitle: found.title });
     refresh();
     return undefined;
   });
@@ -228,6 +231,7 @@ export async function editMySubmission(input: {
         resubmissionNotifications({ recipients: aiTrainingNotifyEmails(), submitterName: identity.displayName, submitterEmail: identity.email, lessonTitle: after.lessonTitle ?? "AI Training" }),
         "the changed submission",
       );
+      await tellHubAboutSubmission({ submissionId: id(input?.id, "submission"), submitterName: identity.displayName || identity.email, lessonTitle: after.lessonTitle ?? "AI Training" });
     }
     refresh();
     return undefined;

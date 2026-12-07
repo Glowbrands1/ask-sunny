@@ -423,8 +423,8 @@ export async function createSubmission(input: {
   body: string;
   linkUrl: string | null;
   files: SubmissionFile[];
-}): Promise<void> {
-  const { error } = await getSupabaseAdmin().from("ai_training_submissions").insert({
+}): Promise<string> {
+  const { data, error } = await getSupabaseAdmin().from("ai_training_submissions").insert({
     lesson_id: input.lessonId,
     user_subject: input.userSubject,
     user_name: input.userName,
@@ -433,8 +433,10 @@ export async function createSubmission(input: {
     body: input.body,
     link_url: input.linkUrl,
     files: input.files,
-  });
+  }).select("id").single();
   if (error) fail("save your submission", error);
+  // The id, so the Leadership Hub can be told about it (review-bridge.ts).
+  return (data as { id: string }).id;
 }
 
 /** The caller's own submissions, newest first. */
