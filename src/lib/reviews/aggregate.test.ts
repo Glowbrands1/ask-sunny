@@ -372,7 +372,7 @@ describe("the salon leaderboard", () => {
       store_code: "409",
       salon_number: "0495",
       location_name: "MO St Joseph",
-      district: "Cotton, Sarah",
+      district: "Omaha NE",
       google_location_label: "Sun Tan City - MO St Joseph",
     }),
   ];

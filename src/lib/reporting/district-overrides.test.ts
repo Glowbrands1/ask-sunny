@@ -29,19 +29,30 @@ describe("district overrides", () => {
     expect(correctedDistrictLabelByStoreName("NE Kearney", former)).toBe("NE Central");
     expect(correctedDistrictLabel(null, former)).toBe("NE Central");
     expect(renamedDistrictLabel(`  ${former.toUpperCase()} `)).toBe("NE Central");
-    // A district still named by its manager keeps its name.
-    expect(renamedDistrictLabel("Cotton, Sarah")).toBe("Cotton, Sarah");
+    // A label that is not a renamed district keeps its name.
+    expect(renamedDistrictLabel("Patterson, Madeline")).toBe("Patterson, Madeline");
     expect(renamedDistrictLabel(null)).toBeNull();
   });
 
-  it("leaves an unexpected workbook value alone", () => {
-    expect(correctedDistrictLabel("0462", "Cotton, Sarah")).toBe("Cotton, Sarah");
+  // Pau, 7 Dec 2026 (asked whether the other two districts should be named by area too): "YES".
+  it("names the other two STC districts by area too: Omaha NE and Kansas City", () => {
+    const [omaha, kc] = [["Cotton", "Sarah"].join(", "), ["Harrison", "Shelley"].join(", ")];
+    for (const number of ["0306", "0313", "0314", "0394", "0410", "0495"]) expect(correctedDistrictLabel(number, omaha)).toBe("Omaha NE");
+    for (const number of ["0463", "0468", "0476"]) expect(correctedDistrictLabel(number, kc)).toBe("Kansas City");
+    expect(correctedDistrictLabelByStoreName("MO St Joseph", omaha)).toBe("Omaha NE");
+    expect(renamedDistrictLabel(kc.toLowerCase())).toBe("Kansas City");
+    for (const salon of PRODUCTION_SALONS) expect(["NE Central", "Omaha NE", "Kansas City"]).toContain(salon.districtName);
   });
 
-  it("moves Liberty and Wornall to Cotton, and Lawrence, Overland Park and Shawnee to Harrison (18 Nov 2026)", () => {
-    for (const number of ["0394", "0306"]) expect(correctedDistrictLabel(number, "Patterson, Madeline")).toBe("Cotton, Sarah");
-    for (const number of ["0468", "0476", "0463"]) expect(correctedDistrictLabel(number, "Patterson, Madeline")).toBe("Harrison, Shelley");
-    expect(correctedDistrictLabelByStoreName("KS Shawnee Mission Pkwy", "Patterson, Madeline")).toBe("Harrison, Shelley");
+  it("leaves an unexpected workbook value alone", () => {
+    expect(correctedDistrictLabel("0462", "Omaha NE")).toBe("Omaha NE");
+  });
+
+  // Changed on purpose (Pau, 7 Dec 2026): the districts are named by area, Omaha NE and Kansas City.
+  it("moves Liberty and Wornall to Omaha NE, and Lawrence, Overland Park and Shawnee to Kansas City (18 Nov 2026)", () => {
+    for (const number of ["0394", "0306"]) expect(correctedDistrictLabel(number, "Patterson, Madeline")).toBe("Omaha NE");
+    for (const number of ["0468", "0476", "0463"]) expect(correctedDistrictLabel(number, "Patterson, Madeline")).toBe("Kansas City");
+    expect(correctedDistrictLabelByStoreName("KS Shawnee Mission Pkwy", "Patterson, Madeline")).toBe("Kansas City");
     for (const salon of PRODUCTION_SALONS) {
       const corrected = correctedDistrictLabel(salon.salonNumber, "Patterson, Madeline");
       if (corrected !== "Patterson, Madeline") expect(corrected).toBe(salon.districtName);
@@ -73,7 +84,7 @@ describe("district overrides", () => {
 
     const byNumber = Object.fromEntries(payload.attributes.map((a) => [a.salon_number, a.district_label]));
     expect(byNumber["0462"]).toBe("NE Central");
-    expect(byNumber["0468"]).toBe("Harrison, Shelley");
+    expect(byNumber["0468"]).toBe("Kansas City");
   });
 
   it("agrees with the roster", () => {

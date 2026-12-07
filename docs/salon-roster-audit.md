@@ -165,7 +165,7 @@ who runs them, in `salon_period_attributes.district_label`:
 |---|---|
 | Patterson, Madeline | 0306, 0394, 0462, 0463, 0468, 0476 |
 | NE Central | 0307, 0309, 0310, 0311, 0312 |
-| Cotton, Sarah | 0313, 0314, 0410, 0495 |
+| Omaha NE | 0313, 0314, 0410, 0495 |
 
 All three report into one region, `Patterson, Madeline` — reporting carries a
 single `region_label`.

@@ -74,15 +74,15 @@ The full mapping:
 | 144 | NE Lincoln 27th Street | 0310 | NE Central |
 | 145 | NE Lincoln O Street | 0311 | NE Central |
 | 146 | NE Lincoln Pine Lake | 0312 | NE Central |
-| 147 | NE Omaha 132nd and Maple | 0313 | Cotton, Sarah |
-| 148 | NE Omaha 144th and Center | 0314 | Cotton, Sarah |
+| 147 | NE Omaha 132nd and Maple | 0313 | Omaha NE |
+| 148 | NE Omaha 144th and Center | 0314 | Omaha NE |
 | 231 | MO Kansas City Liberty | 0394 | Patterson, Madeline |
-| 254 | NE Omaha Pacific | 0410 | Cotton, Sarah |
+| 254 | NE Omaha Pacific | 0410 | Omaha NE |
 | 306 | KS Manhattan | 0462 | Patterson, Madeline |
 | 307 | KS Shawnee Mission Pkwy | 0463 | Patterson, Madeline |
 | 314 | KS Lawrence | 0468 | Patterson, Madeline |
 | 373 | KS Overland Park | 0476 | Patterson, Madeline |
-| 409 | MO St Joseph | 0495 | Cotton, Sarah |
+| 409 | MO St Joseph | 0495 | Omaha NE |
 
 All fifteen resolve cleanly into the **existing** district structure — three
 districts, named after the managers who run them, read from

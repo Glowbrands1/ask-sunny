@@ -115,7 +115,7 @@ function row(overrides: Partial<SalonRankingRow> = {}): SalonRankingRow {
     changeSource: "reported",
     revenueRank: 74,
     quintileGroup: "Q2",
-    districtLabel: "Cotton, Sarah",
+    districtLabel: "Omaha NE",
     regionLabel: "Midwest",
     ...overrides,
   };
@@ -187,8 +187,8 @@ describe("it is never the chain", () => {
   });
 
   it("names the narrowed population when a filter applied", () => {
-    const text = build({ selectionLabel: "district Cotton, Sarah" });
-    expect(text).toContain("3 selected salon(s) of 15 in the period (district Cotton, Sarah)");
+    const text = build({ selectionLabel: "district Omaha NE" });
+    expect(text).toContain("3 selected salon(s) of 15 in the period (district Omaha NE)");
   });
 });
 

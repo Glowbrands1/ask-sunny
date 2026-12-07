@@ -15,7 +15,7 @@ import type { BedUsageSalonRow } from "@/lib/reporting/read/bed-spa/types";
  * ============================================================================
  *
  * The District and Region values in these reports are MANAGER NAMES, written
- * surname-first: `Cotton, Sarah`. Every one of them contains a comma, and the
+ * surname-first: `Omaha NE`. Every one of them contains a comma, and the
  * filter state was serialized by joining values with a comma and parsed by
  * splitting on one. So selecting a district produced `district=Cotton%2C+Sarah`,
  * which parsed back as two unrecognised values — `Cotton` and `Sarah` — both of
@@ -26,7 +26,7 @@ import type { BedUsageSalonRow } from "@/lib/reporting/read/bed-spa/types";
  * passed against the broken code and proved nothing.
  */
 
-const DISTRICTS = ["Cotton, Sarah", "NE Central", "Patterson, Madeline"];
+const DISTRICTS = ["Omaha NE", "NE Central", "Patterson, Madeline"];
 const REGIONS = ["Patterson, Madeline"];
 const SALONS = ["0307", "0394", "0468"];
 const LEVELS = ["FAST", "FASTER", "FASTEST", "INSTANT", "SPA", "SUNLESS"];
@@ -69,9 +69,9 @@ describe("a district whose name contains a comma survives the round trip", () =>
   it("keeps several of them at once", () => {
     const { filters, dropped } = roundTrip({
       period: PERIODS[0],
-      districts: ["Cotton, Sarah", "Patterson, Madeline"],
+      districts: ["Omaha NE", "Patterson, Madeline"],
     });
-    expect(filters.districts).toEqual(["Cotton, Sarah", "Patterson, Madeline"]);
+    expect(filters.districts).toEqual(["Omaha NE", "Patterson, Madeline"]);
     expect(dropped).toEqual([]);
   });
 
@@ -85,9 +85,9 @@ describe("a district whose name contains a comma survives the round trip", () =>
     // separator to be ambiguous about.
     const query = serializeBedSpaFilters({
       ...EMPTY_BED_SPA_FILTERS,
-      districts: ["Cotton, Sarah", "NE Central"],
+      districts: ["Omaha NE", "NE Central"],
     });
-    expect(query.getAll("district")).toEqual(["Cotton, Sarah", "NE Central"]);
+    expect(query.getAll("district")).toEqual(["Omaha NE", "NE Central"]);
   });
 });
 
@@ -136,10 +136,10 @@ describe("what it still refuses, and what it still tolerates", () => {
 
   it("keeps the recognised half of a mixed selection", () => {
     const { filters, dropped } = parseBedSpaFilters(
-      { period: PERIODS[0], district: ["Cotton, Sarah", "Invented, Nobody"] },
+      { period: PERIODS[0], district: ["Omaha NE", "Invented, Nobody"] },
       available,
     );
-    expect(filters.districts).toEqual(["Cotton, Sarah"]);
+    expect(filters.districts).toEqual(["Omaha NE"]);
     expect(dropped.join(" ")).toContain("1 district");
   });
 
@@ -161,18 +161,18 @@ describe("what it still refuses, and what it still tolerates", () => {
     // The rule that makes both readings possible at once: a value the period
     // recognises verbatim is one value, comma or not.
     const { filters } = parseBedSpaFilters(
-      { period: PERIODS[0], district: "Cotton, Sarah" },
+      { period: PERIODS[0], district: "Omaha NE" },
       available,
     );
-    expect(filters.districts).toEqual(["Cotton, Sarah"]);
+    expect(filters.districts).toEqual(["Omaha NE"]);
   });
 
   it("does not duplicate a value presented twice", () => {
     const { filters } = parseBedSpaFilters(
-      { period: PERIODS[0], district: ["Cotton, Sarah", "Cotton, Sarah"] },
+      { period: PERIODS[0], district: ["Omaha NE", "Omaha NE"] },
       available,
     );
-    expect(filters.districts).toEqual(["Cotton, Sarah"]);
+    expect(filters.districts).toEqual(["Omaha NE"]);
   });
 });
 
@@ -196,11 +196,11 @@ const ESTATE: readonly {
   tans: number;
   beds: number;
 }[] = [
-  // Cotton, Sarah — 4 salons, 12,925 tans, 86 beds
-  { salon: "0313", store: "NE Omaha 132nd and Maple", district: "Cotton, Sarah", tans: 2793, beds: 19 },
-  { salon: "0314", store: "NE Omaha 144th and Center", district: "Cotton, Sarah", tans: 1451, beds: 16 },
-  { salon: "0410", store: "NE Omaha Pacific", district: "Cotton, Sarah", tans: 2600, beds: 22 },
-  { salon: "0495", store: "MO St Joseph", district: "Cotton, Sarah", tans: 6081, beds: 29 },
+  // Omaha NE — 4 salons, 12,925 tans, 86 beds
+  { salon: "0313", store: "NE Omaha 132nd and Maple", district: "Omaha NE", tans: 2793, beds: 19 },
+  { salon: "0314", store: "NE Omaha 144th and Center", district: "Omaha NE", tans: 1451, beds: 16 },
+  { salon: "0410", store: "NE Omaha Pacific", district: "Omaha NE", tans: 2600, beds: 22 },
+  { salon: "0495", store: "MO St Joseph", district: "Omaha NE", tans: 6081, beds: 29 },
   // NE Central — 5 salons, 12,400 tans, 87 beds
   { salon: "0307", store: "NE Grand Island", district: "NE Central", tans: 2644, beds: 20 },
   { salon: "0309", store: "NE Kearney", district: "NE Central", tans: 2932, beds: 17 },
@@ -216,7 +216,7 @@ const ESTATE: readonly {
   { salon: "0476", store: "KS Overland Park", district: "Patterson, Madeline", tans: 3707, beds: 15 },
 ];
 
-const ALL_DISTRICTS = ["Cotton, Sarah", "NE Central", "Patterson, Madeline"];
+const ALL_DISTRICTS = ["Omaha NE", "NE Central", "Patterson, Madeline"];
 
 function estateRows(): BedUsageSalonRow[] {
   return ESTATE.map((entry) => ({
@@ -265,7 +265,7 @@ describe("the whole estate reconciles before any filter", () => {
 
 describe("selecting one district narrows the dashboard to that district", () => {
   const expected = [
-    { district: "Cotton, Sarah", salons: 4, tans: 12925, beds: 86 },
+    { district: "Omaha NE", salons: 4, tans: 12925, beds: 86 },
     { district: "NE Central", salons: 5, tans: 12400, beds: 87 },
     { district: "Patterson, Madeline", salons: 6, tans: 23259, beds: 112 },
   ];
@@ -354,7 +354,7 @@ describe("district filtering combines with the other filters", () => {
       serializeBedSpaFilters({
         ...EMPTY_BED_SPA_FILTERS,
         period: PERIODS[0],
-        districts: ["Cotton, Sarah"],
+        districts: ["Omaha NE"],
         salons: ["0394"],
       }),
     );
@@ -376,7 +376,7 @@ describe("district filtering combines with the other filters", () => {
   });
 
   it("keeps two districts together", () => {
-    const view = selecting(["Cotton, Sarah", "NE Central"]);
+    const view = selecting(["Omaha NE", "NE Central"]);
     expect(view.salonCount).toBe(9);
     expect(view.tans).toBe(12925 + 12400);
     expect(view.beds).toBe(86 + 87);
@@ -396,7 +396,7 @@ describe("a salon with no district", () => {
       totalTans: 100,
       bedCount: 1,
     };
-    expect(admitsSalon({ districts: ["Cotton, Sarah"], regions: [], salons: [] }, unplaced)).toBe(
+    expect(admitsSalon({ districts: ["Omaha NE"], regions: [], salons: [] }, unplaced)).toBe(
       false,
     );
     // And admitted when nothing is filtered.

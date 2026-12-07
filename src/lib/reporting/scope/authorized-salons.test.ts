@@ -41,7 +41,7 @@ const ADMIN: AccessScope = {
 const DISTRICT_3: AccessScope = {
   level: "district",
   // Shelley Harrison's district since 18 Nov 2026 (Lawrence, Overland Park, Shawnee); Patterson's before.
-  primaryAreaId: "dist-harrison-shelley",
+  primaryAreaId: "dist-kansas-city",
   alsoCoversAreaIds: [],
 };
 
@@ -94,7 +94,7 @@ describe("an unrestricted account is not narrowed", () => {
 
 describe("district and region scopes resolve through the roster", () => {
   it("gives the Harrison district exactly the salons the roster puts in it", () => {
-    const expected = PRODUCTION_SALONS.filter((entry) => entry.districtId === "dist-harrison-shelley")
+    const expected = PRODUCTION_SALONS.filter((entry) => entry.districtId === "dist-kansas-city")
       .map((entry) => salonNumberOf(entry.id))
       .sort();
     expect(authorizedSalonNumbers(DISTRICT_3)).toEqual(expected);
@@ -120,7 +120,7 @@ describe("district and region scopes resolve through the roster", () => {
     const both = authorizedSalonNumbers({
       level: "region",
       primaryAreaId: "reg-patterson-madeline",
-      alsoCoversAreaIds: ["dist-cotton-sarah"],
+      alsoCoversAreaIds: ["dist-omaha-ne"],
     })!;
     expect(both.sort()).toEqual(rosterSalonNumbers().sort());
   });
@@ -223,7 +223,7 @@ describe("salon ids keep their leading zeros", () => {
 describe("the notice names the assignment", () => {
   it("labels a salon, a district and a region", () => {
     expect(scopeAreaLabel(WORNALL)).toBe("MO Kansas City Wornall");
-    expect(scopeAreaLabel(DISTRICT_3)).toContain("Harrison");
+    expect(scopeAreaLabel(DISTRICT_3)).toContain("Kansas City");
     expect(scopeAreaLabel(REGION_A)).toContain("Patterson");
   });
 
@@ -297,17 +297,17 @@ describe("additional locations (explicit salons)", () => {
      */
     const numbers = authorizedSalonNumbers({
       level: "district",
-      primaryAreaId: "dist-cotton-sarah",
+      primaryAreaId: "dist-omaha-ne",
       alsoCoversAreaIds: ["loc-0468"],
     })!;
-    const cotton = PRODUCTION_SALONS.filter((s) => s.districtId === "dist-cotton-sarah").map((s) => s.salonNumber);
+    const cotton = PRODUCTION_SALONS.filter((s) => s.districtId === "dist-omaha-ne").map((s) => s.salonNumber);
     expect(numbers.sort()).toEqual([...cotton, "0468"].sort());
   });
 
   it("an explicit salon on a district scope adds ONE salon, never its district", () => {
     const numbers = authorizedSalonNumbers({
       level: "district",
-      primaryAreaId: "dist-cotton-sarah",
+      primaryAreaId: "dist-omaha-ne",
       alsoCoversAreaIds: ["loc-0468"],
     })!;
     // Lawrence is Harrison's; Harrison's other salons must not come with it (Liberty / Patterson before 18 Nov 2026).
@@ -320,7 +320,7 @@ describe("additional locations (explicit salons)", () => {
       authorizedSalonNumbers({
         level: "salon",
         primaryAreaId: "loc-0306",
-        alsoCoversAreaIds: ["dist-cotton-sarah"],
+        alsoCoversAreaIds: ["dist-omaha-ne"],
       }),
     ).toEqual(["0306"]);
   });
