@@ -4398,6 +4398,35 @@ export async function proposeForm(
       reason_code: "advice_not_form", error: "The manager asked for advice, not a form: answer it now in your reply (practical steps, a short checklist, a sample script or role-play where it helps, citing the manual where a policy applies). Propose no card and never ask who a form is for. You may offer the form in one closing line; propose it only when the manager asks for it.",
     };
   }
+  /*
+   * READ_VERB_NOT_CREATE_ENABLED (Pau, 7 Dec 2026; a district manager's report): "look for the exit form for <P>" and
+   * "recall <P>'s forms" ask for forms on file, never a new card. A message that asks with a read verb for forms and has
+   * no word that asks to make one (`forms/read-not-create.ts`) is refused here, before any card, unless new_form_evidence
+   * quotes this turn's words that do ask to make one. Off, as before.
+   */
+  {
+    const { readVerbNotCreateEnabled } = await import("@/lib/config/chat-quality-flags");
+    const { asksToReadNotCreate, asksToCreate } = await import("@/lib/forms/read-not-create");
+    if (readVerbNotCreateEnabled() && asksToReadNotCreate(withoutMessageIdTags(context.question))) {
+      const thisTurn = identifiedTurns(context.history as ChatMessage[], context.question, context.questionMessageId);
+      const quoted = readEvidence(input.new_form_evidence)?.quote ?? "";
+      const createAsked = verifyEvidence(input.new_form_evidence, thisTurn, { thisTurnOnly: true }).ok && asksToCreate(quoted);
+      if (!createAsked) {
+        let who = typeof input.employee_name === "string" ? input.employee_name.trim() : "";
+        if (who === "" && typeof input.employee_id === "string") {
+          const read = await rosterFor(context.actor.scope);
+          const row = read.kind === "read" ? read.roster.find((candidate) => candidate.id === input.employee_id) : undefined;
+          if (row) who = displayName(row);
+        }
+        const formKey = typeof input.template_key === "string" ? input.template_key.trim() : "";
+        /* No card is left from this turn: the manager asked to see what is on file. */
+        if (effects.proposal && (!who || samePerson(effects.proposal.employeeName ?? "", who))) effects.proposal = null;
+        return {
+          reason_code: "read_requested", error: `The manager asked to find forms already on file${who ? ` for ${who}` : ""}, not to make one. No card was made. Call find_past_forms with employee_name${who ? ` "${who}"` : " (the person they named)"}${formKey ? ` and form "${formKey}"` : " (and the form if they named one)"}, with forms_on_file_evidence quoting their words, and list what is on file. If nothing is on file, say so in one line and offer to start one; propose it only when they say yes.`,
+        };
+      }
+    }
+  }
   const key = templateKeyForRequest(context.question, typeof input.template_key === "string" ? input.template_key.trim() : "");
   const templates = await creatableTemplates(context.actor.role).catch(() => null);
   if (!templates) return { reason_code: "read_failed", error: "The forms library could not be read just now." };

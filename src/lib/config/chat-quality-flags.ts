@@ -5659,3 +5659,16 @@ export function exitRequestNameIsSubjectEnabled(): boolean {
 export function exitTermShorthandAsksEnabled(): boolean {
   return envFlag("EXIT_TERM_SHORTHAND_ASKS_ENABLED");
 }
+
+/**
+ * READ_VERB_NOT_CREATE_ENABLED (Pau, 7 Dec 2026; a district manager's report; default off; same flag in both apps): "look
+ * for the exit form for <P>" and "recall <P>'s forms" started a new card: the rules book named only open / edit / put up /
+ * pull up / show me as words that bring a form on file to the screen. On: a message that asks with a read verb for forms
+ * (look for, look up, search, recall, dig up, find, pull up, bring up, show me, get me, where is, do we have, any … on
+ * file) and with no word that asks to make one (`forms/read-not-create.ts`) never gets a card; propose_form refuses it
+ * (read_requested) and the model lists what find_past_forms has on file, and the rules book names those verbs. Off, as
+ * before.
+ */
+export function readVerbNotCreateEnabled(): boolean {
+  return envFlag("READ_VERB_NOT_CREATE_ENABLED");
+}

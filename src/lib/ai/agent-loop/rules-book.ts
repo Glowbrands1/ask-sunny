@@ -2,7 +2,7 @@ import { readablePagesLine } from "@/config/ai-readable-pages";
 import { MANAGER_RESOURCES_ENABLED } from "@/config/manager-resources";
 import { coachingCardPrepRule, coachingHowToRule } from "@/lib/ai/coaching-how-to";
 import { POLICY_MANUAL_SIGNED_LABEL } from "@/lib/forms/prior-actions";
-import { formDateIsTodayEnabled, latestIncidentDateEnabled, terminationIntakeEnabled } from "@/lib/config/chat-quality-flags";
+import { formDateIsTodayEnabled, latestIncidentDateEnabled, readVerbNotCreateEnabled, terminationIntakeEnabled } from "@/lib/config/chat-quality-flags";
 
 import { appConfig, capitalized, type AppConfig } from "./app-config";
 
@@ -50,6 +50,11 @@ export function buildRulesBook(config: AppConfig): readonly RulesSection[] {
    * with the latest and the reply says so once (propose_form's dated_latest). Off, the book is as before.
    */
   const latestDate = !datedToday && latestIncidentDateEnabled();
+  /*
+   * READ_VERB_NOT_CREATE_ENABLED (Pau, 7 Dec 2026): "look for", "recall", "find" … a form are reads of forms on file, never
+   * a new card (propose_form refuses them: read_requested). Off, the book is as before.
+   */
+  const readNotCreate = readVerbNotCreateEnabled();
   const sections: readonly { readonly title: string; readonly rules: readonly (string | null)[] }[] = [
   {
     title: "Who the form is for",
@@ -126,6 +131,7 @@ export function buildRulesBook(config: AppConfig): readonly RulesSection[] {
       "\"Make this for <B> instead of <A>\", \"the same corrective action but for <B>\": propose <B>'s card with same_card_evidence (those words); what_happened is that card's account as the chat shows it, with <B>'s name (or as the manager changed it); never ask what happened. same_card_evidence kind \"same_form\" only when the manager asks for the SAME form; else \"this_card_for\". copied_from_card: say its say_exactly once, or with copied say its say line once; a level or payroll answer is copied only with \"same_form\", so otherwise ask for each the card still needs.",
       "\"Same thing for <B>\" (\"same for <B>\", \"do the same for <B>\") while <A>'s card still waits on something (a " + place + ", a date, a name): make <B>'s own card now, the same form and account, <B> looked up with find_staff and <B>'s " + place + " from employee_salon. Never hold <B> behind <A>: say in one line what <A>'s card still needs.",
       "A form the manager refers to as one that already exists is a form on file, whatever verb they use to bring it to the screen: \"the <form> for <P>\", \"<P>'s <form>\", or open / edit / put up / pull up / show me <a form> (port of Ask Bubbles #1044, its QA's live round-2 re-run, 22 Nov 2026, U16: \"put up the verbal CA for <P>\" started a new card). Only words that ask to make one (\"create\", \"make\", \"draw up\", \"a new <form>\") start a new card. For a form on file (with a person, a form, a date or words about it): call find_past_forms with employee_name, open: true, and any form, date and about the manager gave. With best_match, open_form it at once. Never propose a new card for an open request, and never say whether the person is on the " + staff + " staff list: the forms on file decide.",
+      readNotCreate ? "Looking for forms on file is a read, never a new card: look for, look up, search (for), recall, dig up, find, pull up, bring up, show me, get me, where is, do we have, any … on file, with a form or \"<P>'s forms\" (\"look for the exit form for <P>\", \"recall <P>'s forms\"). Call find_past_forms with employee_name (and the form if they named one; no open unless they asked to open or edit it) and list every form it returns, each with its form, status and date. With nothing on file, say so in one line and offer to start one; propose it only when the manager says yes. propose_form refuses a read (read_requested)." : null,
       "find_past_forms' card_on_screen (QA, 16 Nov 2026): the person's card on screen is not created yet, so nothing is on file. The manager means that card: say it is the card on screen, not saved yet, in one short line, and end with its ask_exactly (the offer to change it), exactly. Never answer only that nothing is on file. With forms on file too, its ask_exactly lists the card on screen first: the card picked is changed (propose_form again), a dated form picked is opened (open_form).",
       "find_past_forms' single_out (several forms fit an open request): when the manager's words fit exactly one of them (\"the one with no " + place + "\" and only one says \"no " + place + "\"; \"the draft\" and only one is a draft), open_form it at once and say \"Opening the <date> <form> (<what singled it out>).\" in one line; never list the others.",
       "find_past_forms' which_form_question (several forms fit an open request): when the words still fit several, list them one line each, each form's choice exactly as given (it says what tells them apart: status, date, " + place + ", and when it was created if two match), and end the reply with that question exactly.",
