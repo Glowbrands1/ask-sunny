@@ -406,16 +406,6 @@ export function observedSectionBody(observation: string): string {
  * Puts `sentence` in the Observed section and leaves Expectation and Going
  * Forward exactly as they were. A field with no headings is the Observed line.
  */
-const NARRATIVE_SECTION = /^(?:Observed:|Expectation:|Going Forward:|Next step:)/i;
-
-/** The Observed sentence HR approved: month, employee, then the metrics. */
-export function observedMatchesApproved(body: string, employeeName?: string | null): boolean {
-  const text = body.trim();
-  if (!/^For\s+\S.+\s+was below the company average on\s+\S.+\.$/i.test(text)) return false;
-  const name = (employeeName ?? "").trim().replace(/\s+/g, " ");
-  return name === "" || text.includes(name);
-}
-
 export function setObservedSection(observation: string, sentence: string): string {
   const text = observation.replace(/\r\n/g, "\n").trim();
   const line = sentence.startsWith("Observed:") ? sentence : `Observed: ${sentence}`;
@@ -434,28 +424,6 @@ export function setObservedSection(observation: string, sentence: string): strin
   });
   if (!replaced) next.unshift(line);
   return next.filter((part) => part !== "").join("\n\n");
-}
-
-/**
- * Drops chat text that is not the approved Observed sentence. Expectation and
- * Going Forward stay. A blank Observed section is left out until the month,
- * the employee and the metrics are known.
- */
-export function withoutStrayObserved(observation: string, employeeName?: string | null): string {
-  const text = observation.replace(/\r\n/g, "\n").trim();
-  if (text === "") return "";
-  if (!NARRATIVE_SECTION.test(text)) return "";
-  const parts = text.split(/\n(?=Observed:|Expectation:|Going Forward:|Next step:)/i);
-  const kept = parts.flatMap((part) => {
-    const trimmed = part.trim();
-    if (/^Observed:/i.test(trimmed)) {
-      const body = trimmed.replace(/^Observed:\s*/i, "").trim();
-      return observedMatchesApproved(body, employeeName) ? [trimmed] : [];
-    }
-    if (/^(?:Expectation:|Going Forward:|Next step:)/i.test(trimmed)) return [trimmed];
-    return [];
-  });
-  return kept.join("\n\n");
 }
 
 /**
@@ -498,13 +466,14 @@ export function withMsbObservedDraft(
   const merged: Record<string, string> = { ...(context.stored ?? {}), ...values };
   if (context.employeeName && context.employeeName.trim() !== "") merged.employee_name = context.employeeName.trim();
   const line = msbObservedSentenceFromValues(document, variantKey, merged, context.formDate ?? merged.form_date);
-  const current = values.observation ?? "";
-  if (!line) {
-    if (current === "") return values;
-    const cleaned = withoutStrayObserved(current, context.employeeName ?? merged.employee_name);
-    return cleaned === current ? values : { ...values, observation: cleaned };
-  }
-  return { ...values, observation: setObservedSection(current, line) };
+  /*
+   * The approved sentence replaces Observed only once the month, the name and
+   * a metric below Co. Avg are known. Until then the account stays: wiping it
+   * saved a blank Observation (replay nov4-mgr-4, "underperformance in the
+   * month of October").
+   */
+  if (!line) return values;
+  return { ...values, observation: setObservedSection(values.observation ?? "", line) };
 }
 
 /**
