@@ -1,7 +1,7 @@
 import { attendanceActionPlanEnabled, cardPlanMatchesCreateEnabled } from "@/lib/config/chat-quality-flags";
 
 import { attendanceActionPlan, isAttendancePlan, missedMeetingNotLateness } from "./attendance-action-plan";
-import { TERMINATION_APPROVAL_LINE, withTerminationPlan } from "./termination-stated";
+import { TERMINATION_APPROVAL_LINE, TERMINATION_SEND_TO_HR_LINE, withTerminationPlan } from "./termination-stated";
 
 /*
  * ============================================================================
@@ -47,6 +47,6 @@ export function withCardPlanAsCreate<T extends { content: string; formProposal?:
    * sentence. Create runs its own closing step on whichever plan it built (`withTerminationPlan`, TERMINATION_STATED_TICKS),
    * so the card does too: Pau's plan ending with "Effective immediately, employment is terminated …", exactly as saved.
    */
-  const termination = answer.content.includes(TERMINATION_APPROVAL_LINE) || TERMINATION_TYPE.test(answer.content);
+  const termination = answer.content.includes(TERMINATION_APPROVAL_LINE) || answer.content.includes(TERMINATION_SEND_TO_HR_LINE) || TERMINATION_TYPE.test(answer.content);
   return { ...answer, content: answer.content.replace(line[0], `${line[1]} ${withTerminationPlan(attendanceActionPlan(input), termination)}`) };
 }

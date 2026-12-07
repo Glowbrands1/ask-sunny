@@ -6827,7 +6827,7 @@ export async function proposeForm(
     ...(jobTitleInstructed ? { job_title_as_you_said: card.employeeRole } : {}),
     ...(whichSalon ? { which_salon: true } : {}),
     ...(wovenAndForms ? { which_salon_woven_and_forms: wovenAndForms } : {}),
-    ...(terminationStated ? { termination_stated: { approval: stated.TERMINATION_APPROVAL_LINE, plan_closing: stated.TERMINATION_PLAN_SENTENCE } } : {}),
+    ...(terminationStated ? { termination_stated: { approval: stated.terminationApprovalLine(), plan_closing: stated.TERMINATION_PLAN_SENTENCE } } : {}),
     /*
      * Batch G2 (item 3, QA's live run part 2: the hedge line was missing on 5 of 7): the manager's words name a
      * termination but the model chose none for this form, so code informs; the rules book gives the line exactly.
@@ -7814,7 +7814,7 @@ export async function editForm(
       ...rewordFacts,
       ...addFacts,
       ...(rewordAsked ? { reword_paused: true } : {}),
-      ...(checked.warning_type?.[0] === "termination" && updated.includes("warning_type") ? { termination_approval_line: (await import("@/lib/forms/termination-stated")).TERMINATION_APPROVAL_LINE } : {}),
+      ...(checked.warning_type?.[0] === "termination" && updated.includes("warning_type") ? { termination_approval_line: (await import("@/lib/forms/termination-stated")).terminationApprovalLine() } : {}),
       ...(answerAlsoWrote.length > 0 ? { level_or_payroll_answer_also_wrote: answerAlsoWrote } : {}),
       ...(rewordFacts.reword_lost || rewordFacts.reword_touched_fixed_fields || rewordFacts.reword_added_link || addFacts.add_changed_sentences || addFacts.add_not_at_end_of_observed || answerAlsoWrote.length > 0
         ? { note: "Saved. Check these facts against what the manager asked and edit again to put anything back (the rules book's Editing lines)." }

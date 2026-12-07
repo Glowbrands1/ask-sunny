@@ -374,6 +374,15 @@ export function softLineBreakJoinedEnabled(): boolean {
 }
 
 /**
+ * TERMINATION_FINALIZE_SENDS_TO_HR_WORDING_ENABLED (Pau, 7 Dec 2026; default off; same flag in both apps; the wording is
+ * Pau's decision): a termination card says that "Finalize and send for approval" is how HR approval is requested, instead
+ * of "Termination needs your DM/HR approval before you finalize." (`forms/termination-stated.ts` terminationApprovalLine).
+ */
+export function terminationFinalizeSendsToHrWordingEnabled(): boolean {
+  return envFlag("TERMINATION_FINALIZE_SENDS_TO_HR_WORDING_ENABLED");
+}
+
+/**
  * EXIT_ALL_FIELDS_REQUIRED_ENABLED (Pau, 25 Nov 2026; default off; same flag in both apps): "On the Exit Form, can the
  * parameters be set so that every field must be completed or the form will not submit to HR?" On: the exit form is
  * held to `blankBeforeSubmission` at Finalize and "Finalize and send for approval" even while ALL_FIELDS_REQUIRED_ENABLED
