@@ -47,4 +47,14 @@ describe("card lines", () => {
     expect(cardLines(`Noted.\n\n**${label}:** 11/14/2026`).map((line) => line.label)).toEqual([label]);
     expect(withoutCardLines(`Noted.\n\n**${label}:** 11/14/2026`)).toBe("Noted.");
   });
+
+  /* HR (4 Dec 2026): a reply that says a card field is set, with the label in plain text, is a card line too. */
+  it("a card label however it is written: plain, any case, or after \"set … to\"", () => {
+    expect(cardLines("Noted. Type of Warning: Verbal Warning, as you said.").map((line) => line.label)).toEqual(["Type of Warning"]);
+    expect(cardLines("I've set the type of warning to Verbal Warning.").map((line) => [line.label, line.value])).toEqual([["Type of Warning", "Verbal Warning."]]);
+    expect(cardLines("Is payroll deduct applicable? No").map((line) => line.label)).toEqual(["Is payroll deduct applicable?"]);
+    expect(withoutCardLines("Got it.\nObservation of Offense — Marisol left early twice.\nPress Create when ready.")).toBe("Got it.\nPress Create when ready.");
+    /* Naming a field, or asking for it, sets nothing. */
+    expect(cardLines("Is payroll deduct applicable? If so, how much?\nWhat Type of Warning should this be?\nThe policy is the one on the card.")).toEqual([]);
+  });
 });
