@@ -431,14 +431,14 @@ describe("editing locations after the account exists", () => {
           user({ id: "admin-1", role: "admin", scope: GLOBAL }),
           user({
             role: "district_manager",
-            scope: { level: "district", primaryAreaId: "dist-cotton-sarah", alsoCoversAreaIds: ["dist-dugan-rachael"] },
+            scope: { level: "district", primaryAreaId: "dist-cotton-sarah", alsoCoversAreaIds: ["dist-ne-central"] },
           }),
         ]}
       />,
     );
     await ui.click(screen.getByRole("button", { name: /Edit locations/ }));
     const dialog = await screen.findByRole("dialog");
-    expect(within(dialog).getByText("Dugan, Rachael")).toBeTruthy();
+    expect(within(dialog).getByText("NE Central")).toBeTruthy();
 
     const box = within(dialog).getByRole("combobox", { name: /Additional locations/ });
     await ui.click(box);
@@ -446,6 +446,6 @@ describe("editing locations after the account exists", () => {
     await ui.click(pickerOption(dialog));
     await ui.click(within(dialog).getByRole("button", { name: "Save locations" }));
     const patch = calls.find((c) => c.method === "PATCH")!;
-    expect((patch.body?.scope as AccessScope).alsoCoversAreaIds).toEqual(["dist-dugan-rachael", "loc-0394"]);
+    expect((patch.body?.scope as AccessScope).alsoCoversAreaIds).toEqual(["dist-ne-central", "loc-0394"]);
   });
 });

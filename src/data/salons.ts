@@ -67,7 +67,7 @@
  * retired file grouped the salons into invented districts — "District 1 —
  * Omaha & St Joseph", "District 2 — Lincoln & Central Nebraska" — that exist
  * nowhere in the reporting data. Production groups them by the manager who
- * runs them: Dugan, Cotton, Harrison (Patterson until 18 Nov 2026, now the region only). So a district-scoped account resolved
+ * runs them: Cotton, Harrison, and NE Central, named by its area since its DM left (Patterson until 18 Nov 2026, now the region only). So a district-scoped account resolved
  * through a taxonomy that did not correspond to the business, and the salons it
  * would have admitted were not the salons that district contains. No live
  * account holds a district scope today, so nothing was mis-authorized — but
@@ -124,11 +124,12 @@ export interface ProductionDistrict extends ProductionArea {
 }
 
 const PATTERSON = "Patterson, Madeline";
-const DUGAN = "Dugan, Rachael";
+/** Named by area, not by its manager: see DISTRICT_RENAMES in src/lib/reporting/district-overrides.ts. */
+const NE_CENTRAL = "NE Central";
 const COTTON = "Cotton, Sarah";
 const HARRISON = "Harrison, Shelley";
 
-const DIST_DUGAN = "dist-dugan-rachael";
+const DIST_NE_CENTRAL = "dist-ne-central";
 const DIST_COTTON = "dist-cotton-sarah";
 const DIST_HARRISON = "dist-harrison-shelley";
 const REGION_PATTERSON = "reg-patterson-madeline";
@@ -155,16 +156,16 @@ function salon(
 /** The fifteen, in salon-number order, as reporting lists them. */
 export const PRODUCTION_SALONS: readonly ProductionSalon[] = [
   salon("0306", "MO Kansas City Wornall", DIST_COTTON, COTTON),
-  salon("0307", "NE Grand Island", DIST_DUGAN, DUGAN),
-  salon("0309", "NE Kearney", DIST_DUGAN, DUGAN),
-  salon("0310", "NE Lincoln 27th Street", DIST_DUGAN, DUGAN),
-  salon("0311", "NE Lincoln O Street", DIST_DUGAN, DUGAN),
-  salon("0312", "NE Lincoln Pine Lake", DIST_DUGAN, DUGAN),
+  salon("0307", "NE Grand Island", DIST_NE_CENTRAL, NE_CENTRAL),
+  salon("0309", "NE Kearney", DIST_NE_CENTRAL, NE_CENTRAL),
+  salon("0310", "NE Lincoln 27th Street", DIST_NE_CENTRAL, NE_CENTRAL),
+  salon("0311", "NE Lincoln O Street", DIST_NE_CENTRAL, NE_CENTRAL),
+  salon("0312", "NE Lincoln Pine Lake", DIST_NE_CENTRAL, NE_CENTRAL),
   salon("0313", "NE Omaha 132nd and Maple", DIST_COTTON, COTTON),
   salon("0314", "NE Omaha 144th and Center", DIST_COTTON, COTTON),
   salon("0394", "MO Kansas City Liberty", DIST_COTTON, COTTON),
   salon("0410", "NE Omaha Pacific", DIST_COTTON, COTTON),
-  salon("0462", "KS Manhattan", DIST_DUGAN, DUGAN),
+  salon("0462", "KS Manhattan", DIST_NE_CENTRAL, NE_CENTRAL),
   salon("0463", "KS Shawnee Mission Pkwy", DIST_HARRISON, HARRISON),
   salon("0468", "KS Lawrence", DIST_HARRISON, HARRISON),
   salon("0476", "KS Overland Park", DIST_HARRISON, HARRISON),
@@ -178,7 +179,7 @@ export const PRODUCTION_SALONS: readonly ProductionSalon[] = [
  */
 export const PRODUCTION_DISTRICTS: readonly ProductionDistrict[] = [
   { id: DIST_COTTON, name: COTTON, regionId: REGION_PATTERSON },
-  { id: DIST_DUGAN, name: DUGAN, regionId: REGION_PATTERSON },
+  { id: DIST_NE_CENTRAL, name: NE_CENTRAL, regionId: REGION_PATTERSON },
   { id: DIST_HARRISON, name: HARRISON, regionId: REGION_PATTERSON },
 ];
 

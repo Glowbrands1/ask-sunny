@@ -312,9 +312,9 @@ describe("the district goal table", () => {
   it("rolls each district up from its counting salons, and leaves out a salon with no district", () => {
     const rows = districtGoalRollups(
       [
-        location({ storeCode: "a", district: "Dugan, Rachael", qualifyingMonthToDate: 12, qualifyingThisWeek: 3 }),
-        location({ storeCode: "b", district: "Dugan, Rachael", qualifyingMonthToDate: 4, qualifyingThisWeek: 1 }),
-        location({ storeCode: "c", district: "Dugan, Rachael", anchorReviewId: null, qualifyingMonthToDate: 6 }),
+        location({ storeCode: "a", district: "NE Central", qualifyingMonthToDate: 12, qualifyingThisWeek: 3 }),
+        location({ storeCode: "b", district: "NE Central", qualifyingMonthToDate: 4, qualifyingThisWeek: 1 }),
+        location({ storeCode: "c", district: "NE Central", anchorReviewId: null, qualifyingMonthToDate: 6 }),
         location({ storeCode: "d", district: "Cotton, Sarah", qualifyingMonthToDate: 2 }),
         location({ storeCode: "e", district: null, qualifyingMonthToDate: 30 }),
       ],
@@ -331,7 +331,7 @@ describe("the district goal table", () => {
         atGoal: 0,
       },
       {
-        district: "Dugan, Rachael",
+        district: "NE Central",
         locations: 3,
         counting: 2,
         qualifyingThisWeek: 4,

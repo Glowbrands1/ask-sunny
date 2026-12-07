@@ -99,8 +99,9 @@ describe("the production roster", () => {
     // Harrison, so Patterson is no longer a district (an empty one would authorize nothing).
     expect(PRODUCTION_DISTRICTS.map((d) => d.name).sort()).toEqual([
       "Cotton, Sarah",
-      "Dugan, Rachael",
       "Harrison, Shelley",
+      // Named by its area since its DM left (Pau, 7 Dec 2026).
+      "NE Central",
     ]);
     expect(PRODUCTION_REGIONS).toHaveLength(1);
 
@@ -114,12 +115,12 @@ describe("the production roster", () => {
 
   it("puts KS Manhattan with Tamsin Pryor, not Gwen Harlan", () => {
     const manhattan = PRODUCTION_SALONS.find((s) => s.salonNumber === "0462");
-    expect(manhattan?.districtName).toBe("Dugan, Rachael");
-    expect(manhattan?.districtId).toBe("dist-dugan-rachael");
+    expect(manhattan?.districtName).toBe("NE Central");
+    expect(manhattan?.districtId).toBe("dist-ne-central");
 
     const names = (district: string) =>
       PRODUCTION_SALONS.filter((s) => s.districtName === district).map((s) => s.name).sort();
-    expect(names("Dugan, Rachael")).toEqual([
+    expect(names("NE Central")).toEqual([
       "KS Manhattan",
       "NE Grand Island",
       "NE Kearney",

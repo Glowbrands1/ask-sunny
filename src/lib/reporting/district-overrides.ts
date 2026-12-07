@@ -26,7 +26,7 @@ export const DISTRICT_OVERRIDES: readonly DistrictOverride[] = [
     salonNumber: "0462",
     storeName: "KS Manhattan",
     reportedLabel: "Patterson, Madeline",
-    correctLabel: "Dugan, Rachael",
+    correctLabel: "NE Central",
   },
   // The DM L10 run-through (17 Nov 2026) and the owner, 18 Nov 2026: Liberty and Wornall are Sarah Cotton's; Lawrence,
   // Overland Park and Shawnee are Shelley Harrison's district. The workbook still lists all five under Patterson.
@@ -37,8 +37,24 @@ export const DISTRICT_OVERRIDES: readonly DistrictOverride[] = [
   { salonNumber: "0463", storeName: "KS Shawnee Mission Pkwy", reportedLabel: "Patterson, Madeline", correctLabel: "Harrison, Shelley" },
 ];
 
+/**
+ * Districts named by area instead of by their manager. The workbook names a district after the DM who runs it; when
+ * a DM leaves, the district keeps its salons and takes the area's name (Pau, 7 Dec 2026: "instead of district called
+ * duga, racahel, just call it what district it is"). Applied to every district label on the way in, after the
+ * per-salon corrections above, so an import never writes the old name back. Each key is the workbook's label.
+ */
+export const DISTRICT_RENAMES: Readonly<Record<string, string>> = {
+  "dugan, rachael": "NE Central",
+};
+
 function sameLabel(a: string, b: string): boolean {
   return a.trim().toLowerCase() === b.trim().toLowerCase();
+}
+
+/** A district label with its area name, when the district is named by area (DISTRICT_RENAMES). */
+export function renamedDistrictLabel(label: string | null): string | null {
+  if (label === null) return label;
+  return DISTRICT_RENAMES[label.trim().toLowerCase()] ?? label;
 }
 
 /** The district to store for a salon, identified by its number. */
@@ -46,9 +62,9 @@ export function correctedDistrictLabel(
   salonNumber: string | null | undefined,
   label: string | null,
 ): string | null {
-  if (!salonNumber || label === null) return label;
+  if (!salonNumber || label === null) return renamedDistrictLabel(label);
   const override = DISTRICT_OVERRIDES.find((entry) => entry.salonNumber === salonNumber.trim());
-  return override && sameLabel(label, override.reportedLabel) ? override.correctLabel : label;
+  return renamedDistrictLabel(override && sameLabel(label, override.reportedLabel) ? override.correctLabel : label);
 }
 
 /** Same correction for a feed that identifies the salon by store name only. */
@@ -56,7 +72,7 @@ export function correctedDistrictLabelByStoreName(
   storeName: string | null | undefined,
   label: string | null,
 ): string | null {
-  if (!storeName || label === null) return label;
+  if (!storeName || label === null) return renamedDistrictLabel(label);
   const override = DISTRICT_OVERRIDES.find((entry) => sameLabel(entry.storeName, storeName));
-  return override && sameLabel(label, override.reportedLabel) ? override.correctLabel : label;
+  return renamedDistrictLabel(override && sameLabel(label, override.reportedLabel) ? override.correctLabel : label);
 }

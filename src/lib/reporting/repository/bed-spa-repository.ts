@@ -9,7 +9,7 @@ import type { ParsedSpaWellnessReport, ParsedSpaWellnessWindow } from "../spa-we
 import { ingestionFingerprint, REPORTING_BUCKET } from "./supabase-reporting-repository";
 import { safeFailureReason } from "./supabase-reporting-repository";
 import type { IngestionResult, SourceFileRecord } from "./types";
-import { correctedDistrictLabel, correctedDistrictLabelByStoreName } from "../district-overrides";
+import { correctedDistrictLabel, correctedDistrictLabelByStoreName, renamedDistrictLabel } from "../district-overrides";
 
 /**
  * ============================================================================
@@ -205,7 +205,7 @@ export function buildSpaEngagementPayload(report: ParsedSpaEngagementReport) {
       source_row: salon.sourceRow,
     })),
     managers: report.managers.map((manager) => ({
-      district_label: manager.districtLabel,
+      district_label: renamedDistrictLabel(manager.districtLabel),
       region_label: manager.regionLabel,
       spa_sessions: manager.spaSessions,
       total_unique_tanners: manager.totalUniqueTanners,

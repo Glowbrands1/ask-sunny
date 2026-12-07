@@ -290,7 +290,7 @@ describe("additional locations (explicit salons)", () => {
 
   it("a district manager given one extra salon gets that salon in addition to the district", () => {
     /*
-     * THE GAP THIS CLOSES. `loc-0462` is in Dugan's district, so use a salon
+     * THE GAP THIS CLOSES. `loc-0462` is in the NE Central district, so use a salon
      * OUTSIDE Cotton's: Cotton + Lawrence (Liberty, the salon used here before 18 Nov 2026, is Cotton's now). Before, the salon id was read as a
      * district id, matched nothing, and the assignment looked saved but did
      * nothing.

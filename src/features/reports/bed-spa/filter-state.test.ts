@@ -26,7 +26,7 @@ import type { BedUsageSalonRow } from "@/lib/reporting/read/bed-spa/types";
  * passed against the broken code and proved nothing.
  */
 
-const DISTRICTS = ["Cotton, Sarah", "Dugan, Rachael", "Patterson, Madeline"];
+const DISTRICTS = ["Cotton, Sarah", "NE Central", "Patterson, Madeline"];
 const REGIONS = ["Patterson, Madeline"];
 const SALONS = ["0307", "0394", "0468"];
 const LEVELS = ["FAST", "FASTER", "FASTEST", "INSTANT", "SPA", "SUNLESS"];
@@ -85,9 +85,9 @@ describe("a district whose name contains a comma survives the round trip", () =>
     // separator to be ambiguous about.
     const query = serializeBedSpaFilters({
       ...EMPTY_BED_SPA_FILTERS,
-      districts: ["Cotton, Sarah", "Dugan, Rachael"],
+      districts: ["Cotton, Sarah", "NE Central"],
     });
-    expect(query.getAll("district")).toEqual(["Cotton, Sarah", "Dugan, Rachael"]);
+    expect(query.getAll("district")).toEqual(["Cotton, Sarah", "NE Central"]);
   });
 });
 
@@ -95,7 +95,7 @@ describe("filters combine", () => {
   it("carries a district alongside every other filter", () => {
     const { filters, dropped } = roundTrip({
       period: PERIODS[1],
-      districts: ["Dugan, Rachael"],
+      districts: ["NE Central"],
       regions: ["Patterson, Madeline"],
       salons: ["0394"],
       levels: ["INSTANT", "SPA"],
@@ -103,7 +103,7 @@ describe("filters combine", () => {
       sort: "tans",
       direction: "desc",
     });
-    expect(filters.districts).toEqual(["Dugan, Rachael"]);
+    expect(filters.districts).toEqual(["NE Central"]);
     expect(filters.regions).toEqual(["Patterson, Madeline"]);
     expect(filters.salons).toEqual(["0394"]);
     expect(filters.levels).toEqual(["INSTANT", "SPA"]);
@@ -201,12 +201,12 @@ const ESTATE: readonly {
   { salon: "0314", store: "NE Omaha 144th and Center", district: "Cotton, Sarah", tans: 1451, beds: 16 },
   { salon: "0410", store: "NE Omaha Pacific", district: "Cotton, Sarah", tans: 2600, beds: 22 },
   { salon: "0495", store: "MO St Joseph", district: "Cotton, Sarah", tans: 6081, beds: 29 },
-  // Dugan, Rachael — 5 salons, 12,400 tans, 87 beds
-  { salon: "0307", store: "NE Grand Island", district: "Dugan, Rachael", tans: 2644, beds: 20 },
-  { salon: "0309", store: "NE Kearney", district: "Dugan, Rachael", tans: 2932, beds: 17 },
-  { salon: "0310", store: "NE Lincoln 27th Street", district: "Dugan, Rachael", tans: 2011, beds: 18 },
-  { salon: "0311", store: "NE Lincoln O Street", district: "Dugan, Rachael", tans: 2246, beds: 15 },
-  { salon: "0312", store: "NE Lincoln Pine Lake", district: "Dugan, Rachael", tans: 2567, beds: 17 },
+  // NE Central — 5 salons, 12,400 tans, 87 beds
+  { salon: "0307", store: "NE Grand Island", district: "NE Central", tans: 2644, beds: 20 },
+  { salon: "0309", store: "NE Kearney", district: "NE Central", tans: 2932, beds: 17 },
+  { salon: "0310", store: "NE Lincoln 27th Street", district: "NE Central", tans: 2011, beds: 18 },
+  { salon: "0311", store: "NE Lincoln O Street", district: "NE Central", tans: 2246, beds: 15 },
+  { salon: "0312", store: "NE Lincoln Pine Lake", district: "NE Central", tans: 2567, beds: 17 },
   // Patterson, Madeline — 6 salons, 23,259 tans, 112 beds
   { salon: "0306", store: "MO Kansas City Wornall", district: "Patterson, Madeline", tans: 3462, beds: 19 },
   { salon: "0394", store: "MO Kansas City Liberty", district: "Patterson, Madeline", tans: 7375, beds: 25 },
@@ -216,7 +216,7 @@ const ESTATE: readonly {
   { salon: "0476", store: "KS Overland Park", district: "Patterson, Madeline", tans: 3707, beds: 15 },
 ];
 
-const ALL_DISTRICTS = ["Cotton, Sarah", "Dugan, Rachael", "Patterson, Madeline"];
+const ALL_DISTRICTS = ["Cotton, Sarah", "NE Central", "Patterson, Madeline"];
 
 function estateRows(): BedUsageSalonRow[] {
   return ESTATE.map((entry) => ({
@@ -266,7 +266,7 @@ describe("the whole estate reconciles before any filter", () => {
 describe("selecting one district narrows the dashboard to that district", () => {
   const expected = [
     { district: "Cotton, Sarah", salons: 4, tans: 12925, beds: 86 },
-    { district: "Dugan, Rachael", salons: 5, tans: 12400, beds: 87 },
+    { district: "NE Central", salons: 5, tans: 12400, beds: 87 },
     { district: "Patterson, Madeline", salons: 6, tans: 23259, beds: 112 },
   ];
 
@@ -367,7 +367,7 @@ describe("district filtering combines with the other filters", () => {
       serializeBedSpaFilters({
         ...EMPTY_BED_SPA_FILTERS,
         period: PERIODS[0],
-        districts: ["Dugan, Rachael"],
+        districts: ["NE Central"],
         regions: ["Patterson, Madeline"],
       }),
     );
@@ -376,7 +376,7 @@ describe("district filtering combines with the other filters", () => {
   });
 
   it("keeps two districts together", () => {
-    const view = selecting(["Cotton, Sarah", "Dugan, Rachael"]);
+    const view = selecting(["Cotton, Sarah", "NE Central"]);
     expect(view.salonCount).toBe(9);
     expect(view.tans).toBe(12925 + 12400);
     expect(view.beds).toBe(86 + 87);

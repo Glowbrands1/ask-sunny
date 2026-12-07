@@ -69,11 +69,11 @@ The full mapping:
 | Store code | Salon | ASK Sunny salon number | District |
 | --- | --- | --- | --- |
 | 140 | MO Kansas City Wornall | 0306 | Patterson, Madeline |
-| 141 | NE Grand Island | 0307 | Dugan, Rachael |
-| 143 | NE Kearney | 0309 | Dugan, Rachael |
-| 144 | NE Lincoln 27th Street | 0310 | Dugan, Rachael |
-| 145 | NE Lincoln O Street | 0311 | Dugan, Rachael |
-| 146 | NE Lincoln Pine Lake | 0312 | Dugan, Rachael |
+| 141 | NE Grand Island | 0307 | NE Central |
+| 143 | NE Kearney | 0309 | NE Central |
+| 144 | NE Lincoln 27th Street | 0310 | NE Central |
+| 145 | NE Lincoln O Street | 0311 | NE Central |
+| 146 | NE Lincoln Pine Lake | 0312 | NE Central |
 | 147 | NE Omaha 132nd and Maple | 0313 | Cotton, Sarah |
 | 148 | NE Omaha 144th and Center | 0314 | Cotton, Sarah |
 | 231 | MO Kansas City Liberty | 0394 | Patterson, Madeline |

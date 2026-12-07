@@ -105,11 +105,11 @@ describe("a salon that moved district", () => {
     rows = [
       row("2026-09", "0495", "Patterson, Madeline"),
       row("2026-07", "0495", "Cotton, Sarah"),
-      row("2026-06", "0495", "Dugan, Rachael"),
+      row("2026-06", "0495", "NE Central"),
     ];
 
     expect(await areaSalonNumbersFromReporting("district", [districtIdOf("Cotton, Sarah")])).toEqual([]);
-    expect(await areaSalonNumbersFromReporting("district", [districtIdOf("Dugan, Rachael")])).toEqual([]);
+    expect(await areaSalonNumbersFromReporting("district", [districtIdOf("NE Central")])).toEqual([]);
     expect(
       await areaSalonNumbersFromReporting("district", [districtIdOf("Patterson, Madeline")]),
     ).toEqual(["0495"]);

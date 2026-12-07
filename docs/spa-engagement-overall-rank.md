@@ -97,11 +97,11 @@ The JB salons land between **#7 and #198 of 248**:
 
 | Overall Rank | Salon | District |
 |---|---|---|
-| 7 | NE Grand Island | Dugan, Rachael |
+| 7 | NE Grand Island | NE Central |
 | 36 | NE Omaha Pacific | Cotton, Sarah |
-| 87 | NE Kearney | Dugan, Rachael |
+| 87 | NE Kearney | NE Central |
 | 98 | KS Overland Park | Patterson, Madeline |
-| 132 | NE Lincoln Pine Lake | Dugan, Rachael |
+| 132 | NE Lincoln Pine Lake | NE Central |
 | 133 | MO Kansas City Wornall | Patterson, Madeline |
 | 134 | NE Omaha 144th and Center | Cotton, Sarah |
 | 142 | KS Manhattan | Patterson, Madeline |
@@ -110,8 +110,8 @@ The JB salons land between **#7 and #198 of 248**:
 | 156 | KS Shawnee Mission Pkwy | Patterson, Madeline |
 | 171 | MO St Joseph | Cotton, Sarah |
 | 193 | KS Lawrence | Patterson, Madeline |
-| 196 | NE Lincoln O Street | Dugan, Rachael |
-| 198 | NE Lincoln 27th Street | Dugan, Rachael |
+| 196 | NE Lincoln O Street | NE Central |
+| 198 | NE Lincoln 27th Street | NE Central |
 
 This is a property of the metric, not a data-scoping decision: "rank 7 of 248"
 is what the source published and what a manager is measured on. **No JB-only
@@ -192,7 +192,7 @@ installed units against 57 equipment types with usage, identically in `MTD`,
 units equal to types. **No idle equipment.**
 
 **The 15 salons and their districts match the production roster exactly.**
-Store names and the three district labels — Patterson, Dugan, Cotton — agree
+Store names and the three district labels — Patterson, NE Central (then named after its DM), Cotton — agree
 with `src/data/salons.ts`, checked by assertion rather than by eye.
 
 ---

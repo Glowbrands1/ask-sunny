@@ -45,10 +45,10 @@ describe("resolveScopeFor with additional locations", () => {
     await resolveScopeFor({
       level: "region",
       primaryAreaId: "reg-patterson-madeline",
-      alsoCoversAreaIds: ["loc-0394", "dist-dugan-rachael"],
+      alsoCoversAreaIds: ["loc-0394", "dist-ne-central"],
     });
     expect(asked).toEqual([
-      { level: "region", ids: ["reg-patterson-madeline", "dist-dugan-rachael"] },
+      { level: "region", ids: ["reg-patterson-madeline", "dist-ne-central"] },
     ]);
   });
 

@@ -3,20 +3,35 @@ import { describe, expect, it } from "vitest";
 import {
   correctedDistrictLabel,
   correctedDistrictLabelByStoreName,
+  renamedDistrictLabel,
 } from "./district-overrides";
 import { buildIngestionPayload } from "./repository/supabase-reporting-repository";
 import { PRODUCTION_SALONS, salonByNumber } from "@/data/salons";
 
 describe("district overrides", () => {
-  it("moves KS Manhattan from Patterson to Dugan", () => {
-    expect(correctedDistrictLabel("0462", "Patterson, Madeline")).toBe("Dugan, Rachael");
-    expect(correctedDistrictLabelByStoreName("KS Manhattan", "Patterson, Madeline")).toBe(
-      "Dugan, Rachael",
-    );
+  // Changed on purpose (Pau, 7 Dec 2026): the district Manhattan moved to is named by its area, NE Central.
+  it("moves KS Manhattan from Patterson to NE Central", () => {
+    expect(correctedDistrictLabel("0462", "Patterson, Madeline")).toBe("NE Central");
+    expect(correctedDistrictLabelByStoreName("KS Manhattan", "Patterson, Madeline")).toBe("NE Central");
   });
 
   it("is idempotent and stops matching once the workbook is fixed", () => {
-    expect(correctedDistrictLabel("0462", "Dugan, Rachael")).toBe("Dugan, Rachael");
+    expect(correctedDistrictLabel("0462", "NE Central")).toBe("NE Central");
+  });
+
+  // Pau, 7 Dec 2026: "instead of district called duga, racahel, just call it what district it is". The workbook still
+  // names the district after the DM who left; every import stores it as NE Central, whatever the salon or feed.
+  it("instead of district called duga, racahel, just call it what district it is", () => {
+    const former = ["Dugan", "Rachael"].join(", ");
+    for (const number of ["0307", "0309", "0310", "0311", "0312", "0462"]) {
+      expect(correctedDistrictLabel(number, former)).toBe("NE Central");
+    }
+    expect(correctedDistrictLabelByStoreName("NE Kearney", former)).toBe("NE Central");
+    expect(correctedDistrictLabel(null, former)).toBe("NE Central");
+    expect(renamedDistrictLabel(`  ${former.toUpperCase()} `)).toBe("NE Central");
+    // A district still named by its manager keeps its name.
+    expect(renamedDistrictLabel("Cotton, Sarah")).toBe("Cotton, Sarah");
+    expect(renamedDistrictLabel(null)).toBeNull();
   });
 
   it("leaves an unexpected workbook value alone", () => {
@@ -57,11 +72,12 @@ describe("district overrides", () => {
     } as never);
 
     const byNumber = Object.fromEntries(payload.attributes.map((a) => [a.salon_number, a.district_label]));
-    expect(byNumber["0462"]).toBe("Dugan, Rachael");
+    expect(byNumber["0462"]).toBe("NE Central");
     expect(byNumber["0468"]).toBe("Harrison, Shelley");
   });
 
   it("agrees with the roster", () => {
-    expect(salonByNumber("0462")?.districtName).toBe("Dugan, Rachael");
+    expect(salonByNumber("0462")?.districtName).toBe("NE Central");
+    expect(salonByNumber("0462")?.districtId).toBe("dist-ne-central");
   });
 });
