@@ -38,6 +38,7 @@ import { AuthError } from "@/lib/auth/types";
 import { authorizeInstance, InstanceNotVisibleError, instanceListFilterFor, visibleInstances } from "@/lib/forms/instance-scope";
 import { applyAssistantRevision, deleteInstance, listInstances } from "@/lib/forms/instances";
 import { countFormsOnFile } from "@/lib/forms/forms-on-file-counts";
+import { asksToRemoveOnFile, onFileAskShort, priorActionsNowLine } from "./prior-on-file-choice";
 import {
   cardPersonThisRequestEnabled,
   formDateIsTodayEnabled,
@@ -54,6 +55,8 @@ import {
   retrievalRecallEnabled,
   priorFormsUpToTodayEnabled,
   priorOnFileOnCardEnabled,
+  priorStatedOnlyEnabled,
+  onFileRemoveClearsEnabled,
   typedEmployeeEveryCardEnabled,
   adminCardAsksSalonEnabled,
   loopCardCitesConductLineEnabled,
@@ -5746,6 +5749,10 @@ export async function proposeForm(
   /* The forms on file could not be read (audit, 28 Nov 2026): the card and the reply never treat that as none on file. */
   const priorsUnread = priorsRead?.unavailable === true;
   const onFileLine = priorsOnFile.length > 0 ? priorsOnFileLine(priorsOnFile) : null;
+  /* PRIOR_STATED_ONLY_ENABLED / ON_FILE_REMOVE_CLEARS_ENABLED (Pau, 7 Dec 2026): `prior-on-file-choice.ts`. */
+  const statedOnly = priorStatedOnlyEnabled();
+  const removeClears = onFileRemoveClearsEnabled();
+  const removingOnFile = removeClears && priorsOnFile.length > 0 && asksToRemoveOnFile(context.question);
   /*
    * A PRIOR ACTION IS THE MANAGER'S OWN (QA, 23 Nov 2026, Pau's review of a finalized form; port of Ask Bubbles #1089).
    * Live: "create a ca for <P> she was wearing sandals at work 9/11" (one turn, no earlier step named) was saved with
@@ -5759,7 +5766,8 @@ export async function proposeForm(
   const offeredDates = new Set(offeredCard?.onFileOffered ?? []);
   const onFileDateOf = (prior: PriorOnFile) => (prior.date && /^\d{4}-\d{2}-\d{2}/.test(prior.date) ? prior.date.slice(0, 10) : null);
   const onFileAnswered = priorsOnFile.filter((prior) => { const iso = onFileDateOf(prior); return iso !== null && offeredDates.has(iso); });
-  const onFileAcceptedLine = onFileAnswered.length > 0 ? priorsOnFileLine(onFileAnswered) : null;
+  // A removal takes back a "yes" to the offer too: the forms on file leave the card (ON_FILE_REMOVE_CLEARS_ENABLED).
+  const onFileAcceptedLine = onFileAnswered.length > 0 && !removingOnFile ? priorsOnFileLine(onFileAnswered) : null;
   /*
    * QA's round 2 (22 Nov 2026, U09; port of Ask Bubbles #1015): "JBA Policy Manual 1-1-2026, Verbal CA 11-1-2026. On
    * 11-1-26 <P> violated …" dropped BOTH steps because one carries the incident's date. Each step is checked on its own
@@ -5796,8 +5804,15 @@ export async function proposeForm(
    * said": the manager's quote does not hold their dates.
    */
   const listedDates = priorActionsListed ? readDates(priorActionsListed) : [];
-  const onFileToAdd = !priorOnFileOnCardEnabled() ? [] : priorsOnFile.filter((prior) => {
+  /*
+   * PRIOR_STATED_ONLY_ENABLED (Pau, 7 Dec 2026, decided): the manager typed prior actions, so only those are on the card;
+   * the forms on file are asked about once (below), never added on top. ON_FILE_REMOVE_CLEARS_ENABLED: on a removal, none
+   * is added. With either on, a form on file this card already offered (or the manager removed) is never added unasked.
+   */
+  const noOnFileFill = (statedOnly && priorActionsListed !== null) || removingOnFile;
+  const onFileToAdd = !priorOnFileOnCardEnabled() || noOnFileFill ? [] : priorsOnFile.filter((prior) => {
     const iso = onFileDateOf(prior);
+    if ((statedOnly || removeClears) && iso !== null && offeredDates.has(iso)) return false;
     if (iso === null) return true;
     return !listedDates.some((held) => sameDate(held, { month: Number(iso.slice(5, 7)), day: Number(iso.slice(8, 10)), year: Number(iso.slice(0, 4)) }));
   });
@@ -5825,13 +5840,16 @@ export async function proposeForm(
    */
   const heldDates = priorActions ? readDates(priorActions) : [];
   const incidentKnown = onFileBefore !== null || modelAccount !== "" || Boolean(ownCard?.accountKey);
-  const toOffer = !incidentKnown ? [] : priorsOnFile.filter((prior) => {
+  const toOffer = !incidentKnown || removingOnFile ? [] : priorsOnFile.filter((prior) => {
     const iso = onFileDateOf(prior);
     if (iso === null || offeredDates.has(iso)) return false;
     return !heldDates.some((held) => sameDate(held, { month: Number(iso.slice(5, 7)), day: Number(iso.slice(8, 10)), year: Number(iso.slice(0, 4)) }));
   });
-  const onFileOffer = toOffer.length > 0 ? priorsOnFileOffer(employee.name, toOffer) : null;
-  effects.proposalOnFileOffered = [...new Set([...offeredDates, ...toOffer.map(onFileDateOf).filter((iso): iso is string => iso !== null)])];
+  // PRIOR_STATED_ONLY_ENABLED: next to the manager's own steps, the one short question ("There's also … on file — add it?").
+  const onFileOffer = toOffer.length > 0 ? (statedOnly && priorActionsListed !== null ? onFileAskShort(toOffer) : priorsOnFileOffer(employee.name, toOffer)) : null;
+  // A removed form on file counts as offered: never offered again, never added back unasked (ON_FILE_REMOVE_CLEARS_ENABLED).
+  const removedDates = removingOnFile ? priorsOnFile.map(onFileDateOf).filter((iso): iso is string => iso !== null) : [];
+  effects.proposalOnFileOffered = [...new Set([...offeredDates, ...removedDates, ...toOffer.map(onFileDateOf).filter((iso): iso is string => iso !== null)])];
   /*
    * QA's production audit (20 Nov 2026): "I need a verbal CA wrote up for <A>. I need the JBA policy for dress code
    * enclosed. can you also site the coaching that was done on 11/3" put 11/3, the prior coaching's date, on the card as
@@ -6727,6 +6745,7 @@ export async function proposeForm(
     ...(statedSteps.length > 0 ? { prior_steps_said: statedSteps } : {}),
     /* QA item 22: the finalized forms on file for this person; the card's level is never chosen from them. */
     /* The forms on file are offered, never added (QA, 23 Nov 2026; port of Ask Bubbles #1089): ask_exactly ends the reply. */
+    ...(removingOnFile ? { on_file_removed: { note: "The manager asked to take the forms on file off Prior actions; they are off this card and are not added back unless the manager asks. Say what Prior actions holds now with say_exactly, on its own line.", say_exactly: priorActionsNowLine(priorActions) } } : {}),
     ...(priorsOnFile.length > 0 ? { prior_on_file: { forms: priorsOnFile, line: onFileLine, on_card: onFileToAdd.length > 0, ...(onFileToAdd.length > 0 ? { used_on_card: true } : {}), ...(onFileOffer ? { ask_exactly: onFileOffer } : {}) } } : {}),
     /* The audit (28 Nov 2026): the forms on file could not be read, so nothing is known about prior actions; said, never "none". */
     ...(priorsUnread ? { forms_on_file_unavailable: { note: FORMS_ON_FILE_UNAVAILABLE, say_exactly: formsOnFileUnavailableLine(replyNameFor(card.employeeName ?? employee.name, read.kind === "read" ? read.roster : [], extractEmployeeNames(managerTurns(context)), employee.id ?? null)) } } : {}),

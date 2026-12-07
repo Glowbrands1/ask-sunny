@@ -343,6 +343,27 @@ export function priorOnFileOnCardEnabled(): boolean {
 }
 
 /**
+ * PRIOR_STATED_ONLY_ENABLED (Pau, 7 Dec 2026; decided; default off; same flag in both apps): "when a manager types prior
+ * actions ("previous coaching: ..."), ONLY those go on the card. Never add forms-on-file on top of them. Instead, ask one
+ * short question". On: a Corrective Action card whose manager stated prior actions holds those only, and the reply asks
+ * once about the forms on file ("There's also a Written CA from 10/12/2026 on file — add it?"); a form on file already
+ * offered is never added unasked. With no stated steps, PRIOR_ON_FILE_ON_CARD_ENABLED still decides. See
+ * `agent-loop/prior-on-file-choice.ts`.
+ */
+export function priorStatedOnlyEnabled(): boolean {
+  return envFlag("PRIOR_STATED_ONLY_ENABLED");
+}
+
+/**
+ * ON_FILE_REMOVE_CLEARS_ENABLED (Pau, 7 Dec 2026; default off; same flag in both apps): "Remove everything listed as on
+ * file" clears the forms on file from the card's Prior actions and they stay off (they are never added back unasked),
+ * and the reply says what Prior actions holds now. Off, PRIOR_ON_FILE_ON_CARD_ENABLED put them back on the next card.
+ */
+export function onFileRemoveClearsEnabled(): boolean {
+  return envFlag("ON_FILE_REMOVE_CLEARS_ENABLED");
+}
+
+/**
  * EXIT_ALL_FIELDS_REQUIRED_ENABLED (Pau, 25 Nov 2026; default off; same flag in both apps): "On the Exit Form, can the
  * parameters be set so that every field must be completed or the form will not submit to HR?" On: the exit form is
  * held to `blankBeforeSubmission` at Finalize and "Finalize and send for approval" even while ALL_FIELDS_REQUIRED_ENABLED
