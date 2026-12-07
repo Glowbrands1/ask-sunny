@@ -144,7 +144,7 @@ describe("the link a tab produces is readable back as the same context", () => {
     const params = new URLSearchParams();
     params.set(REPORT_CONTEXT_PARAMS.family, "bed-usage");
     params.set(REPORT_CONTEXT_PARAMS.period, "mtd:2026-08-31");
-    params.append(REPORT_CONTEXT_PARAMS.district, "Cotton, Sarah");
+    params.append(REPORT_CONTEXT_PARAMS.district, "Omaha NE");
     params.append(REPORT_CONTEXT_PARAMS.salon, "0123");
     params.set(REPORT_CONTEXT_PARAMS.metric, "vChain");
     params.set("q", "Looking at this Bed Usage view, how are our beds performing?");
@@ -155,7 +155,7 @@ describe("the link a tab produces is readable back as the same context", () => {
       period: "mtd:2026-08-31",
       window: null,
       salons: ["0123"],
-      districts: ["Cotton, Sarah"],
+      districts: ["Omaha NE"],
       metric: "vChain",
       view: null,
     });

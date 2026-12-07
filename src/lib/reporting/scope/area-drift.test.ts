@@ -73,12 +73,12 @@ describe("a salon that moved district", () => {
      */
     rows = [
       row("2026-09", "0495", "Patterson, Madeline"),
-      row("2026-08", "0495", "Cotton, Sarah"),
-      row("2026-09", "0313", "Cotton, Sarah"),
+      row("2026-08", "0495", "Omaha NE"),
+      row("2026-09", "0313", "Omaha NE"),
     ];
 
     const cotton = await areaSalonNumbersFromReporting("district", [
-      districtIdOf("Cotton, Sarah"),
+      districtIdOf("Omaha NE"),
     ]);
 
     // The exposure this closes: 0495 must NOT still be Cotton's.
@@ -89,7 +89,7 @@ describe("a salon that moved district", () => {
   it("becomes reachable by the district it JOINED, with no deploy", async () => {
     rows = [
       row("2026-09", "0495", "Patterson, Madeline"),
-      row("2026-08", "0495", "Cotton, Sarah"),
+      row("2026-08", "0495", "Omaha NE"),
       row("2026-09", "0306", "Patterson, Madeline"),
     ];
 
@@ -104,12 +104,12 @@ describe("a salon that moved district", () => {
     // A union would hand the old district the salon forever, which is the bug.
     rows = [
       row("2026-09", "0495", "Patterson, Madeline"),
-      row("2026-07", "0495", "Cotton, Sarah"),
-      row("2026-06", "0495", "Dugan, Rachael"),
+      row("2026-07", "0495", "Omaha NE"),
+      row("2026-06", "0495", "NE Central"),
     ];
 
-    expect(await areaSalonNumbersFromReporting("district", [districtIdOf("Cotton, Sarah")])).toEqual([]);
-    expect(await areaSalonNumbersFromReporting("district", [districtIdOf("Dugan, Rachael")])).toEqual([]);
+    expect(await areaSalonNumbersFromReporting("district", [districtIdOf("Omaha NE")])).toEqual([]);
+    expect(await areaSalonNumbersFromReporting("district", [districtIdOf("NE Central")])).toEqual([]);
     expect(
       await areaSalonNumbersFromReporting("district", [districtIdOf("Patterson, Madeline")]),
     ).toEqual(["0495"]);
@@ -165,7 +165,7 @@ describe("every way this can go wrong fails CLOSED", () => {
 describe("area ids are derived, not looked up", () => {
   it("slugs the label reporting actually reports", () => {
     expect(districtIdOf("Patterson, Madeline")).toBe("dist-patterson-madeline");
-    expect(districtIdOf("Cotton, Sarah")).toBe("dist-cotton-sarah");
+    expect(districtIdOf("Omaha NE")).toBe("dist-omaha-ne");
     expect(regionIdOf("Patterson, Madeline")).toBe("reg-patterson-madeline");
   });
 

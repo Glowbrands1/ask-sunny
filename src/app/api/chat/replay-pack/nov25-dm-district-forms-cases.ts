@@ -21,7 +21,8 @@ import { STAFF, type ReplayCase, type ReplayContext } from "./cases";
 
 const REPORT = 'Pau, 25 Nov 2026: "are Dms able to see the forms that their managers are submitting?" ... "i need this in sunny please"';
 
-const DISTRICT = PRODUCTION_DISTRICTS[0]!;
+// A district with a DM: since 7 Dec 2026 a district is named by its area and records its DM in `manager`.
+const DISTRICT = PRODUCTION_DISTRICTS.find((district) => district.manager)!;
 const IN_DISTRICT = PRODUCTION_SALONS.find((salon) => salon.districtId === DISTRICT.id)!;
 const OUTSIDE = PRODUCTION_SALONS.find((salon) => salon.districtId !== DISTRICT.id)!;
 const DM_SCOPE = { level: "district", primaryAreaId: DISTRICT.id, alsoCoversAreaIds: [] };
@@ -81,7 +82,7 @@ export const NOV25_DM_DISTRICT_FORMS_CASES: ReplayCase[] = [
     async run(t) {
       vi.setSystemTime(new Date("2026-11-25T18:00:00Z"));
       t.directory(STAFF);
-      const [last, first] = DISTRICT.name.split(",").map((part) => part.trim());
+      const [last, first] = DISTRICT.manager!.split(",").map((part) => part.trim());
       t.addRows!("app_users", [
         { id: "nov26-dm", email: `${first}.${last}@example.com`, display_name: first, status: "active" },
       ]);

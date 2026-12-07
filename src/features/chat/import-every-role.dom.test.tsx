@@ -20,7 +20,7 @@ configure({ asyncUtilTimeout: 5_000 });
  * IMPORT, IN THE HISTORY PANEL, FOR EVERY ROLE
  * ============================================================================
  *
- * REPORTED: Rachel Dugan, a District Manager, "has History but does not see
+ * REPORTED: a District Manager "has History but does not see
  * Import". Import was never gated by role; it was only ever the one-time prompt
  * above the thread, which appears when this browser holds conversations the
  * account does not and disappears for good after "Not now". So somebody with

@@ -50,9 +50,9 @@ export function serializeBedSpaFilters(filters: BedSpaFilters): URLSearchParams 
    * ONE PARAMETER PER VALUE, not one parameter holding a joined list.
    *
    * This used to be `values.join(",")`, and the District and Region values in
-   * these reports are MANAGER NAMES written surname-first — `Cotton, Sarah`.
+   * these reports are MANAGER NAMES written surname-first — `Patterson, Madeline`.
    * Every one of them contains the separator. Selecting a district produced
-   * `district=Cotton%2C+Sarah`, which parsed back as two values, `Cotton` and
+   * `district=Patterson%2C+Madeline`, which parsed back as two values, `Patterson` and
    * `Sarah`, neither of which the period recognised. Both were dropped, the
    * filter came back empty, and the dashboard showed all fifteen salons however
    * many boxes were ticked.
@@ -112,7 +112,7 @@ export function parseBedSpaFilters(
    * AN EXACT MATCH BEATS SPLITTING, and that single rule is what lets one
    * parser read both shapes of URL:
    *
-   *   `district=Cotton%2C+Sarah`   one value the period recognises. Kept whole,
+   *   `district=Patterson%2C+Madeline`   one value the period recognises. Kept whole,
    *                                because the comma is part of a manager's
    *                                name and not a separator.
    *   `level=FAST,INSTANT`         a bookmark from before the serializer
@@ -139,7 +139,7 @@ export function parseBedSpaFilters(
      * when the period does not recognise it as it stands.
      *
      * Splitting an array element as well would be both unnecessary and
-     * misleading: `district=Cotton%2C+Sarah&district=Invented%2C+Nobody` would
+     * misleading: `district=Patterson%2C+Madeline&district=Invented%2C+Nobody` would
      * report TWO unrecognised districts for one unrecognised selection,
      * because the failing name would be torn into a surname and a forename.
      */

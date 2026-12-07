@@ -691,11 +691,11 @@ describe("the Overview's goal table and its own controls", () => {
 
 describe("the ranked leaderboard", () => {
   const board = [
-    location({ storeCode: "309", locationName: "NE Kearney", district: "Dugan", qualifyingThisWeek: 2, qualifyingMonthToDate: 8 }),
-    location({ storeCode: "307", locationName: "NE Grand Island", district: "Dugan", qualifyingThisWeek: 3, qualifyingMonthToDate: 12 }),
+    location({ storeCode: "309", locationName: "NE Kearney", district: "NE Central", qualifyingThisWeek: 2, qualifyingMonthToDate: 8 }),
+    location({ storeCode: "307", locationName: "NE Grand Island", district: "NE Central", qualifyingThisWeek: 3, qualifyingMonthToDate: 12 }),
     location({ storeCode: "313", locationName: "NE Omaha 132nd and Maple", district: "Cotton", qualifyingThisWeek: 3, qualifyingMonthToDate: 8 }),
     location({ storeCode: "306", locationName: "MO Kansas City Wornall", district: "Patterson", qualifyingThisWeek: 4, qualifyingMonthToDate: 10 }),
-    location({ storeCode: "310", locationName: "NE Lincoln 27th Street", district: "Dugan", qualifyingThisWeek: 5, qualifyingMonthToDate: 5 }),
+    location({ storeCode: "310", locationName: "NE Lincoln 27th Street", district: "NE Central", qualifyingThisWeek: 5, qualifyingMonthToDate: 5 }),
     location({ storeCode: "410", locationName: "NE Omaha Pacific", district: "Cotton", qualifyingThisWeek: 0, qualifyingMonthToDate: 0 }),
     location({ storeCode: "495", locationName: "MO St Joseph", district: "Cotton", anchorReviewId: null, anchorReviewer: null }),
   ];

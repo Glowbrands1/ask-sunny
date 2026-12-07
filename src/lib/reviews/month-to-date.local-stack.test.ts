@@ -53,10 +53,10 @@ const TODAY = "2026-10-12";
 
 const STORES = {
   manhattan: { code: "306", salon: "0462", name: "KS Manhattan", district: "Patterson, Madeline" },
-  grandIsland: { code: "141", salon: "0307", name: "NE Grand Island", district: "Dugan, Rachael" },
-  kearney: { code: "143", salon: "0309", name: "NE Kearney", district: "Dugan, Rachael" },
-  pacific: { code: "254", salon: "0410", name: "NE Omaha Pacific", district: "Cotton, Sarah" },
-  stJoseph: { code: "409", salon: "0495", name: "MO St Joseph", district: "Cotton, Sarah" },
+  grandIsland: { code: "141", salon: "0307", name: "NE Grand Island", district: "NE Central" },
+  kearney: { code: "143", salon: "0309", name: "NE Kearney", district: "NE Central" },
+  pacific: { code: "254", salon: "0410", name: "NE Omaha Pacific", district: "Omaha NE" },
+  stJoseph: { code: "409", salon: "0495", name: "MO St Joseph", district: "Omaha NE" },
 } as const;
 
 const PERIODS = ["2026-09-20", "2026-09-27", "2026-10-04", "2026-10-11"] as const;
@@ -295,7 +295,7 @@ describe.skipIf(!ENABLED)("month to date on the local stack", { timeout: 60_000 
 
   it("narrows to one district without changing a salon's own figures", async () => {
     const snapshot = await loadReviewsSnapshot(
-      { district: "Dugan, Rachael", storeCode: null },
+      { district: "NE Central", storeCode: null },
       TODAY,
     );
     expect(snapshot.locations.map((entry) => entry.storeCode).sort()).toEqual(["141", "143"]);

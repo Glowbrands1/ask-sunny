@@ -362,7 +362,7 @@ const TWO: AccessScope = { level: "salon", primaryAreaId: "loc-0310", alsoCovers
 const LINCOLN_TWO: AccessScope = { level: "salon", primaryAreaId: "loc-0310", alsoCoversAreaIds: ["loc-0311"] };
 /* 306 is salon 0306 (MO Kansas City Wornall) AND Google store code 306 (salon 0462, KS Manhattan). */
 const COLLIDING: AccessScope = { level: "salon", primaryAreaId: "loc-0306", alsoCoversAreaIds: ["loc-0462"] };
-const DISTRICT: AccessScope = { level: "district", primaryAreaId: "dist-dugan-rachael", alsoCoversAreaIds: [] };
+const DISTRICT: AccessScope = { level: "district", primaryAreaId: "dist-ne-central", alsoCoversAreaIds: [] };
 const GLOBAL: AccessScope = { level: "global", primaryAreaId: null, alsoCoversAreaIds: [] };
 
 /* Off the directory, so nothing but the manager's words can place the form. */

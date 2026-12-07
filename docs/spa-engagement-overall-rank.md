@@ -97,21 +97,21 @@ The JB salons land between **#7 and #198 of 248**:
 
 | Overall Rank | Salon | District |
 |---|---|---|
-| 7 | NE Grand Island | Dugan, Rachael |
-| 36 | NE Omaha Pacific | Cotton, Sarah |
-| 87 | NE Kearney | Dugan, Rachael |
+| 7 | NE Grand Island | NE Central |
+| 36 | NE Omaha Pacific | Omaha NE |
+| 87 | NE Kearney | NE Central |
 | 98 | KS Overland Park | Patterson, Madeline |
-| 132 | NE Lincoln Pine Lake | Dugan, Rachael |
+| 132 | NE Lincoln Pine Lake | NE Central |
 | 133 | MO Kansas City Wornall | Patterson, Madeline |
-| 134 | NE Omaha 144th and Center | Cotton, Sarah |
+| 134 | NE Omaha 144th and Center | Omaha NE |
 | 142 | KS Manhattan | Patterson, Madeline |
-| 144 | NE Omaha 132nd and Maple | Cotton, Sarah |
+| 144 | NE Omaha 132nd and Maple | Omaha NE |
 | 152 | MO Kansas City Liberty | Patterson, Madeline |
 | 156 | KS Shawnee Mission Pkwy | Patterson, Madeline |
-| 171 | MO St Joseph | Cotton, Sarah |
+| 171 | MO St Joseph | Omaha NE |
 | 193 | KS Lawrence | Patterson, Madeline |
-| 196 | NE Lincoln O Street | Dugan, Rachael |
-| 198 | NE Lincoln 27th Street | Dugan, Rachael |
+| 196 | NE Lincoln O Street | NE Central |
+| 198 | NE Lincoln 27th Street | NE Central |
 
 This is a property of the metric, not a data-scoping decision: "rank 7 of 248"
 is what the source published and what a manager is measured on. **No JB-only
@@ -192,7 +192,7 @@ installed units against 57 equipment types with usage, identically in `MTD`,
 units equal to types. **No idle equipment.**
 
 **The 15 salons and their districts match the production roster exactly.**
-Store names and the three district labels — Patterson, Dugan, Cotton — agree
+Store names and the three district labels — Patterson and the two districts now named NE Central and Omaha NE (then named after their DMs) — agree
 with `src/data/salons.ts`, checked by assertion rather than by eye.
 
 ---

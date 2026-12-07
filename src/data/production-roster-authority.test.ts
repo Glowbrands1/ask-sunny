@@ -95,13 +95,10 @@ describe("the production roster", () => {
      * Manager names, not invented geography. If reporting's `district_label`
      * changes, this is where it surfaces.
      */
-    // Changed on purpose (the owner, 18 Nov 2026): Patterson runs the region, and her five salons went to Cotton and
-    // Harrison, so Patterson is no longer a district (an empty one would authorize nothing).
-    expect(PRODUCTION_DISTRICTS.map((d) => d.name).sort()).toEqual([
-      "Cotton, Sarah",
-      "Dugan, Rachael",
-      "Harrison, Shelley",
-    ]);
+    // Changed on purpose (the owner, 18 Nov 2026): Patterson runs the region, and her five salons went to the districts now
+    // named Omaha NE and Kansas City, so Patterson is no longer a district (an empty one would authorize nothing).
+    // Changed on purpose (Pau, 7 Dec 2026): every district is named by its area, not its DM.
+    expect(PRODUCTION_DISTRICTS.map((d) => d.name).sort()).toEqual(["Kansas City", "NE Central", "Omaha NE"]);
     expect(PRODUCTION_REGIONS).toHaveLength(1);
 
     for (const salon of PRODUCTION_SALONS) {
@@ -114,12 +111,12 @@ describe("the production roster", () => {
 
   it("puts KS Manhattan with Tamsin Pryor, not Gwen Harlan", () => {
     const manhattan = PRODUCTION_SALONS.find((s) => s.salonNumber === "0462");
-    expect(manhattan?.districtName).toBe("Dugan, Rachael");
-    expect(manhattan?.districtId).toBe("dist-dugan-rachael");
+    expect(manhattan?.districtName).toBe("NE Central");
+    expect(manhattan?.districtId).toBe("dist-ne-central");
 
     const names = (district: string) =>
       PRODUCTION_SALONS.filter((s) => s.districtName === district).map((s) => s.name).sort();
-    expect(names("Dugan, Rachael")).toEqual([
+    expect(names("NE Central")).toEqual([
       "KS Manhattan",
       "NE Grand Island",
       "NE Kearney",
@@ -129,8 +126,8 @@ describe("the production roster", () => {
     ]);
     // Changed on purpose (the owner, 18 Nov 2026): Liberty and Wornall moved to Cotton; Lawrence, Overland Park and Shawnee to Harrison.
     expect(names("Patterson, Madeline")).toEqual([]);
-    expect(names("Harrison, Shelley")).toEqual(["KS Lawrence", "KS Overland Park", "KS Shawnee Mission Pkwy"]);
-    expect(names("Cotton, Sarah")).toEqual([
+    expect(names("Kansas City")).toEqual(["KS Lawrence", "KS Overland Park", "KS Shawnee Mission Pkwy"]);
+    expect(names("Omaha NE")).toEqual([
       "MO Kansas City Liberty",
       "MO Kansas City Wornall",
       "MO St Joseph",

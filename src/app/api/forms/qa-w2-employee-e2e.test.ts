@@ -356,7 +356,7 @@ async function filed(turns: string[], observation: string, checked: Record<strin
 
 const SINGLE: AccessScope = { level: "salon", primaryAreaId: "loc-0310", alsoCoversAreaIds: [] };
 const MULTI: AccessScope = { level: "salon", primaryAreaId: "loc-0310", alsoCoversAreaIds: ["loc-0311"] };
-const DISTRICT: AccessScope = { level: "district", primaryAreaId: "dist-dugan-rachael", alsoCoversAreaIds: [] };
+const DISTRICT: AccessScope = { level: "district", primaryAreaId: "dist-ne-central", alsoCoversAreaIds: [] };
 const OPEN = "create a coaching form for pat rivera, late 3 times this week";
 
 describe("F-02: a salon reply never replaces the employee — on the card or on the saved form", () => {
