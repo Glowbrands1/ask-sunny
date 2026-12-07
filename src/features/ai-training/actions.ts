@@ -32,6 +32,7 @@ import { createNotifications } from "@/lib/notifications/repository";
 import { cleanNewModuleTitle } from "@/lib/ai-training/module-name";
 import { AI_TRAINING_FILES_BUCKET, NOTHING_TO_SUBMIT, type SubmissionFile } from "@/lib/ai-training/files";
 import { checkAttachment, checkAttachments, openAttachment, prepareAttachment } from "@/lib/ai-training/files.server";
+import { tellHubAboutSubmission } from "@/lib/ai-training/review-bridge";
 import { bulkOutcome, hubSyncConfig, publishAfterSaveToTargets, publishEverything, syncTargets } from "@/lib/ai-training/sync";
 
 /**
@@ -143,7 +144,7 @@ export async function submitLessonResponse(input: {
     const linkUrl = linkField(input.linkUrl);
     const files = await checkAttachments(identity.subject, input.files);
     if (!body && !linkUrl && !files.length) throw new Error(NOTHING_TO_SUBMIT);
-    await createSubmission({
+    const submissionId = await createSubmission({
       lessonId,
       userSubject: identity.subject,
       userName: identity.displayName || identity.email,
@@ -153,18 +154,24 @@ export async function submitLessonResponse(input: {
       linkUrl,
       files,
     });
-    await notifyReviewers(identity, found.title);
+    await notifyReviewers(identity, found.title, { submissionId });
     refresh();
     return undefined;
   });
 }
 
 /**
- * The bell for the people on `AI_TRAINING_NOTIFY_EMAILS`. The submission is
- * already saved: a failed notification is logged, never reported to the person
- * submitting as a failed submission.
+ * The bell for the people on `AI_TRAINING_NOTIFY_EMAILS`, and a notice to the
+ * Leadership Hub so its reviewers see it there too (review-bridge.ts). Both on a
+ * new submission and on one sent again after "changes requested". The
+ * submission is already saved: a failed notification is logged, never reported
+ * to the person submitting as a failed submission.
  */
-async function notifyReviewers(identity: AuthenticatedIdentity, lessonTitle: string): Promise<void> {
+async function notifyReviewers(
+  identity: AuthenticatedIdentity,
+  lessonTitle: string,
+  opts: { submissionId?: string | null; resent?: boolean } = {},
+): Promise<void> {
   try {
     await createNotifications(
       submissionNotifications({
@@ -172,10 +179,18 @@ async function notifyReviewers(identity: AuthenticatedIdentity, lessonTitle: str
         submitterName: identity.displayName,
         submitterEmail: identity.email,
         lessonTitle,
+        resent: opts.resent,
       }),
     );
   } catch (error) {
     console.error("[ai-training] submission saved, but the reviewers' notification was not:", error);
+  }
+  if (opts.submissionId) {
+    await tellHubAboutSubmission({
+      submissionId: opts.submissionId,
+      submitterName: identity.displayName || identity.email,
+      lessonTitle,
+    }).catch(() => undefined);
   }
 }
 
@@ -200,6 +215,10 @@ export async function editMySubmission(input: {
       files,
     });
     if (!saved) throw new Error("That submission can no longer be edited.");
+    if (saved.resent) {
+      const lesson = saved.lessonId ? await getLessonById(saved.lessonId).catch(() => null) : null;
+      await notifyReviewers(identity, lesson?.title ?? "AI Training", { submissionId: input.id, resent: true });
+    }
     refresh();
     return undefined;
   });

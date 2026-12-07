@@ -423,8 +423,8 @@ export async function createSubmission(input: {
   body: string;
   linkUrl: string | null;
   files: SubmissionFile[];
-}): Promise<void> {
-  const { error } = await getSupabaseAdmin().from("ai_training_submissions").insert({
+}): Promise<string> {
+  const { data, error } = await getSupabaseAdmin().from("ai_training_submissions").insert({
     lesson_id: input.lessonId,
     user_subject: input.userSubject,
     user_name: input.userName,
@@ -433,8 +433,9 @@ export async function createSubmission(input: {
     body: input.body,
     link_url: input.linkUrl,
     files: input.files,
-  });
+  }).select("id").single();
   if (error) fail("save your submission", error);
+  return (data as { id: string }).id;
 }
 
 /** The caller's own submissions, newest first. */
@@ -467,8 +468,8 @@ export async function reviewSubmission(
   status: SubmissionStatus,
   feedback: string,
   reviewerName: string,
-): Promise<void> {
-  const { error } = await getSupabaseAdmin()
+): Promise<boolean> {
+  const { data, error } = await getSupabaseAdmin()
     .from("ai_training_submissions")
     .update({
       status,
@@ -476,16 +477,31 @@ export async function reviewSubmission(
       reviewed_by_name: status === "pending" ? null : reviewerName,
       reviewed_at: status === "pending" ? null : new Date().toISOString(),
     })
-    .eq("id", id);
+    .eq("id", id)
+    .select("id");
   if (error) fail("save the review", error);
+  return (data ?? []).length > 0;
 }
 
-/** The author edits a submission; that sends it back to review. */
+/**
+ * The author edits a submission; that sends it back to review. Null when it is
+ * not theirs or already approved; else its lesson and whether this edit sent it
+ * back after "changes requested" (the reviewers are told again then).
+ */
 export async function updateOwnSubmission(
   id: string,
   userSubject: string,
   input: { title: string; body: string; linkUrl: string | null; files: SubmissionFile[] },
-): Promise<boolean> {
+): Promise<{ lessonId: string | null; resent: boolean } | null> {
+  const before = await getSupabaseAdmin()
+    .from("ai_training_submissions")
+    .select("status, lesson_id")
+    .eq("id", id)
+    .eq("user_subject", userSubject)
+    .maybeSingle();
+  if (before.error) fail("read your submission", before.error);
+  const was = before.data as { status: SubmissionStatus; lesson_id: string | null } | null;
+  if (!was || was.status === "approved") return null;
   const { data, error } = await getSupabaseAdmin()
     .from("ai_training_submissions")
     .update({ title: input.title, body: input.body, link_url: input.linkUrl, files: input.files, status: "pending" })
@@ -494,7 +510,8 @@ export async function updateOwnSubmission(
     .neq("status", "approved")
     .select("id");
   if (error) fail("save your submission", error);
-  return (data ?? []).length > 0;
+  if ((data ?? []).length === 0) return null;
+  return { lessonId: was.lesson_id, resent: was.status === "changes_requested" };
 }
 
 /** Who wrote a submission and what it has attached, for opening one of its files. Null when it does not exist. */

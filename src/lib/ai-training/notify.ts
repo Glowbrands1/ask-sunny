@@ -18,12 +18,17 @@ export function aiTrainingNotifyEmails(raw: string | undefined = process.env.AI_
 
 export const SUBMISSIONS_TO_REVIEW_HREF = "/ai-training/manage?tab=submissions";
 
-/** One notification per person on the list — not to the person who submitted. */
+/**
+ * One notification per person on the list — not to the person who submitted.
+ * `resent`: the author edited a submission after "changes requested", which
+ * sends it back to review, so the reviewers hear about it again.
+ */
 export function submissionNotifications(input: {
   recipients: string[];
   submitterName: string;
   submitterEmail: string;
   lessonTitle: string;
+  resent?: boolean;
 }): NewNotification[] {
   const self = input.submitterEmail.trim().toLowerCase();
   const who = input.submitterName.trim() || input.submitterEmail;
@@ -32,7 +37,7 @@ export function submissionNotifications(input: {
     .map((recipientEmail) => ({
       recipientEmail,
       kind: "ai_training_submission",
-      title: `${who} submitted their work`,
+      title: input.resent ? `${who} sent their work again` : `${who} submitted their work`,
       body: input.lessonTitle,
       href: SUBMISSIONS_TO_REVIEW_HREF,
     }));
