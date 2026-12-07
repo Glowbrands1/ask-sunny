@@ -19,6 +19,7 @@
  */
 
 import { EXIT_CARD_LABELS } from "./exit-read-back";
+import { fieldsSaid } from "./field-said";
 
 export const CARD_LINE_LABELS: readonly string[] = [
   "Observation of Offense",
@@ -33,30 +34,25 @@ export const CARD_LINE_LABELS: readonly string[] = [
   ...EXIT_CARD_LABELS,
 ];
 
-const flat = (text: string) => text.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
-const KNOWN = new Map(CARD_LINE_LABELS.map((label) => [flat(label), label]));
 
 export interface CardLine {
   readonly label: string;
   readonly line: string;
+  /** What the line says the field holds. */
+  readonly value: string;
 }
 
 /**
  * The reply's lines that carry a card label as a line's label ("**<label>:** …" or "**<label>**: …"; a question label such
  * as "**Is payroll deduct applicable?** No" needs no colon), anywhere in the line. A bold label word in a sentence ("the
- * **Policy** it cites") is no card line.
+ * **Policy** it cites") is no card line. HR (4 Dec 2026): the label however it is written, bold or not ("Type of Warning:
+ * Verbal Warning", "I've set the type of warning to Verbal"; `field-said.ts`).
  */
 export function cardLines(reply: string): CardLine[] {
   const out: CardLine[] = [];
   for (const line of reply.split("\n")) {
-    for (const match of line.matchAll(/\*\*([^*]+?)\*\*(:?)/g)) {
-      const inner = match[1]!.trim();
-      const label = KNOWN.get(flat(inner.replace(/:$/, "")));
-      if (label && (inner.endsWith(":") || match[2] === ":" || label.endsWith("?"))) {
-        out.push({ label, line });
-        break;
-      }
-    }
+    const said = fieldsSaid(line, CARD_LINE_LABELS)[0];
+    if (said) out.push({ label: said.label, line, value: said.value });
   }
   return out;
 }
@@ -82,8 +78,7 @@ export function withoutAppNotes(text: string): string {
  */
 function heldOnCard(reply: string): string {
   return cardLines(reply)
-    .map(({ label, line }) => {
-      const value = line.replace(/\*\*[^*]+?\*\*:?/, "").replace(/,?\s*as you said\.?\s*$/i, "").replace(/\*\*/g, "").trim();
+    .map(({ label, value }) => {
       return value ? `${label} = "${value.replace(/"/g, "'").replace(/[[\]]/g, "")}"` : "";
     })
     .filter(Boolean)

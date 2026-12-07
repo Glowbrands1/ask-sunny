@@ -20,6 +20,8 @@ import {
   saveModule,
   savePage,
   saveTrack,
+  lessonPageHref,
+  submissionAfterEdit,
   updateOwnSubmission,
 } from "@/lib/ai-training/repository";
 import type { LessonStatus, SubmissionStatus } from "@/lib/ai-training/types";
@@ -27,12 +29,12 @@ import { authorizeRequest } from "@/lib/auth/server";
 import type { AuthenticatedIdentity } from "@/lib/auth/types";
 import { announceNewLessons } from "@/lib/ai-training/announce.server";
 import { canEditAiTraining } from "@/lib/ai-training/editors";
-import { aiTrainingNotifyEmails, submissionNotifications } from "@/lib/ai-training/notify";
+import { aiTrainingNotifyEmails, resubmissionNotifications, reviewNotifications, submissionNotifications, submittedConfirmation } from "@/lib/ai-training/notify";
 import { createNotifications } from "@/lib/notifications/repository";
+import { tellHubAboutSubmission } from "@/lib/ai-training/review-bridge";
 import { cleanNewModuleTitle } from "@/lib/ai-training/module-name";
 import { AI_TRAINING_FILES_BUCKET, NOTHING_TO_SUBMIT, type SubmissionFile } from "@/lib/ai-training/files";
 import { checkAttachment, checkAttachments, openAttachment, prepareAttachment } from "@/lib/ai-training/files.server";
-import { tellHubAboutSubmission } from "@/lib/ai-training/review-bridge";
 import { bulkOutcome, hubSyncConfig, publishAfterSaveToTargets, publishEverything, syncTargets } from "@/lib/ai-training/sync";
 
 /**
@@ -154,44 +156,51 @@ export async function submitLessonResponse(input: {
       linkUrl,
       files,
     });
-    await notifyReviewers(identity, found.title, { submissionId });
+    await notifyReviewers(identity, found.title, await quietly(() => lessonPageHref(found)));
+    // The Leadership Hub's reviewers hear of it too (review-bridge.ts); never fails the submission.
+    await tellHubAboutSubmission({ submissionId, submitterName: identity.displayName || identity.email, lessonTitle: found.title });
     refresh();
     return undefined;
   });
 }
 
-/**
- * The bell for the people on `AI_TRAINING_NOTIFY_EMAILS`, and a notice to the
- * Leadership Hub so its reviewers see it there too (review-bridge.ts). Both on a
- * new submission and on one sent again after "changes requested". The
- * submission is already saved: a failed notification is logged, never reported
- * to the person submitting as a failed submission.
- */
-async function notifyReviewers(
-  identity: AuthenticatedIdentity,
-  lessonTitle: string,
-  opts: { submissionId?: string | null; resent?: boolean } = {},
-): Promise<void> {
+/** A lookup only the bell needs: any failure gives null, never a failed save. */
+async function quietly<T>(work: () => Promise<T>): Promise<T | null> {
   try {
-    await createNotifications(
-      submissionNotifications({
+    return await work();
+  } catch {
+    return null;
+  }
+}
+
+/** Bell messages after the work is saved: a failed notification is logged, never reported as a failed save. */
+async function ring(rows: Parameters<typeof createNotifications>[0], what: string): Promise<void> {
+  try {
+    await createNotifications(rows);
+  } catch (error) {
+    console.error(`[ai-training] ${what} saved, but its notification was not:`, error);
+  }
+}
+
+/**
+ * The bell for the people on `AI_TRAINING_NOTIFY_EMAILS`. The submission is
+ * already saved: a failed notification is logged, never reported to the person
+ * submitting as a failed submission.
+ */
+async function notifyReviewers(identity: AuthenticatedIdentity, lessonTitle: string, href: string | null): Promise<void> {
+  await ring(
+    [
+      ...submissionNotifications({
         recipients: aiTrainingNotifyEmails(),
         submitterName: identity.displayName,
         submitterEmail: identity.email,
         lessonTitle,
-        resent: opts.resent,
       }),
-    );
-  } catch (error) {
-    console.error("[ai-training] submission saved, but the reviewers' notification was not:", error);
-  }
-  if (opts.submissionId) {
-    await tellHubAboutSubmission({
-      submissionId: opts.submissionId,
-      submitterName: identity.displayName || identity.email,
-      lessonTitle,
-    }).catch(() => undefined);
-  }
+      // Pau, 1 Dec 2026: "have a notification in their notif bar that they have submitted their work".
+      submittedConfirmation({ submitterEmail: identity.email, lessonTitle, lessonHref: href }),
+    ],
+    "the submission",
+  );
 }
 
 export async function editMySubmission(input: {
@@ -215,9 +224,14 @@ export async function editMySubmission(input: {
       files,
     });
     if (!saved) throw new Error("That submission can no longer be edited.");
-    if (saved.resent) {
-      const lesson = saved.lessonId ? await getLessonById(saved.lessonId).catch(() => null) : null;
-      await notifyReviewers(identity, lesson?.title ?? "AI Training", { submissionId: input.id, resent: true });
+    // Changed work goes back to waiting for review: the reviewers hear of it, as of a new submission.
+    const after = await quietly(() => submissionAfterEdit(id(input?.id, "submission")));
+    if (after) {
+      await ring(
+        resubmissionNotifications({ recipients: aiTrainingNotifyEmails(), submitterName: identity.displayName, submitterEmail: identity.email, lessonTitle: after.lessonTitle ?? "AI Training" }),
+        "the changed submission",
+      );
+      await tellHubAboutSubmission({ submissionId: id(input?.id, "submission"), submitterName: identity.displayName || identity.email, lessonTitle: after.lessonTitle ?? "AI Training" });
     }
     refresh();
     return undefined;
@@ -435,11 +449,24 @@ export async function reviewSubmissionAction(input: {
   return attempt(async () => {
     const identity = await administrator();
     if (!["pending", "approved", "changes_requested"].includes(input.status)) throw new Error("Unknown status.");
-    await reviewSubmission(
-      id(input.id, "submission"),
-      input.status,
-      textField(input.feedback, "Feedback", 10_000, false),
-      identity.displayName || identity.email,
+    const reviewer = identity.displayName || identity.email;
+    const before = await reviewSubmission(id(input.id, "submission"), input.status, textField(input.feedback, "Feedback", 10_000, false), reviewer);
+    if (!before) throw new Error("That submission no longer exists.");
+    // A Regional Director of Operations, 1 Dec 2026: "where they can see a notification when I "approve" their
+    // assignment". The submitter hears the outcome; the other reviewers hear who reviewed it.
+    await ring(
+      reviewNotifications({
+        status: input.status,
+        previousStatus: before.status,
+        reviewerName: reviewer,
+        reviewerEmail: identity.email,
+        submitterName: before.userName,
+        submitterEmail: before.userEmail,
+        lessonTitle: before.lessonTitle ?? "AI Training",
+        lessonHref: before.lessonHref,
+        recipients: aiTrainingNotifyEmails(),
+      }),
+      "the review",
     );
     refresh();
     return undefined;

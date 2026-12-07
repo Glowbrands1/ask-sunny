@@ -9,6 +9,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const reviewSubmission = vi.fn();
 const revalidatePath = vi.fn();
+const createNotifications = vi.fn();
 const SUB = "44444444-4444-4444-8444-444444444444";
 const KEY = "r".repeat(40);
 
@@ -18,6 +19,7 @@ vi.mock("@/lib/ai-training/repository", () => ({
   reviewSubmission: (...a: unknown[]) => reviewSubmission(...a),
   getSubmissionFiles: async () => null,
 }));
+vi.mock("@/lib/notifications/repository", () => ({ createNotifications: (...a: unknown[]) => createNotifications(...a) }));
 vi.mock("@/lib/ai-training/files.server", () => ({ openAttachment: async () => "https://storage.example.com/signed" }));
 
 const { POST } = await import("./route");
@@ -28,7 +30,9 @@ const call = (body: unknown, key = KEY) =>
 beforeEach(() => {
   vi.stubEnv("AI_TRAINING_REVIEW_KEY", KEY);
   vi.stubEnv("AI_TRAINING_EDITOR_EMAILS", "ellis.marsh@example.com");
-  reviewSubmission.mockReset().mockResolvedValue(true);
+  vi.stubEnv("AI_TRAINING_NOTIFY_EMAILS", "ellis.marsh@example.com,robin.vale@example.com");
+  reviewSubmission.mockReset().mockResolvedValue({ status: "pending", userName: "Dana Whitlock", userEmail: "dana.whitlock@example.com", lessonTitle: "Claude Lesson 21: Projects", lessonHref: "/ai-training/claude/projects" });
+  createNotifications.mockReset().mockResolvedValue(undefined);
   revalidatePath.mockReset();
 });
 afterEach(() => vi.unstubAllEnvs());
@@ -45,6 +49,15 @@ describe("POST /api/ai-training/review-bridge", () => {
     expect(await res.json()).toEqual({ ok: true });
     expect(reviewSubmission).toHaveBeenCalledWith(SUB, "approved", "Great work", "Ellis Marsh");
     expect(revalidatePath).toHaveBeenCalledWith("/ai-training", "layout");
+    // The same bells as a review saved here: the author hears it was approved; the other reviewer hears who reviewed it.
+    const bells = createNotifications.mock.calls[0][0] as { recipientEmail: string }[];
+    expect(bells.map((b) => b.recipientEmail).sort()).toEqual(["dana.whitlock@example.com", "robin.vale@example.com"]);
+  });
+
+  it("a submission that no longer exists is a 404, with no bell", async () => {
+    reviewSubmission.mockResolvedValue(null);
+    expect((await call({ action: "review", reviewerEmail: "ellis.marsh@example.com", id: SUB, status: "approved" })).status).toBe(404);
+    expect(createNotifications).not.toHaveBeenCalled();
   });
 
   it("lists as Ask Sunny", async () => {

@@ -2,6 +2,8 @@ import { revalidatePath } from "next/cache";
 
 import { aiTrainingEditorEmails } from "@/lib/ai-training/editors";
 import { openAttachment } from "@/lib/ai-training/files.server";
+import { aiTrainingNotifyEmails, reviewNotifications } from "@/lib/ai-training/notify";
+import { createNotifications } from "@/lib/notifications/repository";
 import { getSubmissionFiles, listSubmissionsForReview, reviewSubmission } from "@/lib/ai-training/repository";
 import { handleReviewBridge, reviewBridgeKey, thisAppBaseUrl } from "@/lib/ai-training/review-bridge";
 
@@ -26,11 +28,30 @@ export async function POST(request: Request) {
     editors: aiTrainingEditorEmails(),
     baseUrl: thisAppBaseUrl(),
     list: listSubmissionsForReview,
-    review: async (id, status, feedback, reviewerName) => {
-      const saved = await reviewSubmission(id, status, feedback, reviewerName);
-      // The same refresh as a review saved on Manage AI Training here, so the author sees it.
-      if (saved) revalidatePath("/ai-training", "layout");
-      return saved;
+    review: async (id, status, feedback, reviewerName, reviewerEmail) => {
+      const before = await reviewSubmission(id, status, feedback, reviewerName);
+      if (!before) return false;
+      // The same bells and refresh as a review saved on Manage AI Training here: the author hears the outcome, the
+      // other reviewers hear who reviewed it. A failed bell is logged, never a failed review.
+      try {
+        await createNotifications(
+          reviewNotifications({
+            status,
+            previousStatus: before.status,
+            reviewerName,
+            reviewerEmail,
+            submitterName: before.userName,
+            submitterEmail: before.userEmail,
+            lessonTitle: before.lessonTitle ?? "AI Training",
+            lessonHref: before.lessonHref,
+            recipients: aiTrainingNotifyEmails(),
+          }),
+        );
+      } catch (error) {
+        console.error("[ai-training] the review from the Leadership Hub saved, but its notification was not:", error);
+      }
+      revalidatePath("/ai-training", "layout");
+      return true;
     },
     filesOf: async (id) => (await getSubmissionFiles(id))?.files ?? null,
     open: openAttachment,

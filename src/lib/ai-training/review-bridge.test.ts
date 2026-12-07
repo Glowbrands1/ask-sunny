@@ -154,10 +154,10 @@ describe("POST /api/ai-training/review-bridge", () => {
       d,
     );
     expect(r).toEqual({ status: 200, body: { ok: true } });
-    expect(d.review).toHaveBeenCalledWith(SUB, "changes_requested", "Attach the file please.", "Ellis Marsh");
+    expect(d.review).toHaveBeenCalledWith(SUB, "changes_requested", "Attach the file please.", "Ellis Marsh", "ellis.marsh@example.com");
     // No name given: the reviewer's email, as this app's own screen does for an account without a name.
     await handleReviewBridge(request(asEditor({ action: "review", id: SUB, status: "approved" })), d);
-    expect(d.review).toHaveBeenLastCalledWith(SUB, "approved", "", "ellis.marsh@example.com");
+    expect(d.review).toHaveBeenLastCalledWith(SUB, "approved", "", "ellis.marsh@example.com", "ellis.marsh@example.com");
   });
 
   it("review: 404 for a submission that no longer exists, 400 for bad input", async () => {

@@ -98,8 +98,11 @@ export interface BridgeDeps {
   /** This app's public address, for `lessonUrl`. */
   baseUrl: string | null;
   list: (status: SubmissionStatus | "all") => Promise<TrainingSubmission[]>;
-  /** Saves the review as this app's own Manage screen does; false when the submission does not exist. */
-  review: (id: string, status: SubmissionStatus, feedback: string, reviewerName: string) => Promise<boolean>;
+  /**
+   * Saves the review as this app's own Manage screen does, bells included;
+   * false when the submission does not exist.
+   */
+  review: (id: string, status: SubmissionStatus, feedback: string, reviewerName: string, reviewerEmail: string) => Promise<boolean>;
   /** The files on a submission; null when it does not exist. */
   filesOf: (id: string) => Promise<SubmissionFile[] | null>;
   /** A one-hour link named after the file. */
@@ -166,7 +169,7 @@ export async function handleReviewBridge(req: { headers: Headers; text(): Promis
         if (feedback.trim().length > 10_000) return refuse(400, "the feedback is too long (10,000 characters at most)");
         const name = typeof payload.reviewerName === "string" ? payload.reviewerName.trim() : "";
         if (name.length > 120) return refuse(400, "the reviewer's name is too long");
-        const saved = await deps.review(payload.id, payload.status as SubmissionStatus, feedback.trim(), name || reviewerEmail);
+        const saved = await deps.review(payload.id, payload.status as SubmissionStatus, feedback.trim(), name || reviewerEmail, reviewerEmail);
         return saved ? { status: 200, body: { ok: true } } : refuse(404, "that submission no longer exists");
       }
       case "open_file": {

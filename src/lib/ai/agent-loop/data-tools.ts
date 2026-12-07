@@ -7,7 +7,7 @@ import { readSalonMentions } from "@/lib/forms/salon-mention";
 import { DAILY_STATS_INTERPRETATION_FRAMEWORK } from "@/lib/knowledge/document-roles";
 import type { RoleGroundingResult } from "@/lib/knowledge/role-grounding";
 import { pagesToolLine, type PageReaderTool } from "@/config/ai-readable-pages";
-import { WHATS_NEW, whatsNewFor, type WhatsNewRelease } from "@/config/whats-new";
+import { WHATS_NEW, WHATS_NEW_VISIBLE_DAYS, whatsNewFor, type WhatsNewRelease } from "@/config/whats-new";
 import { whatsNewVisibleFor, wovenHrNotifyFor } from "@/lib/whats-new/whats-new-access";
 import { MANAGER_RESOURCES_ENABLED } from "@/config/manager-resources";
 import { PRODUCTION_RESOURCES } from "@/data/resources";
@@ -1029,6 +1029,9 @@ export async function readWhatsNew(context: DataToolContext, input: { since?: un
     })),
     ...(total > shown ? { listed: shown, of: total } : {}),
     ...(from ? { since: formatBusinessDay(from) } : {}),
+    // A Regional Director of Operations, 1 Dec 2026: "we will keep the historical updates visible for 90 days". Asked about an older change, the
+    // answer says the page keeps the last 90 days, rather than that nothing changed.
+    kept_for: `The What's New page keeps updates for ${WHATS_NEW_VISIBLE_DAYS} days; older ones are no longer listed.`,
     note:
       (shown === 0
         ? from
