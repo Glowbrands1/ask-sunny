@@ -1,4 +1,5 @@
 /** AI Training — the shapes the screens use. Rows are mapped in `repository.ts`. */
+import type { SubmissionFile } from "./files";
 
 export interface TrainingTrack {
   id: string;
@@ -78,6 +79,8 @@ export interface TrainingSubmission {
   title: string;
   body: string;
   linkUrl: string | null;
+  /** Attached files, in the author's order ([] on a submission made before files could be attached). */
+  files: SubmissionFile[];
   status: SubmissionStatus;
   feedback: string;
   reviewedByName: string | null;
