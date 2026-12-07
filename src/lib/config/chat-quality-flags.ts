@@ -5672,3 +5672,30 @@ export function exitTermShorthandAsksEnabled(): boolean {
 export function readVerbNotCreateEnabled(): boolean {
   return envFlag("READ_VERB_NOT_CREATE_ENABLED");
 }
+
+/**
+ * NON_SALON_EMPLOYEE_NO_LOCATION_ENABLED (Pau, 7 Dec 2026; default off; same mechanism in both apps, the sibling's flag is
+ * NON_STORE_EMPLOYEE_NO_LOCATION_ENABLED): "A policy review for a non-store employee (corporate office) must not ask for a
+ * store." A card for someone who works at no salon was asked "Which salon is this about?" (an admin's and a global
+ * non-admin's card ask once), though nothing on the form can name one. On: the staff list carries Woven's non-salon marker
+ * (a primary location reviewed as `ignored`, such as Corporate, or one named Corporate / Home Office / Support Center;
+ * `employee-roster.ts`), and a global login's card for that person, or for someone the manager says works at the corporate
+ * or home office or at no salon (no_salon_evidence, or those words in the request), with no salon typed and none of theirs
+ * in scope, is filed with no salon: ready, never asked which salon, and the reply says so once (no_salon). Off, as before.
+ */
+export function nonSalonEmployeeNoLocationEnabled(): boolean {
+  return envFlag("NON_SALON_EMPLOYEE_NO_LOCATION_ENABLED");
+}
+
+/**
+ * BLANK_TEMPLATE_PREVIEW_ENABLED (Pau, 7 Dec 2026; default off; same flag in both apps): "'Show a blank <form>' must show
+ * the template without asking for an employee." "show me a blank policy review" was answered "Who is this Policy Review
+ * for?": no loop tool showed a blank template, so the model called propose_form. On: read_forms_guide takes blank: true
+ * and returns the one form's sections and field labels from its published template (and the template page's link for a
+ * login that may open it); the rules book says a blank form or a "<form> template" uses it, never propose_form and never
+ * a who-question; and propose_form refuses a blank/template request that names nobody (blank_template_asked) instead of
+ * asking who it is for. Off, as before.
+ */
+export function blankTemplatePreviewEnabled(): boolean {
+  return envFlag("BLANK_TEMPLATE_PREVIEW_ENABLED");
+}

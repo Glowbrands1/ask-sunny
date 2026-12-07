@@ -25,6 +25,7 @@ import { answeredNameQuestions, answerNamesSomeoneElse, everKeptOrUsedTyped, isC
 import { AFFIRMATIVE, displayName, editDistance, matchEmployeeName, nameConfirmationQuestion, possessiveRead, readNameConfirmation, rosterSpellingOf, type RosterEmployee } from "@/lib/forms/employee-match";
 import { offRosterTyped } from "@/lib/forms/roster-only-names";
 import { detectTemplateIntent } from "@/lib/forms/template-intent";
+import { blankFormPhrase } from "@/lib/forms/forms-guide";
 import { offerLetterTurn } from "./offer-letter-card";
 import { MSB_CA_POLICY, MSB_CA_TEMPLATE_KEY, msbCaDocument, readMsbCaFromManagerWords, templateKeyForRequest } from "@/lib/forms/msb-ca";
 import { checkboxGroupsForVariant, parseFormDocument } from "@/lib/forms/document";
@@ -59,6 +60,8 @@ import {
   onFileRemoveClearsEnabled,
   typedEmployeeEveryCardEnabled,
   adminCardAsksSalonEnabled,
+  blankTemplatePreviewEnabled,
+  nonSalonEmployeeNoLocationEnabled,
   loopCardCitesConductLineEnabled,
   oneCardPerIncidentEnabled,
   formNameCloseSpellingEnabled,
@@ -4306,6 +4309,20 @@ export function holdsWeekday(name: string): boolean {
   return name.toLowerCase().split(/[^\p{L}]+/u).some((word) => CALENDAR_WEEKDAYS.has(word) || (word.endsWith("s") && CALENDAR_WEEKDAYS.has(word.slice(0, -1))));
 }
 
+/**
+ * BLANK_TEMPLATE_PREVIEW_ENABLED: the request asks to see a blank form or a form's template ("show me a blank policy
+ * review", "can I see a blank coaching form", "the exit form template") and names nobody: no employee from the model and
+ * no "for <someone>" in the words.
+ */
+export function blankTemplateAsked(question: string, input: { employee_id?: unknown; employee_name?: unknown }): boolean {
+  const named = [input.employee_id, input.employee_name].some((value) => typeof value === "string" && value.trim() !== "");
+  if (named) return false;
+  if (blankFormPhrase(question) === null) return false;
+  /* "blank" / "empty" asks for the form itself; "template" alone only with a word that asks to see it ("show me the CA template"). */
+  if (!/\b(?:blank|empty|unfilled)\b/i.test(question) && !/\b(?:show|see|view|preview|pull up|bring up|look at|look like|display)\b/i.test(question)) return false;
+  return !/\bfor\s+(?!(?:a|an|the|me|us|my|our|reference|now|later|review|training)\b)[a-z]/i.test(question);
+}
+
 export async function proposeForm(
   context: ToolContext,
   effects: ToolEffects,
@@ -4349,6 +4366,7 @@ export async function proposeForm(
     attendance?: unknown;
     attendance_evidence?: unknown;
     incident_time?: unknown;
+    no_salon_evidence?: unknown;
     salon?: unknown;
   },
 ): Promise<ToolResult> {
@@ -4426,6 +4444,17 @@ export async function proposeForm(
         };
       }
     }
+  }
+  /*
+   * BLANK_TEMPLATE_PREVIEW_ENABLED (Pau, 7 Dec 2026): "show me a blank policy review" was answered "Who is this Policy
+   * Review for?". A request to see a blank form or a form's template, naming nobody, is no card: read_forms_guide with
+   * blank true shows the form, and this never asks who it is for.
+   */
+  if (blankTemplatePreviewEnabled() && !effects.proposal && blankTemplateAsked(context.question, input)) {
+    return {
+      reason_code: "blank_template_asked",
+      error: "The manager asked to see a blank form (or its template), for nobody. Propose no card and never ask who the form is for: call read_forms_guide with blank true and form, and show the form's sections and lines it returns.",
+    };
   }
   const key = templateKeyForRequest(context.question, typeof input.template_key === "string" ? input.template_key.trim() : "");
   const templates = await creatableTemplates(context.actor.role).catch(() => null);
@@ -6424,6 +6453,33 @@ export async function proposeForm(
     }
   }
   /*
+   * NON_SALON_EMPLOYEE_NO_LOCATION_ENABLED (Pau, 7 Dec 2026): "A policy review for a non-store employee (corporate office)
+   * must not ask for a store." A global login's card for someone Woven places at no salon (the staff list's nonLocation
+   * marker), or whom the manager says works at the corporate or home office or at no salon (no_salon_evidence, or those
+   * words in this request: `no-location.ts`), with no salon typed or named and none of theirs in scope, is filed with no
+   * salon: ready (Create and the server accept a form with no salon for a global login: `authorizeLocation`), never asked
+   * which salon, and the reply says so once (no_salon). Any other login, or a salon the manager names, is as before.
+   */
+  let noLocationFiled: { say_exactly: string } | null = null;
+  if (nonSalonEmployeeNoLocationEnabled() && context.actor.scope?.level === "global" && card.employeeName && !card.locationId && !typedSalon && turnSalonIds.length === 0 && !globalAsk.salonIdNamedIn(requestWords) && employee.salonIds.length === 0) {
+    const marked = Boolean(employee.id && read.kind === "read" && read.roster.find((row) => row.id === employee.id)?.nonLocation);
+    const stated = answerEvidence(context, input.no_salon_evidence, "request", evidencePerson, { requestTurnIds }).ok || (await import("./no-location")).saysNoLocation(requestWords, locationWord());
+    if (marked || stated) {
+      Object.assign(card, {
+        locationId: null,
+        locationName: null,
+        locationResolution: "not_applicable",
+        status: card.status === "needs_location" ? "ready" : card.status,
+        supportsInlineDraft: card.supportsInlineDraft || supportsInlineDraft(template.key, template.currentVersion?.variants ?? []),
+      });
+      whichSalon = false;
+      wovenAndForms = null;
+      salonFromWoven = null;
+      const first = card.employeeName.split(/\s+/)[0] || card.employeeName;
+      noLocationFiled = { say_exactly: stated ? `Filed with no ${locationWord()}, as you said.` : `Filed with no ${locationWord()}: ${staffSystem()} places ${first} at no ${locationWord()}.` };
+    }
+  }
+  /*
    * THE SALON THE MANAGER NAMED IS THE CARD'S SALON, NOT PART OF THE ACCOUNT (QA item 20; Runner 2's c075: "At Kearney,
    * coaching about bed cleaning."). When the card's salon is one the manager named in this request, a whole "at / in
    * <that salon>" phrase leaves the account (`withoutNamedSalon`). Any other place stays word for word.
@@ -6910,6 +6966,7 @@ export async function proposeForm(
     ...(jobTitleInstructed ? { job_title_as_you_said: card.employeeRole } : {}),
     ...(whichSalon ? { which_salon: true } : {}),
     ...(wovenAndForms ? { which_salon_woven_and_forms: wovenAndForms } : {}),
+    ...(noLocationFiled ? { [`no_${locationWord()}`]: noLocationFiled } : {}),
     ...(terminationStated ? { termination_stated: { approval: stated.terminationApprovalLine(), plan_closing: stated.TERMINATION_PLAN_SENTENCE } } : {}),
     /*
      * Batch G2 (item 3, QA's live run part 2: the hedge line was missing on 5 of 7): the manager's words name a

@@ -15,7 +15,7 @@ import { CLAUDE_EFFORT, CLAUDE_MAX_TOKENS, CLAUDE_MODEL } from "@/lib/config/mod
 import { MissingConfigurationError, requireEnv } from "@/lib/config/server-env";
 import { mainAnswerTimeoutMs, streamGapTimeoutMs } from "@/lib/config/ai-timeouts";
 import { openFormsInChatEnabled } from "@/lib/config/chat-quality-flags";
-import { chatTraceEnabled, editSeesSavedFormEnabled, formsGuideEnabled, generalAdviceEnabled, openFormStateInLoopEnabled, parallelReadsEnabled, statedPlanStepsEnabled, terminationIntakeEnabled, thinkingHeadroomEnabled } from "@/lib/config/chat-quality-flags";
+import { blankTemplatePreviewEnabled, chatTraceEnabled, editSeesSavedFormEnabled, formsGuideEnabled, generalAdviceEnabled, nonSalonEmployeeNoLocationEnabled, openFormStateInLoopEnabled, parallelReadsEnabled, statedPlanStepsEnabled, terminationIntakeEnabled, thinkingHeadroomEnabled } from "@/lib/config/chat-quality-flags";
 import { held } from "../held-promise";
 import { ASKS_FOR_WRITING, generalAdviceNote, generalAdviceVerdict, restrictedTopic, settledGeneralAdvice, settledGeneralPractice } from "@/lib/ai/general-advice";
 import { countModelCalls } from "../model-call-scope";
@@ -531,7 +531,10 @@ export function agentLoopTools(config: AppConfig = appConfig()) {
   const planSteps = statedPlanStepsEnabled();
   const formsGuide = formsGuideEnabled();
   const terminationLetter = terminationIntakeEnabled();
-  const key = `${planSteps}|${formsGuide}|${terminationLetter}`;
+  /* BLANK_TEMPLATE_PREVIEW_ENABLED changes read_forms_guide's spec (its blank input), so it is part of the key. */
+  /* NON_SALON_EMPLOYEE_NO_LOCATION_ENABLED adds propose_form's no_salon_evidence, so it is part of the key too. */
+  const noSalon = nonSalonEmployeeNoLocationEnabled();
+  const key = `${planSteps}|${formsGuide}|${terminationLetter}|${blankTemplatePreviewEnabled()}|${noSalon}`;
   let byFlag = toolsBuilt.get(config);
   if (!byFlag) {
     byFlag = new Map();
@@ -539,13 +542,13 @@ export function agentLoopTools(config: AppConfig = appConfig()) {
   }
   let tools = byFlag.get(key);
   if (!tools) {
-    tools = buildAgentLoopTools(config, planSteps, terminationLetter);
+    tools = buildAgentLoopTools(config, planSteps, terminationLetter, noSalon);
     byFlag.set(key, tools);
   }
   return tools;
 }
 
-function buildAgentLoopTools(config: AppConfig, planSteps = false, terminationLetter = false) {
+function buildAgentLoopTools(config: AppConfig, planSteps = false, terminationLetter = false, noSalon = false) {
   const place = config.locationWord;
   const places = config.locationWordPlural;
   const examples = config.content({ place, places, staff: config.staffSystem }).toolExamples;
@@ -679,6 +682,8 @@ function buildAgentLoopTools(config: AppConfig, planSteps = false, terminationLe
         },
         attendance_evidence: evidence("With attendance: the manager message of this request and its words that describe the absence, the lateness or the early leaving."),
         incident_time: { type: "string", description: "The time of the incident if the manager gave one, as they said it." },
+        /* NON_SALON_EMPLOYEE_NO_LOCATION_ENABLED (port of Ask Bubbles' no_store_evidence): only with the flag on. */
+        ...(noSalon ? { no_salon_evidence: evidence("Only when the manager says the person works at no " + place + " (\"she works at the corporate office\", \"home office, not a " + place + "\"): the manager message of this request and those words. Never pass salon with it.") } : {}),
         salon: { type: "string", description: "The " + place + " the form is for, as the manager named it (" + examples.placesNamed + "), when the card asks which " + place + " or the manager says one. Only the manager's own " + places + " are accepted." },
       },
       ["template_key"],

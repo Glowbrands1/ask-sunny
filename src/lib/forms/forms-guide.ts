@@ -582,3 +582,97 @@ export function buildFormsGuideAnswer<Role extends string>(input: GuideAnswerInp
   const only = groups[0];
   return explainGroup(only.phrase, only.group, access, { full: true });
 }
+
+/* ---------------------------------------------------- a blank form --- */
+
+/*
+ * BLANK_TEMPLATE_PREVIEW_ENABLED (Pau, 7 Dec 2026): "show me a blank policy review" shows the form as its template
+ * prints it, sections and the labels of the lines to fill, and asks for nobody. Read off the published document, the
+ * same blocks `describeRecords` reads; no company's words are written here.
+ */
+
+/** "blank", "empty" or "template" with a form named and no person ("show me a blank policy review", "the exit form template"). */
+const BLANK_WORDS = /\b(?:blank|empty|unfilled|template)\b/;
+
+/** The form a blank-form request names ("show me a blank policy review" -> "policy review"), or null. */
+export function blankFormPhrase(text: string): string | null {
+  const said = normalizeGuideText(text);
+  if (!said || said.length > 160 || !BLANK_WORDS.test(said)) return null;
+  const phrase = said
+    .replace(/^(?:hey|hi|please|pls|ok|okay)\s+/, "")
+    .replace(/^(?:can|could|may)\s+(?:i|you|we)\s+/, "")
+    .replace(/^(?:show|see|view|preview|pull up|bring up|open|give|send|get|display|look at|have)\s+(?:me\s+|us\s+)?/, "")
+    .replace(/^(?:what\s+(?:does|do)\s+)/, "")
+    .replace(/\s+look\s+like$/, "")
+    .replace(/\b(?:please|pls)\b/g, " ")
+    .replace(/^(?:a|an|the|our|my)\s+/, "")
+    .replace(/\b(?:blank|empty|unfilled)\s+(?:copy\s+of\s+(?:a|an|the)\s+|version\s+of\s+(?:a|an|the)\s+)?/g, "")
+    .replace(/^(?:copy|version)\s+of\s+(?:a|an|the)\s+/, "")
+    .replace(/\s+(?:template|templates)$/, "")
+    .replace(/^(?:template|templates)\s+(?:of|for)\s+(?:a|an|the)\s+/, "")
+    .replace(/^(?:a|an|the)\s+/, "")
+    .replace(/\s+/g, " ")
+    .trim();
+  return phrase && phrase.split(" ").length <= 6 ? phrase : null;
+}
+
+/** The templates a blank-form request names, through the guide's own phrase map (forms named by name, short name or family word). */
+export function resolveBlankForm(phrase: string, templates: readonly GuideTemplate[]): GuideTemplate[] {
+  const direct = resolveGuidePhrase(phrase, templates);
+  if (direct.length > 0) return direct;
+  return resolveGuidePhrase(phrase.replace(/\s+forms?$/, ""), templates);
+}
+
+export interface BlankFormSection {
+  /** The section heading, or null for the lines above the first one. */
+  section: string | null;
+  /** The labels of the lines to fill, in order ("Type of Warning: Verbal Warning / Written Warning"). */
+  fields: string[];
+}
+
+/** The form's sections and the labels of its lines, as the template prints them (its first reading), with nothing filled in. */
+export function describeBlankForm(template: GuideTemplate): BlankFormSection[] {
+  const sections: BlankFormSection[] = [];
+  let current: BlankFormSection = { section: null, fields: [] };
+  const push = (label: string | null | undefined) => {
+    const text = label ? variantText(label, template.variants)?.trim() : null;
+    if (text && !current.fields.includes(text)) current.fields.push(text);
+  };
+  for (const block of blocksForDefaultVariant(template)) {
+    if (block.audience === "print") continue;
+    switch (block.kind) {
+      case "section": {
+        if (current.section !== null || current.fields.length > 0) sections.push(current);
+        current = { section: variantText(block.label, template.variants)?.trim() || null, fields: [] };
+        break;
+      }
+      case "field":
+        push(block.field.label);
+        break;
+      case "field_row":
+        for (const field of block.fields) push(field.label);
+        break;
+      case "checkbox_group": {
+        const options = block.options.map((option) => option.label).join(" / ");
+        push(block.label ? `${block.label}: ${options}` : options);
+        break;
+      }
+      case "numbered_list":
+        push(block.label);
+        break;
+      case "expectation_checklist":
+        push(block.label ?? block.options.map((option) => option.label).join(" / "));
+        break;
+      case "objective_rows":
+        push(`${block.planLabel}: ${block.rows.map((row) => row.category).join(" / ")}`);
+        break;
+      case "signature_row":
+        push(`${block.label} / ${block.dateLabel}`);
+        break;
+      default:
+        break;
+    }
+  }
+  if (current.section !== null || current.fields.length > 0) sections.push(current);
+  return sections.filter((entry) => entry.fields.length > 0 || entry.section !== null);
+}

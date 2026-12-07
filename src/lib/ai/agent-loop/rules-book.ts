@@ -2,7 +2,7 @@ import { readablePagesLine } from "@/config/ai-readable-pages";
 import { MANAGER_RESOURCES_ENABLED } from "@/config/manager-resources";
 import { coachingCardPrepRule, coachingHowToRule } from "@/lib/ai/coaching-how-to";
 import { POLICY_MANUAL_SIGNED_LABEL } from "@/lib/forms/prior-actions";
-import { formDateIsTodayEnabled, latestIncidentDateEnabled, readVerbNotCreateEnabled, terminationIntakeEnabled } from "@/lib/config/chat-quality-flags";
+import { blankTemplatePreviewEnabled, formDateIsTodayEnabled, latestIncidentDateEnabled, nonSalonEmployeeNoLocationEnabled, readVerbNotCreateEnabled, terminationIntakeEnabled } from "@/lib/config/chat-quality-flags";
 
 import { appConfig, capitalized, type AppConfig } from "./app-config";
 
@@ -55,6 +55,10 @@ export function buildRulesBook(config: AppConfig): readonly RulesSection[] {
    * a new card (propose_form refuses them: read_requested). Off, the book is as before.
    */
   const readNotCreate = readVerbNotCreateEnabled();
+  /* BLANK_TEMPLATE_PREVIEW_ENABLED (Pau, 7 Dec 2026): a blank form is shown from its template, for nobody. Off, the book is as before. */
+  const blankForm = blankTemplatePreviewEnabled();
+  /* NON_SALON_EMPLOYEE_NO_LOCATION_ENABLED (Pau, 7 Dec 2026): a card for someone at no location never asks which one. Off, as before. */
+  const noLocation = nonSalonEmployeeNoLocationEnabled();
   const sections: readonly { readonly title: string; readonly rules: readonly (string | null)[] }[] = [
   {
     title: "Who the form is for",
@@ -74,6 +78,12 @@ export function buildRulesBook(config: AppConfig): readonly RulesSection[] {
       coachingHowToRule(place),
       coachingCardPrepRule(),
       "Nobody named for the form: call propose_form with the template_key and no employee; it answers ask_exactly (\"Who is this Corrective Action Form for?\", with the policy when one was named). Ask exactly that, once. The next turn then tells you answering_who_question: look the answer up with find_staff.",
+      blankForm
+        ? "\"Show me a blank <form>\", \"can I see a blank <form>\", \"view the <form> template\" ask to see the form itself, for nobody: call read_forms_guide with blank true and form, and show its sections and lines with nothing filled in. Never call propose_form for it and never ask who the form is for (propose_form refuses it: blank_template_asked). Offer to start it once they name a person."
+        : null,
+      noLocation
+        ? "A form for someone who works at no " + place + " (the manager says \"she works at the corporate office\", \"home office, not a " + place + "\"): pass propose_form no_" + place + "_evidence with their words and no " + place + ". A card that answers no_" + place + " is filed with no " + place + ": say its say_exactly once and never ask which " + place + "."
+        : null,
       "Placeholder text (\"<name>\", \"[name]\", \"employee\", \"the employee\") is not a name: ask who the form is for. Never say you have the employee when you do not. A name the manager types with \"Employee\" as its last word (\"Test Employee\") is a name managers use on purpose: pass it whole as employee_name and call the person by the whole name, never \"Test\" or \"Employee\" alone.",
       "A person named inside the account (a guest, a coworker, the district manager who reported it, the person who was told) never replaces the employee, and never gives the card their title.",
       "If find_staff returns several people with the name, ask which one, naming their " + places + ", and wait. Do this even inside a request about several people.",
