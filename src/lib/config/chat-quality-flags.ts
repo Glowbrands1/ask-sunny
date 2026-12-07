@@ -364,6 +364,16 @@ export function onFileRemoveClearsEnabled(): boolean {
 }
 
 /**
+ * SOFT_LINE_BREAK_JOINED_ENABLED (Pau, 7 Dec 2026; default off; same flag in both apps): a sentence the manager broke
+ * across lines ("<P> posted in⏎Woven asking if anyone could cover her shift …") is read as one sentence when the card's
+ * added facts are read, so the Issue never holds a fragment ("…; <P> posted in; …", a live Ask Bubbles card, 19 Nov 2026; port). See
+ * `forms/soft-line-breaks.ts`. Off, each line is read on its own, as before.
+ */
+export function softLineBreakJoinedEnabled(): boolean {
+  return envFlag("SOFT_LINE_BREAK_JOINED_ENABLED");
+}
+
+/**
  * EXIT_ALL_FIELDS_REQUIRED_ENABLED (Pau, 25 Nov 2026; default off; same flag in both apps): "On the Exit Form, can the
  * parameters be set so that every field must be completed or the form will not submit to HR?" On: the exit form is
  * held to `blankBeforeSubmission` at Finalize and "Finalize and send for approval" even while ALL_FIELDS_REQUIRED_ENABLED

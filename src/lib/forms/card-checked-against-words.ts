@@ -4,7 +4,8 @@ import { z } from "zod/v4";
 
 import type { AskResponse } from "@/lib/ai/types";
 import { updateChatTrace } from "@/lib/ai/chat-trace-store";
-import { cardAddedFactInObservationEnabled, cardCheckedAgainstWordsEnabled, closeSpellingMatchEnabled } from "@/lib/config/chat-quality-flags";
+import { cardAddedFactInObservationEnabled, cardCheckedAgainstWordsEnabled, closeSpellingMatchEnabled, softLineBreakJoinedEnabled } from "@/lib/config/chat-quality-flags";
+import { joinSoftLineBreaks } from "./soft-line-breaks";
 import { PRODUCTION_SALONS } from "@/data/salons";
 
 import type { RosterEmployee } from "./employee-match";
@@ -340,7 +341,8 @@ export function addedFacts(issue: string, employee: string | null, input: CardCh
   const out: string[] = [];
   for (const turn of input.turns.slice(named + 1)) {
     if (/\?\s*$/.test(turn.trim())) continue;
-    for (const sentence of turn.split(/(?<=[.!?])\s+|\n+/)) {
+    // SOFT_LINE_BREAK_JOINED_ENABLED: a sentence broken across lines is one sentence, never a fragment ("<P> posted in").
+    for (const sentence of (softLineBreakJoinedEnabled() ? joinSoftLineBreaks(turn) : turn).split(/(?<=[.!?])\s+|\n+/)) {
       let clause = sentence.trim().replace(/[.!]+$/, "");
       // QA (13 Nov 2026): "on Saturday, she left …", "yesterday she left early", "at close she skipped the deposit": a
       // leading time or place phrase is set aside for the start test and kept in the joined text.
