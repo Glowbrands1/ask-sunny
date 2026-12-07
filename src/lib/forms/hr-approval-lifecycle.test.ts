@@ -144,6 +144,19 @@ describe("which Finalize goes to HR", () => {
     });
     expect(await finalizeGoesToHr(manager, coaching)).toBe(false);
     expect(await finalizeGoesToHr(hr, instance)).toBe(false);
+    const letter = await createInstance({
+      templateKey: "asd-offer-letter",
+      variantKey: null,
+      employeeName: "Quinn Adler",
+      employeeRole: null,
+      locationId: "loc-kearney",
+      locationName: "NE Kearney",
+      createdBy: HR,
+      source: "manual",
+      formDate: "2026-11-23",
+    });
+    expect(await finalizeGoesToHr(hr, letter)).toBe(true);
+    expect(await finalizeGoesToHr(manager, letter)).toBe(true);
     // No active approver: nobody could approve it, so Finalize finalizes as before (owner, 23 Nov 2026).
     extra.form_hr_approvers = [{ app_user_id: HR, revoked_at: "2026-11-23T00:00:00Z" }];
     expect(await finalizeGoesToHr(manager, instance)).toBe(false);
