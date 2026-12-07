@@ -17,10 +17,12 @@ const accountFor = (areaName: string) => {
   return { email: `${first}.${last}@example.com`, firstOnly: first!, full: `${first} ${last}` };
 };
 
+const WITH_MANAGER = PRODUCTION_DISTRICTS.filter((district) => district.manager);
+
 describe("she should though: a DM on a global scope reads the district the roster names her on", () => {
-  for (const district of PRODUCTION_DISTRICTS) {
+  for (const district of WITH_MANAGER) {
     it(`the manager of ${district.id}, by email`, () => {
-      const account = accountFor(district.name);
+      const account = accountFor(district.manager!);
       expect(rosterScopeForManager("district_manager", account.email, account.firstOnly)).toEqual({
         level: "district",
         primaryAreaId: district.id,
@@ -28,7 +30,7 @@ describe("she should though: a DM on a global scope reads the district the roste
       });
     });
     it(`the manager of ${district.id}, by display name on a personal email`, () => {
-      const account = accountFor(district.name);
+      const account = accountFor(district.manager!);
       expect(rosterScopeForManager("district_manager", "someone@example.com", account.full)?.primaryAreaId).toBe(
         district.id,
       );
@@ -41,10 +43,30 @@ describe("she should though: a DM on a global scope reads the district the roste
   });
 
   it("fails closed: a first name alone, a stranger, or another role names no area", () => {
-    const account = accountFor(PRODUCTION_DISTRICTS[0]!.name);
+    const account = accountFor(WITH_MANAGER[0]!.manager!);
     expect(rosterScopeForManager("district_manager", "x@example.com", account.firstOnly)).toBeNull();
     expect(rosterScopeForManager("district_manager", "quintrell.marlowe@example.com", "Marlowe Quintrell")).toBeNull();
     expect(rosterScopeForManager("salon_director", account.email, account.full)).toBeNull();
     expect(rosterScopeForManager("district_manager", account.email, account.full)?.level).toBe("district");
+  });
+});
+
+// Pau, 7 Dec 2026: "instead of district called duga, racahel, just call it what district it is", then "YES" to the
+// other two. The districts are named by area now; a DM left on "whole company" must still read the district they run.
+describe("districts named by area keep their DM's forms", () => {
+  it("each DM still reads the district they run, though its name is an area", () => {
+    expect(WITH_MANAGER.map((district) => district.name).sort()).toEqual(["Kansas City", "Omaha NE"]);
+    for (const district of WITH_MANAGER) {
+      expect(district.name).not.toContain(",");
+      const account = accountFor(district.manager!);
+      expect(rosterScopeForManager("district_manager", account.email, account.full)?.primaryAreaId).toBe(district.id);
+    }
+  });
+
+  it("a district with no DM (NE Central, run by the region for now) is nobody's", () => {
+    const neCentral = PRODUCTION_DISTRICTS.find((district) => district.name === "NE Central")!;
+    expect(neCentral.manager).toBeUndefined();
+    // An account named after the area matches nothing: the area is not a person.
+    expect(rosterScopeForManager("district_manager", "ne.central@example.com", "NE Central")).toBeNull();
   });
 });

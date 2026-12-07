@@ -30,7 +30,8 @@ import type { AccessScope } from "@/types";
 
 const ORIGINAL = { ...process.env };
 
-const DISTRICT = PRODUCTION_DISTRICTS[0]!;
+// A district with a DM: since 7 Dec 2026 a district is named by its area and records its DM in `manager`.
+const DISTRICT = PRODUCTION_DISTRICTS.find((district) => district.manager)!;
 const IN_DISTRICT = PRODUCTION_SALONS.filter((salon) => salon.districtId === DISTRICT.id).map((salon) => salon.id);
 const OUTSIDE_DISTRICT = PRODUCTION_SALONS.filter((salon) => salon.districtId !== DISTRICT.id).map((salon) => salon.id);
 const REGION = PRODUCTION_REGIONS[0]!;
@@ -149,7 +150,7 @@ describe("are Dms able to see the forms that their managers are submitting?", ()
 
 describe("she should though: a DM left on \"whole company\" reads the district the roster names her on", () => {
   /** The account of the person the roster names on the district, from the roster's own "Last, First". */
-  const [last, first] = DISTRICT.name.split(",").map((part) => part.trim());
+  const [last, first] = DISTRICT.manager!.split(",").map((part) => part.trim());
   const manager = { email: `${first}.${last}@example.com`, display_name: first! };
 
   it("Form Monitoring, the queue, the badge and the chat read every salon of her district, with no setting changed", async () => {

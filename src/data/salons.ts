@@ -116,6 +116,12 @@ export interface ProductionSalon {
 export interface ProductionArea {
   readonly id: string;
   readonly name: string;
+  /**
+   * The person who runs it, `"Last, First"`, when the name is not theirs. Districts are named by area since 7 Dec 2026
+   * (NE Central, Omaha NE, Kansas City), so a District Manager left on "whole company" is still matched to the district
+   * they run (`src/lib/forms/roster-manager.ts`). A district with no DM (NE Central, run by the region for now) has none.
+   */
+  readonly manager?: string;
 }
 
 /** A district, and the region it reports into. Both from reporting's labels. */
@@ -178,9 +184,9 @@ export const PRODUCTION_SALONS: readonly ProductionSalon[] = [
  * than as a code change.
  */
 export const PRODUCTION_DISTRICTS: readonly ProductionDistrict[] = [
-  { id: DIST_OMAHA_NE, name: OMAHA_NE, regionId: REGION_PATTERSON },
+  { id: DIST_OMAHA_NE, name: OMAHA_NE, manager: "Cotton, Sarah", regionId: REGION_PATTERSON },
   { id: DIST_NE_CENTRAL, name: NE_CENTRAL, regionId: REGION_PATTERSON },
-  { id: DIST_KANSAS_CITY, name: KANSAS_CITY, regionId: REGION_PATTERSON },
+  { id: DIST_KANSAS_CITY, name: KANSAS_CITY, manager: "Harrison, Shelley", regionId: REGION_PATTERSON },
 ];
 
 export const PRODUCTION_REGIONS: readonly ProductionArea[] = [

@@ -10,8 +10,9 @@ import type { AccessScope, Role } from "@/types";
  * company": "she should though" (see her salons' forms) — "rachel and sarah all
  * district her salon and other salon and her managers forms".
  *
- * The roster names every district and region after the person who runs it
- * (`"Last, First"`, `src/data/salons.ts`). So a District Manager whose stored
+ * The roster records the person who runs every district and region
+ * (`"Last, First"`, `src/data/salons.ts`: a district's `manager`, since districts
+ * are named by area from 7 Dec 2026; a region's own name). So a District Manager whose stored
  * scope is `global` — which grants no salon for Forms, because every account
  * carries it — is matched to the district the roster names them on, and a
  * Regional Manager to their region. No one has to set anything in User
@@ -25,7 +26,7 @@ import type { AccessScope, Role } from "@/types";
 const letters = (value: string | null | undefined): string => (value ?? "").toLowerCase().replace(/[^a-z]/g, "");
 
 function personNames(area: ProductionArea): { first: string; last: string } | null {
-  const [last, first] = area.name.split(",").map((part) => letters(part));
+  const [last, first] = (area.manager ?? area.name).split(",").map((part) => letters(part));
   return first && last ? { first, last } : null;
 }
 
