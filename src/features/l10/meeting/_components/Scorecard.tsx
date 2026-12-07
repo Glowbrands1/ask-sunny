@@ -101,6 +101,7 @@ export function Scorecard({
   wide,
   onWide,
   salons = [],
+  byLocation = false,
 }: {
   /**
    * Ask Sunny: the salons on this meeting's per-salon scorecard (the STC SD L10s: config.ts SD_DISTRICT_SALONS). With
@@ -116,6 +117,11 @@ export function Scorecard({
   /** Port from Ask Bubbles: the table uses the whole page (the agenda column hidden); with `onWide`, a Full width / Collapse button. */
   wide?: boolean;
   onWide?: (wide: boolean) => void;
+  /**
+   * The meeting's scorecard is set up by salon (the STC SD L10s: config.ts isStcSd). Port from the Leadership Hub (Pau,
+   * 7 Dec 2026): no Who column, a divider per salon sorted by name, and metrics without a salon under "District".
+   */
+  byLocation?: boolean;
 }) {
   const order = newestFirst(doc);
   const [metric, setMetric] = useState("");
@@ -220,7 +226,7 @@ export function Scorecard({
       )}
       {bloom && adding && <div id="add-metric-form">{form}</div>}
       {doc.scorecard.length > 0 && bloom ? (
-        <BloomTable doc={doc} edit={edit} order={order} today={today} salons={salonNames} />
+        <BloomTable doc={doc} edit={edit} order={order} today={today} salons={salonNames} byLocation={byLocation} />
       ) : doc.scorecard.length === 0 ? (
         <p className="m-0 rounded-[10px] border border-dashed border-line p-4 text-sm text-muted">No metrics yet. {bloom ? "Press Add metric to add the first one." : "Add the first one below."}</p>
       ) : (
@@ -273,6 +279,9 @@ export function Scorecard({
   );
 }
 
+/** The group of a salon meeting's metrics that belong to no salon (district-wide figures). */
+const DISTRICT = "district";
+
 const tableHead = "bg-ink text-xs font-bold tracking-[0.06em] text-gold-head";
 /** The Bloom-style header: white on black (the owner found the yellow header hard on the eyes, 16 Nov 2026). */
 const bloomHead = "bg-ink text-xs font-bold tracking-[0.06em] text-white";
@@ -283,14 +292,22 @@ const bloomHead = "bg-ink text-xs font-bold tracking-[0.06em] text-white";
  * salons count, so no other metric is ever read as a salon's.
  */
 export function salonOfRow(r: ScorecardRow, salons: readonly string[]): string | null {
-  if (typeof r.salon === "string" && r.salon) return r.salon;
-  const prefix = r.metric.split(" · ")[0];
-  return prefix !== r.metric && salons.includes(prefix) ? prefix : null;
+  // QA, 7 Dec 2026: spacing and case in the salon's part do not split a salon in two ("omaha  maple ·PPTA" is Omaha Maple).
+  const find = (name: string) => salons.find((s) => sameName(s, name)) ?? null;
+  if (typeof r.salon === "string" && r.salon) return find(r.salon) ?? r.salon;
+  const m = SALON_PREFIX.exec(r.metric);
+  return m ? find(m[1]) : null;
 }
+
+/** "<salon> · <metric>", with any spacing around the dot. */
+const SALON_PREFIX = /^\s*(.+?)\s*·\s*(.+?)\s*$/;
+const sameName = (a: string, b: string) => a.replace(/\s+/g, " ").trim().toLowerCase() === b.replace(/\s+/g, " ").trim().toLowerCase();
 
 /** A row's metric under its salon's heading: "YOY Revenue", not "Manhattan · YOY Revenue" again. */
 export function metricInSalon(r: ScorecardRow, salon: string | null): string {
-  return salon && r.metric.startsWith(`${salon} · `) ? r.metric.slice(salon.length + 3) : r.metric;
+  if (!salon) return r.metric;
+  const m = SALON_PREFIX.exec(r.metric);
+  return m && sameName(m[1], salon) ? m[2] : r.metric;
 }
 
 /**
@@ -300,17 +317,22 @@ export function metricInSalon(r: ScorecardRow, salon: string | null): string {
  * Each group starts with a divider row naming it (QA, 19 Nov 2026: "Is there also a way we can create some
  * distinction around each salon, maybe a divider? It will make it easier to view-- and we will want that on bubbles too").
  */
-function BloomTable({ doc, edit, order, today, salons = [] }: { doc: MeetingDoc; edit: (fn: (d: MeetingDoc) => MeetingDoc) => void; order: number[]; today: string; salons?: readonly string[] }) {
+function BloomTable({ doc, edit, order, today, salons = [], byLocation = false }: { doc: MeetingDoc; edit: (fn: (d: MeetingDoc) => MeetingDoc) => void; order: number[]; today: string; salons?: readonly string[]; byLocation?: boolean }) {
   // Grouped by owner; a salon's metrics (the STC SD L10s) group under the salon instead, headed by its name.
   // Port from the Leadership Hub (Pau, 7 Dec 2026: "remove the 'who' under the store scorecards since these are set up
   // by location, we wouldnt need the DM name"): a per-salon scorecard has no Who column and no DM on the divider.
-  const who = salons.length === 0;
-  const groups = new Map<string, ScorecardRow[]>();
+  // QA, 7 Dec 2026: only on a meeting set up by salon (`byLocation`), where a metric with no salon goes under a
+  // "District" divider at the top (not one named after the DM), and the salons follow sorted by name.
+  const who = !byLocation;
+  const unsorted = new Map<string, ScorecardRow[]>();
   const groupOf = (r: ScorecardRow) => {
     const salon = salonOfRow(r, salons);
-    return salon ? `salon:${salon}` : r.owner;
+    return salon ? `salon:${salon}` : byLocation ? DISTRICT : r.owner;
   };
-  for (const r of doc.scorecard) groups.set(groupOf(r), [...(groups.get(groupOf(r)) ?? []), r]);
+  for (const r of doc.scorecard) unsorted.set(groupOf(r), [...(unsorted.get(groupOf(r)) ?? []), r]);
+  const groups = byLocation
+    ? [...unsorted].sort(([a], [b]) => (a === DISTRICT ? -1 : b === DISTRICT ? 1 : a.localeCompare(b, "en", { sensitivity: "base" })))
+    : [...unsorted];
   const current = (i: number) => inWeek(doc.weekEndings[i], today);
   return (
     <div className="overflow-x-auto rounded-[10px] border border-line bg-white shadow-card" data-testid="bloom-scorecard">
@@ -350,14 +372,15 @@ function BloomTable({ doc, edit, order, today, salons = [] }: { doc: MeetingDoc;
             ))}
           </tr>
         </thead>
-        {[...groups].map(([group, rows]) => {
+        {groups.map(([group, rows]) => {
           const salon = salonOfRow(rows[0], salons);
           const owner = rows[0].owner;
+          const title = salon ?? (group === DISTRICT ? "District" : owner);
           return (
-          <tbody key={group} aria-label={salon ? `${salon} metrics` : `${owner}'s metrics`} className="border-t-[10px] border-cream first-of-type:border-t-0">
+          <tbody key={group} aria-label={salon || group === DISTRICT ? `${title} metrics` : `${owner}'s metrics`} className="border-t-[10px] border-cream first-of-type:border-t-0">
             <tr data-group-row data-salon-row={salon ? "" : undefined} className="border-t-2 border-ink/70 bg-cream/70">
               <th scope="rowgroup" colSpan={(who ? 3 : 2) + order.length} className="px-3 py-1.5 text-left text-sm">
-                <span className="sticky left-3 font-bold">{salon ?? owner}</span>
+                <span className="sticky left-3 font-bold">{title}</span>
               </th>
             </tr>
             {rows.map((r) => (
