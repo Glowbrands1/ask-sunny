@@ -37,6 +37,7 @@ describe("which forms wait for HR — every template in the library, by name", (
     "Coaching Form": false,
     "Follow-Up Coaching Form": false,
     "Corrective Action Form": true,
+    "MSB CA": true,
     "Policy Review": true,
     "SDIT EPP": true,
     "TSD EPP": true,
@@ -51,6 +52,8 @@ describe("which forms wait for HR — every template in the library, by name", (
     "Tanning Consultant Interview Form": true,
     "First Round Management Interview Form": true,
     "Second Round Management Interview Form": true,
+    "Assistant Salon Director Offer Letter": true,
+    "Salon Director In Training Offer Letter": true,
   };
 
   it("lists every template exactly once", () => {

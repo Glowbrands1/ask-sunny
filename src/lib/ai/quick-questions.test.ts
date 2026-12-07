@@ -357,5 +357,18 @@ describe("a reader without view_daily_stats gets no report questions", () => {
 
   it("is offered no form question, which it could not open", () => {
     expect(employee.join(" ")).not.toMatch(/create a .* form/i);
+    expect(employee).not.toContain("Create an MSB CA.");
+  });
+
+  it("offers Create an MSB CA to someone who can create a corrective action, and that sentence is the MSB CA template", async () => {
+    const { detectTemplateIntent } = await import("@/lib/forms/template-intent");
+    const questions = quickQuestionsFor({
+      scope: salonScope(),
+      can: canFor("salon_director"),
+    });
+    const coachingAt = questions.indexOf("Create a coaching form.");
+    expect(coachingAt).toBeGreaterThanOrEqual(0);
+    expect(questions[coachingAt + 1]).toBe("Create an MSB CA.");
+    expect(detectTemplateIntent("Create an MSB CA.")).toEqual({ kind: "explicit", templateKey: "msb-ca" });
   });
 });

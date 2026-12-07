@@ -571,6 +571,11 @@ describe("the rest of the library is where it was", () => {
       "sdit-epp": 3,
       "tsd-epp": 2,
       "stc-exit": 3, // CHANGED ON PURPOSE, revision 3 (Pau, 25 Nov 2026): written-notice wording, full-width Permanent Address, notice-date help.
+      // Revision 3 (Pau, 4 Dec 2026): the JB & Associates letterhead. Revision 2 was the Word-original print.
+      "asd-offer-letter": 3,
+      "sdit-offer-letter": 3,
+      // Revision 2 (HR, Colene Schildt, 4 Dec 2026): Observed names the month before the form date and the metrics below average.
+      "msb-ca": 2,
     };
     for (const entry of TEMPLATE_SEEDS) {
       expect(entry.revision, entry.key).toBe(expected[entry.key] ?? 1);

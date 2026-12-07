@@ -519,6 +519,14 @@ export interface ChatTurnError {
   retryable: boolean;
   /** The question that failed, so the UI can offer to send it again. */
   question: string;
+  /**
+   * DIAGNOSTIC ONLY (30 Nov 2026 silent-failure scan): the HTTP status the failed request ended with and the
+   * server's error code, stored with the error so a failure that never reached the server's own logs can still be
+   * told apart afterwards. 503 with `model_failed` is a request that never arrived; 502 an unreadable or missing
+   * reply; 500 with `internal` a server exception. Never shown, never a reason, never a question or an answer.
+   */
+  status?: number;
+  code?: string;
 }
 
 export interface ChatConversation {
@@ -594,6 +602,11 @@ export interface ChatFormSelection {
   primary: ChatFormChoice;
   /** Revealed by "See more forms", in the library's display order. */
   additional: ChatFormChoice[];
+  /**
+   * `roles` shows every choice at once, none of them recommended. Used when
+   * the question is which role an offer letter is for.
+   */
+  layout?: "roles";
 }
 
 export interface ChatFormProposal {
@@ -737,6 +750,13 @@ export interface ChatFormProposal {
    * ("prior = manual ack 9/01"). Optional so older proposals still read.
    */
   priorActions?: string | null;
+  /**
+   * Values read from this template's own fields (the MSB CA's coachings, prior
+   * CAs and scores). Create writes a value only when that field is on the form.
+   */
+  templateFieldValues?: Record<string, string>;
+  /** Checkbox groups read the same way (None in the last 3 months). */
+  templateChecked?: Record<string, string[]>;
   /**
    * The agent loop's Corrective Action card could not read this person's forms on file (audit, 28 Nov 2026): Create
    * never writes "N/A" into Prior actions for it, and the box is left for the manager to check.

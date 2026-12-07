@@ -319,6 +319,10 @@ async function script(): Promise<{ replies: unknown[]; bodies: string[] }> {
 }
 
 /*
+ * Re-recorded on purpose on 4 Dec 2026: the forms library in the answering bodies lists the MSB CA
+ * and the Assistant Salon Director and Salon Director In Training offer letters. The replies are
+ * unchanged, and nothing else in the bodies moved. The flags-off run lists them too.
+ *
  * Re-recorded on purpose on 25 Nov 2026 (the owner's speed request, CHAT_PARALLEL_REWRITE_ENABLED on in production): every
  * reply is unchanged and the 11 earlier bodies are all still there, byte for byte; the production run adds 3 Haiku
  * bodies, the normalizer and the heading pick started early on turns that end before they are used (a form turn) or

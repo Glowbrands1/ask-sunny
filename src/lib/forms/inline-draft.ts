@@ -94,6 +94,8 @@ const INLINE_DRAFT_TEMPLATE_KEYS: ReadonlySet<string> = new Set([
   "coaching",
   // The Corrective Action Form. Its stored key has always been `dpoa`.
   "dpoa",
+  // MSB corrective action. No variants. Policy is fixed; the draft must not cite a policy manual.
+  "msb-ca",
   "policy-review",
   "follow-up-coaching",
   "sdit-epp",
@@ -115,6 +117,14 @@ const INLINE_DRAFT_TEMPLATE_KEYS: ReadonlySet<string> = new Set([
    */
   "demotion",
   "position-transfer",
+  /*
+   * Offer letters. No variants, and nothing on them is drafted: every line
+   * is the manager's (or filled from the record), with the role's defaults
+   * already on the form. The candidate may not be on the roster yet; the
+   * off-roster confirm already covers a name that is not.
+   */
+  "asd-offer-letter",
+  "sdit-offer-letter",
 ]);
 
 /**

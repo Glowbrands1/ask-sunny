@@ -124,11 +124,42 @@ describe("finalize, revise with a reason, edit and finalize, for every template"
       instance: { variantKey: string | null };
       version: { document: unknown };
     };
-    const field = fieldsForVariant(parseFormDocument(loaded.version.document), loaded.instance.variantKey).find(
-      (entry) => (entry.input === "text" || entry.input === "long_text") && (entry.responsibility === "manager" || entry.responsibility === "ai"),
+    const writable = fieldsForVariant(parseFormDocument(loaded.version.document), loaded.instance.variantKey).filter(
+      (entry) =>
+        (entry.input === "text" || entry.input === "long_text") &&
+        (entry.responsibility === "manager" || entry.responsibility === "ai") &&
+        !entry.entryList &&
+        !entry.fixedValue &&
+        !entry.compares,
     );
+    // The MSB CA's coaching list and metrics are the gate, not the line this test edits.
+    const field = templateKey === "msb-ca" ? writable.find((entry) => entry.key === "observation") : writable[0];
     expect(field, `${templateKey} has a field a manager may write`).toBeTruthy();
-    await send("PATCH", `/api/forms/instances/${original}`, { values: { [field!.key]: "As finalized." }, checked: {} });
+    const values: Record<string, string> = { [field!.key]: "As finalized." };
+    const checked: Record<string, string[]> = {};
+    if (templateKey === "msb-ca") {
+      const formDate = String(
+        store.form_instance_values.find((row) => row.instance_id === original && row.field_key === "form_date")?.value ?? "",
+      );
+      const match = /^(\d{4})-(\d{2})-/.exec(formDate);
+      let year = match ? Number(match[1]) : 2026;
+      let month = match ? Number(match[2]) - 1 : 11;
+      if (month < 1) {
+        month = 12;
+        year -= 1;
+      }
+      const mm = String(month).padStart(2, "0");
+      values.prior_month_coachings = `Coaching — signed ${mm}/03/${year}\nCoaching — signed ${mm}/18/${year}`;
+      values.total_visits = "146";
+      values.ppta_final = "8";
+      values.ppta_co_avg = "12";
+      values.lpsva_final = "8";
+      values.lpsva_co_avg = "12";
+      values.upta_final = "8";
+      values.upta_co_avg = "12";
+      checked.prior_msb_cas_none = ["none"];
+    }
+    await send("PATCH", `/api/forms/instances/${original}`, { values, checked });
     await send("POST", `/api/forms/instances/${original}`, { action: "finalize", acknowledgeUnverifiedPolicy: true });
 
     const reason = `Correcting the ${field!.label} line.`;

@@ -192,6 +192,7 @@ export function enforcePersonEdit(
   const values: Record<string, string> = {};
   const checked: Record<string, string[]> = {};
   const rejected: { key: string; reason: string }[] = [];
+  const specs = new Map(fieldsForVariant(document, variantKey).map((field) => [field.key, field]));
 
   const optionKeys = new Map<string, Set<string>>();
   const singleAnswer = new Set<string>();
@@ -208,6 +209,15 @@ export function enforcePersonEdit(
     }
     if (!canPersonEdit(responsibility)) {
       rejected.push({ key, reason: `${responsibility} fields are not completed in the app` });
+      continue;
+    }
+    const spec = specs.get(key);
+    if (spec?.fixedValue) {
+      values[key] = spec.fixedValue;
+      continue;
+    }
+    if (spec?.compares) {
+      rejected.push({ key, reason: "filled from Final and Co. Avg" });
       continue;
     }
     values[key] = typeof value === "string" ? value : "";

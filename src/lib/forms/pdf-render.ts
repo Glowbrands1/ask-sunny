@@ -1,10 +1,12 @@
 import { deflateSync } from "node:zlib";
 
-import { imageAssetBytes, resolveImageAsset } from "./assets";
+import { imageAssetBytes, resolveImageAsset, type ImageAsset } from "./assets";
 import {
   answerStatementText,
   displayDate,
+  fieldsForVariant,
   interpolate,
+  mergeFieldText,
   renderDocument,
   type FormBlock,
   type FormDocument,
@@ -13,6 +15,12 @@ import {
 } from "./document";
 import { LEADING, PAGE, SIZE, pageLayout, type PageLayout } from "./paper";
 import { decodePng } from "./png";
+import {
+  PRIOR_MSB_CA_NONE_KEY,
+  PRIOR_MSB_CA_NONE_OPTION,
+  parsePriorMsbCaRows,
+  withDerivedFieldValues,
+} from "./msb-ca";
 import { closingForDisplay } from "./required-closing";
 import { revisionMarkText, type RevisionMark } from "./revision-history";
 
@@ -69,7 +77,31 @@ const HELVETICA_BOLD_WIDTHS = [
   611, 611, 389, 556, 333, 611, 556, 778, 556, 556, 500, 389, 280, 389, 584,
 ];
 
-type FontName = "regular" | "bold";
+/**
+ * Times-Roman and Times-Bold, the standard faces, ASCII 32–126.
+ *
+ * Used only when a version asks for a serif body or a serif footer. A form
+ * that does not ask is measured and drawn in Helvetica, as before.
+ */
+const TIMES_ROMAN_WIDTHS = [
+  250, 333, 408, 500, 500, 833, 778, 180, 333, 333, 500, 564, 250, 333, 250, 278,
+  500, 500, 500, 500, 500, 500, 500, 500, 500, 500, 278, 278, 564, 564, 564, 444,
+  921, 722, 667, 667, 722, 611, 556, 722, 722, 333, 389, 722, 611, 889, 722, 722,
+  556, 722, 667, 556, 611, 722, 722, 944, 722, 722, 611, 333, 278, 333, 469, 500,
+  333, 444, 500, 444, 500, 444, 333, 500, 500, 278, 278, 500, 278, 778, 500, 500,
+  500, 500, 333, 389, 278, 500, 500, 722, 500, 500, 444, 480, 200, 480, 541,
+];
+
+const TIMES_BOLD_WIDTHS = [
+  250, 333, 555, 500, 500, 1000, 833, 278, 333, 333, 500, 570, 250, 333, 250, 278,
+  500, 500, 500, 500, 500, 500, 500, 500, 500, 500, 333, 333, 570, 570, 570, 500,
+  930, 722, 667, 722, 722, 667, 611, 778, 778, 389, 500, 778, 667, 944, 722, 778,
+  611, 778, 722, 556, 667, 722, 722, 1000, 722, 722, 667, 333, 278, 333, 581, 500,
+  333, 500, 556, 444, 556, 444, 333, 556, 556, 278, 333, 556, 278, 833, 556, 500,
+  556, 556, 444, 389, 333, 556, 500, 722, 500, 500, 444, 394, 220, 394, 520,
+];
+
+type FontName = "regular" | "bold" | "serif" | "serif-bold";
 
 /**
  * How far a ruled line sits BELOW the baseline of the text on it, in points at
@@ -86,9 +118,29 @@ type FontName = "regular" | "bold";
 const RULE_DROP = 4.5;
 
 function charWidth(code: number, font: FontName): number {
-  const table = font === "bold" ? HELVETICA_BOLD_WIDTHS : HELVETICA_WIDTHS;
+  const table =
+    font === "bold"
+      ? HELVETICA_BOLD_WIDTHS
+      : font === "serif"
+        ? TIMES_ROMAN_WIDTHS
+        : font === "serif-bold"
+          ? TIMES_BOLD_WIDTHS
+          : HELVETICA_WIDTHS;
   if (code < 32 || code > 126) return table[0];
   return table[code - 32];
+}
+
+function fontResource(font: FontName): string {
+  switch (font) {
+    case "bold":
+      return "/F2";
+    case "serif":
+      return "/F3";
+    case "serif-bold":
+      return "/F4";
+    default:
+      return "/F1";
+  }
 }
 
 export function textWidth(text: string, size: number, font: FontName = "regular"): number {
@@ -202,10 +254,18 @@ class Page {
  */
 interface Layout extends PageLayout {
   headingStyle: "bar" | "rule";
-  letterhead: "chip" | "centered";
-  signatureLayout: "inline" | "ruled";
+  letterhead: "chip" | "centered" | "banner";
+  signatureLayout: "inline" | "ruled" | "labeled";
   /** A stored date value as this version prints it. Identity unless the style asks. */
   date: (value: string) => string;
+  /** The brand address line, when this version is a letter. */
+  letterFooter: string | null;
+  /** A full-width footer image replaces the address line. */
+  footerBanner: boolean;
+  bodyFace: "sans" | "serif";
+  letterFooterFace: "sans" | "serif";
+  auditFooter: "standard" | "none";
+  draftMark: "footer" | "watermark";
 }
 
 function layoutFor(style: FormDocumentStyle | undefined): Layout {
@@ -215,6 +275,12 @@ function layoutFor(style: FormDocumentStyle | undefined): Layout {
     letterhead: style?.letterhead ?? "chip",
     signatureLayout: style?.signatureLayout ?? "inline",
     date: (value) => displayDate(value, style),
+    letterFooter: style?.letterFooter?.trim() || null,
+    footerBanner: Boolean(style?.footerBanner?.assetKey),
+    bodyFace: style?.bodyFace === "serif" ? "serif" : "sans",
+    letterFooterFace: style?.letterFooterFace === "serif" ? "serif" : "sans",
+    auditFooter: style?.auditFooter === "none" ? "none" : "standard",
+    draftMark: style?.draftMark === "watermark" ? "watermark" : "footer",
   };
 }
 
@@ -224,6 +290,10 @@ interface PlacedImage {
   width: number;
   height: number;
   rgb: Uint8Array;
+  /** A JPEG, embedded as DCTDecode instead of flattened RGB. */
+  jpeg?: Uint8Array;
+  /** Drawn on every page. Absent means the first page only. */
+  repeat?: boolean;
   x: number;
   y: number;
   drawWidth: number;
@@ -241,9 +311,24 @@ class Sheet {
   pages: Page[] = [new Page(0)];
   images: PlacedImage[] = [];
   y: number;
+  /** Points reserved under a full-width banner. Zero unless this version has one. */
+  bannerClearance = 0;
+  /** Points reserved above a full-width footer image. Zero unless this version has one. */
+  footerClearance = 0;
+
+  /** The lowest the body may sit. A footer image raises it; otherwise the margin. */
+  contentFloor(): number {
+    return Math.max(this.layout.margin.bottom, this.footerClearance);
+  }
 
   constructor(readonly layout: Layout) {
-    this.y = PAGE.height - layout.margin.top;
+    this.y = this.contentTop();
+  }
+
+  /** Where body text starts. A banner replaces the top margin; everything else keeps it. */
+  contentTop(): number {
+    if (this.bannerClearance > 0) return PAGE.height - this.bannerClearance;
+    return PAGE.height - this.layout.margin.top;
   }
 
   /** Places an image on the FIRST page, in absolute page coordinates. */
@@ -257,12 +342,12 @@ class Sheet {
 
   newPage(): void {
     this.pages.push(new Page(this.pages.length));
-    this.y = PAGE.height - this.layout.margin.top;
+    this.y = this.contentTop();
   }
 
   /** Starts a new page when the next thing would not fit above the footer. */
   ensure(height: number): void {
-    if (this.y - height < this.layout.margin.bottom) this.newPage();
+    if (this.y - height < this.contentFloor()) this.newPage();
   }
 
   /**
@@ -275,16 +360,15 @@ class Sheet {
    * flow and break as before, so this can never loop.
    */
   keepWhole(height: number): void {
-    if (this.y - height >= this.layout.margin.bottom) return;
-    const page = PAGE.height - this.layout.margin.top - this.layout.margin.bottom;
+    if (this.y - height >= this.contentFloor()) return;
+    const page = this.contentTop() - this.contentFloor();
     if (height > page) return;
     this.newPage();
   }
 
   text(value: string, x: number, size: number, font: FontName, color = "0 0 0"): void {
-    const resource = font === "bold" ? "/F2" : "/F1";
     this.page.ops.push({
-      draw: `BT ${color} rg ${resource} ${size} Tf 1 0 0 1 ${x.toFixed(2)} ${this.y.toFixed(2)} Tm (${escapeText(value)}) Tj ET`,
+      draw: `BT ${color} rg ${fontResource(font)} ${size} Tf 1 0 0 1 ${x.toFixed(2)} ${this.y.toFixed(2)} Tm (${escapeText(value)}) Tj ET`,
     });
   }
 
@@ -478,6 +562,88 @@ function drawRuledValue(sheet: Sheet, value: string, x: number, width: number): 
   });
 }
 
+function letterFont(face: "sans" | "serif", bold: boolean): FontName {
+  if (face === "serif") return bold ? "serif-bold" : "serif";
+  return bold ? "bold" : "regular";
+}
+
+/**
+ * A letter paragraph: serif body, an underlined heading, or an indented dash.
+ *
+ * Only a version that asks for a serif body, or a paragraph that names a
+ * role, comes through here. Every other paragraph keeps the drawing below.
+ */
+function drawLetterText(
+  sheet: Sheet,
+  role: "heading" | "bullet" | "tight" | undefined,
+  text: string,
+): void {
+  const face = sheet.layout.bodyFace === "serif" ? "serif" : "sans";
+  const font = letterFont(face, role === "heading");
+  const size = face === "serif" ? 11 : SIZE.body;
+  const leading = face === "serif" ? 16 : LEADING;
+  const { margin, contentWidth } = sheet.layout;
+
+  if (role === "heading") {
+    sheet.y -= 14;
+    sheet.ensure(leading + 6);
+    sheet.text(text, margin.left, size, font);
+    const width = textWidth(text, size, font);
+    sheet.line(margin.left, sheet.y - 2, margin.left + Math.min(width, contentWidth), sheet.y - 2, 0.7, "0");
+    sheet.y -= leading + 4;
+    return;
+  }
+
+  const indent = role === "bullet" ? 22 : 0;
+  const hang = role === "bullet" ? 14 : 0;
+  const lines = wrapText(text, contentWidth - indent - hang, size, font);
+  if (lines.length === 0) lines.push("");
+  lines.forEach((line, index) => {
+    sheet.ensure(leading);
+    if (line) sheet.text(line, margin.left + indent + (index > 0 ? hang : 0), size, font);
+    sheet.y -= leading;
+  });
+  sheet.y -= role === "bullet" ? 7 : role === "tight" ? 1 : 12;
+}
+
+/**
+ * A repeatable two-column list (prior MSB CAs). One blank row when nothing is
+ * stored, so the printed form still has the lines to fill by hand. When None
+ * is ticked there is nothing to fill, and a blank row would print under a
+ * ticked "None in the last 3 months".
+ */
+function drawEntryList(
+  sheet: Sheet,
+  label: string,
+  columns: readonly { key: string; label: string; input: "text" | "date" }[],
+  raw: string,
+  placeholder: boolean,
+): void {
+  const stored = parsePriorMsbCaRows(raw);
+  if (stored.length === 0 && !placeholder) return;
+  for (const line of wrapText(label, sheet.layout.contentWidth, SIZE.label, LABEL_FONT)) {
+    sheet.ensure(LEADING);
+    sheet.text(line, sheet.layout.margin.left, SIZE.label, LABEL_FONT);
+    sheet.y -= LEADING;
+  }
+  const rows = stored.length > 0 ? stored : [{ detail: "", signed: "" }];
+  const gutter = 10;
+  const width = (sheet.layout.contentWidth - gutter * (columns.length - 1)) / columns.length;
+  for (const row of rows) {
+    sheet.ensure(LEADING + 8);
+    const startY = sheet.y;
+    let lowest = startY;
+    columns.forEach((column, index) => {
+      sheet.y = startY;
+      const rawValue = column.key === "signed" ? row.signed : column.key === "detail" ? row.detail : "";
+      const text = column.input === "date" ? sheet.layout.date(rawValue) : rawValue;
+      drawValueLine(sheet, column.label, text, sheet.layout.margin.left + index * (width + gutter), width);
+      lowest = Math.min(lowest, sheet.y);
+    });
+    sheet.y = lowest - LEADING;
+  }
+}
+
 function drawBlock(
   sheet: Sheet,
   block: FormBlock,
@@ -486,6 +652,9 @@ function drawBlock(
 ): void {
   switch (block.kind) {
     case "letterhead": {
+      // The banner is the letterhead. It is placed on the page, not drawn as type.
+      if (sheet.layout.letterhead === "banner") break;
+
       const { margin, contentWidth } = sheet.layout;
       const brand = asciiOnly(block.brand);
 
@@ -530,6 +699,10 @@ function drawBlock(
 
     case "paragraph":
     case "acknowledgement": {
+      if (sheet.layout.bodyFace === "serif" || (block.kind === "paragraph" && block.role)) {
+        drawLetterText(sheet, block.kind === "paragraph" ? block.role : undefined, block.text);
+        break;
+      }
       const lines = wrapText(block.text, sheet.layout.contentWidth, SIZE.body, "regular");
       // An acknowledgement is what the employee is signing under. It is not
       // split over a page break.
@@ -558,6 +731,18 @@ function drawBlock(
 
     case "field": {
       sheet.ensure(LEADING + 8);
+      if (block.field.entryList) {
+        const noneOn = (values.checked[PRIOR_MSB_CA_NONE_KEY] ?? []).includes(PRIOR_MSB_CA_NONE_OPTION);
+        drawEntryList(
+          sheet,
+          block.field.label,
+          block.field.entryList.columns,
+          values.values[block.field.key] ?? "",
+          !noneOn,
+        );
+        sheet.y -= 4;
+        break;
+      }
       const stored = values.values[block.field.key] ?? "";
       /*
        * A CLOSING THE VERSION REQUIRES IS ON THE PAGE, whatever the stored
@@ -993,6 +1178,27 @@ function drawBlock(
        * so there is no path by which anything could be printed here.
        */
       const { margin, contentWidth } = sheet.layout;
+
+      if (sheet.layout.signatureLayout === "labeled") {
+        const face = sheet.layout.bodyFace === "serif" ? "serif" : "sans";
+        const font = letterFont(face, false);
+        const size = face === "serif" ? 11 : SIZE.body;
+        sheet.y -= 18;
+        sheet.ensure(22);
+        const signature = block.label;
+        const date = block.dateLabel;
+        sheet.text(signature, margin.left, size, font);
+        const signatureLabelWidth = textWidth(signature, size, font);
+        const dateLabelWidth = textWidth(date, size, font);
+        const dateX = margin.left + contentWidth * 0.56;
+        const lineY = sheet.y - 1;
+        sheet.line(margin.left + signatureLabelWidth + 8, lineY, dateX - 14, lineY, 0.6, "0");
+        sheet.text(date, dateX, size, font);
+        sheet.line(dateX + dateLabelWidth + 8, lineY, margin.left + contentWidth * 0.92, lineY, 0.6, "0");
+        sheet.y -= 20;
+        break;
+      }
+
       const signatureWidth = contentWidth * 0.58;
       const dateX = margin.left + signatureWidth + 20;
 
@@ -1053,7 +1259,43 @@ function drawBlock(
   void variant;
 }
 
+function draftWatermark(): string {
+  const size = 68;
+  const label = "DRAFT";
+  const width = textWidth(label, size, "bold");
+  const cos = 0.70711;
+  const sin = 0.70711;
+  const cx = PAGE.width / 2;
+  const cy = PAGE.height / 2 - 8;
+  const tx = cx - cos * (width / 2) + sin * (size * 0.32);
+  const ty = cy - sin * (width / 2) - cos * (size * 0.32);
+  return `q 0.84 0.84 0.84 rg BT /F2 ${size} Tf ${cos.toFixed(5)} ${sin.toFixed(5)} ${(-sin).toFixed(5)} ${cos.toFixed(5)} ${tx.toFixed(2)} ${ty.toFixed(2)} Tm (${label}) Tj ET Q`;
+}
+
 function drawFooter(sheet: Sheet, meta: RenderMeta): void {
+  if (sheet.layout.auditFooter === "none") {
+    /*
+     * A letter has the brand address and, while it is still a draft, a light
+     * watermark. The gray template line (name, DRAFT, version, page count)
+     * is the form's audit footer, and these letters do not carry it.
+     */
+    sheet.pages.forEach((page) => {
+      if (sheet.layout.draftMark === "watermark" && meta.status === "draft") {
+        page.ops.unshift({ draw: draftWatermark() });
+      }
+      if (sheet.layout.footerBanner || !sheet.layout.letterFooter) return;
+      const brand = asciiOnly(sheet.layout.letterFooter);
+      const serif = sheet.layout.letterFooterFace === "serif";
+      const size = serif ? 9 : SIZE.footer;
+      const brandWidth = textWidth(brand, size, serif ? "serif" : "regular");
+      const brandX = (PAGE.width - brandWidth) / 2;
+      page.ops.push({
+        draw: `BT 0 0 0 rg ${serif ? "/F3" : "/F1"} ${size} Tf 1 0 0 1 ${brandX.toFixed(2)} 28 Tm (${escapeText(brand)}) Tj ET`,
+      });
+    });
+    return;
+  }
+
   const total = sheet.pages.length;
   const marks = (meta.revisionMarks ?? [])
     .map((mark) => asciiOnly(revisionMarkText(mark, sheet.layout.date)))
@@ -1081,6 +1323,14 @@ function drawFooter(sheet: Sheet, meta: RenderMeta): void {
     page.ops.push({
       draw: `BT 0.45 0.45 0.45 rg /F1 ${SIZE.footer} Tf 1 0 0 1 ${(PAGE.width - sheet.layout.margin.right - width).toFixed(2)} 36 Tm (${escapeText(right)}) Tj ET`,
     });
+    if (sheet.layout.letterFooter) {
+      const brand = asciiOnly(sheet.layout.letterFooter);
+      const brandWidth = textWidth(brand, SIZE.footer);
+      const brandX = (PAGE.width - brandWidth) / 2;
+      page.ops.push({
+        draw: `BT 0.35 0.35 0.35 rg /F1 ${SIZE.footer} Tf 1 0 0 1 ${brandX.toFixed(2)} 52 Tm (${escapeText(brand)}) Tj ET`,
+      });
+    }
     page.ops.push({
       draw: `0.8 G 0.5 w ${sheet.layout.margin.left} 48 m ${PAGE.width - sheet.layout.margin.right} 48 l S`,
     });
@@ -1107,7 +1357,7 @@ function drawFooter(sheet: Sheet, meta: RenderMeta): void {
  * document is now assembled as byte chunks and the ASCII parts are encoded on
  * the way in. Same output for a form with no images, down to the byte.
  */
-function pdfFrom(pages: Page[], images: PlacedImage[]): Uint8Array {
+function pdfFrom(pages: Page[], images: PlacedImage[], usesSerif: boolean): Uint8Array {
   const encoder = new TextEncoder();
   const chunks: Uint8Array[] = [];
   const offsets: number[] = [];
@@ -1137,14 +1387,21 @@ function pdfFrom(pages: Page[], images: PlacedImage[]): Uint8Array {
   const pagesId = 2;
   const fontRegularId = 3;
   const fontBoldId = 4 + pages.length * 2;
-  const imageIds = images.map((_, index) => fontBoldId + 1 + index);
+  const fontSerifId = fontBoldId + 1;
+  const fontSerifBoldId = fontBoldId + 2;
+  const imageIds = images.map((_, index) => (usesSerif ? fontSerifBoldId : fontBoldId) + 1 + index);
   /*
-   * Images are placed on the FIRST page only — a letterhead mark, not a
-   * repeating watermark — so only that page declares them as resources.
+   * A mark without `repeat` is placed on the FIRST page only. A banner sets
+   * `repeat` and is drawn on every page. The XObject dictionary is named on
+   * a page only when that page paints an image, so a form with no repeating
+   * image keeps the resource line it has always had.
    */
   const xobjects = images.length
     ? ` /XObject << ${images.map((image, index) => `${image.id} ${imageIds[index]} 0 R`).join(" ")} >>`
     : "";
+  const fontDict = usesSerif
+    ? `/Font << /F1 ${fontRegularId} 0 R /F2 ${fontBoldId} 0 R /F3 ${fontSerifId} 0 R /F4 ${fontSerifBoldId} 0 R >>`
+    : `/Font << /F1 ${fontRegularId} 0 R /F2 ${fontBoldId} 0 R >>`;
 
   object(catalogId, `<< /Type /Catalog /Pages ${pagesId} 0 R >>`);
   object(
@@ -1160,7 +1417,7 @@ function pdfFrom(pages: Page[], images: PlacedImage[]): Uint8Array {
      * rather than under it. `cm` scales the unit square the image occupies to
      * the size and position it was placed at.
      */
-    const drawn = index === 0 ? images : [];
+    const drawn = images.filter((image) => image.repeat || index === 0);
     const stream = [
       ...drawn.map(
         (image) =>
@@ -1171,15 +1428,28 @@ function pdfFrom(pages: Page[], images: PlacedImage[]): Uint8Array {
     object(
       pageIds[index],
       `<< /Type /Page /Parent ${pagesId} 0 R /MediaBox [0 0 ${PAGE.width} ${PAGE.height}] ` +
-        `/Resources << /Font << /F1 ${fontRegularId} 0 R /F2 ${fontBoldId} 0 R >>${index === 0 ? xobjects : ""} >> ` +
+        `/Resources << ${fontDict}${drawn.length > 0 ? xobjects : ""} >> ` +
         `/Contents ${contentId} 0 R >>`,
     );
     object(contentId, `<< /Length ${encoder.encode(stream).byteLength} >>\nstream\n${stream}\nendstream`);
   });
 
   object(fontBoldId, "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>");
+  if (usesSerif) {
+    object(fontSerifId, "<< /Type /Font /Subtype /Type1 /BaseFont /Times-Roman /Encoding /WinAnsiEncoding >>");
+    object(fontSerifBoldId, "<< /Type /Font /Subtype /Type1 /BaseFont /Times-Bold /Encoding /WinAnsiEncoding >>");
+  }
 
   images.forEach((image, index) => {
+    if (image.jpeg) {
+      streamObject(
+        imageIds[index],
+        `/Type /XObject /Subtype /Image /Width ${image.width} /Height ${image.height} ` +
+          `/ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode`,
+        image.jpeg,
+      );
+      return;
+    }
     const compressed = Uint8Array.from(deflateSync(Buffer.from(image.rgb)));
     streamObject(
       imageIds[index],
@@ -1190,7 +1460,8 @@ function pdfFrom(pages: Page[], images: PlacedImage[]): Uint8Array {
   });
 
   const xrefOffset = length;
-  const maxId = imageIds.length > 0 ? imageIds[imageIds.length - 1] : fontBoldId;
+  const lastFontId = usesSerif ? fontSerifBoldId : fontBoldId;
+  const maxId = imageIds.length > 0 ? imageIds[imageIds.length - 1] : lastFontId;
   const entries = ["0000000000 65535 f \n"];
   for (let id = 1; id <= maxId; id += 1) {
     const offset = offsets[id] ?? 0;
@@ -1222,6 +1493,10 @@ export function renderFormPdf(
   values: RenderValues,
   meta: RenderMeta,
 ): Uint8Array {
+  const printed = {
+    ...values,
+    values: withDerivedFieldValues(document, variant?.key ?? null, values.values),
+  };
   const sheet = new Sheet(layoutFor(document.style));
 
   /*
@@ -1233,7 +1508,13 @@ export function renderFormPdf(
    */
   placeLogo(sheet, document.style);
 
-  const blocks = renderDocument(document, variant);
+  const fields = fieldsForVariant(document, variant?.key ?? null);
+  const blocks = renderDocument(document, variant)
+    .filter((block) => block.audience !== "screen")
+    .map((block) => {
+      if (block.kind !== "paragraph" && block.kind !== "note" && block.kind !== "acknowledgement") return block;
+      return { ...block, text: mergeFieldText(block.text, variant, values.values, fields) };
+    });
   blocks.forEach((block, index) => {
     /*
      * AN INSTRUCTION LIST STAYS WITH ITS HEADING. A section whose every block
@@ -1288,11 +1569,66 @@ export function renderFormPdf(
       }
       sheet.keepWhole(34 + lines * LEADING + (signatures > 0 ? 4 + signatures : 0));
     }
-    drawBlock(sheet, block, values, variant);
+    drawBlock(sheet, block, printed, variant);
   });
 
   drawFooter(sheet, meta);
-  return pdfFrom(sheet.pages, sheet.images);
+  return pdfFrom(
+    sheet.pages,
+    sheet.images,
+    sheet.layout.bodyFace === "serif" || sheet.layout.letterFooterFace === "serif",
+  );
+}
+
+/** A letterhead or footer band, edge to edge, on every page. */
+function placeEdgeBanner(sheet: Sheet, asset: ImageAsset, edge: "top" | "bottom"): void {
+  const bytes = imageAssetBytes(asset);
+  const gap = 14;
+  const drawWidth = PAGE.width;
+  const drawHeight = (asset.height / asset.width) * drawWidth;
+  const y = edge === "top" ? PAGE.height - drawHeight : 0;
+  if (asset.encoding === "jpeg") {
+    if (edge === "top") {
+      sheet.bannerClearance = drawHeight + gap;
+      sheet.y = sheet.contentTop();
+    } else {
+      sheet.footerClearance = drawHeight + gap;
+    }
+    sheet.place({
+      width: asset.width,
+      height: asset.height,
+      rgb: new Uint8Array(),
+      jpeg: bytes,
+      repeat: true,
+      x: 0,
+      y,
+      drawWidth,
+      drawHeight,
+    });
+    return;
+  }
+  let decoded;
+  try {
+    decoded = decodePng(bytes);
+  } catch {
+    return;
+  }
+  if (edge === "top") {
+    sheet.bannerClearance = drawHeight + gap;
+    sheet.y = sheet.contentTop();
+  } else {
+    sheet.footerClearance = drawHeight + gap;
+  }
+  sheet.place({
+    width: decoded.width,
+    height: decoded.height,
+    rgb: decoded.rgb,
+    repeat: true,
+    x: 0,
+    y,
+    drawWidth,
+    drawHeight,
+  });
 }
 
 function placeLogo(sheet: Sheet, style: FormDocumentStyle | undefined): void {
@@ -1301,6 +1637,14 @@ function placeLogo(sheet: Sheet, style: FormDocumentStyle | undefined): void {
 
   const asset = resolveImageAsset(logo.assetKey);
   if (!asset) return;
+
+  if (logo.placement === "banner") {
+    placeEdgeBanner(sheet, asset, "top");
+    const footerKey = style?.footerBanner?.assetKey;
+    const footer = footerKey ? resolveImageAsset(footerKey) : null;
+    if (footer) placeEdgeBanner(sheet, footer, "bottom");
+    return;
+  }
 
   let decoded;
   try {

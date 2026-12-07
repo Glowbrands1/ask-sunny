@@ -152,3 +152,67 @@ describe("chatErrorTitle", () => {
     expect(new Set(titles).size).toBe(kinds.length - 1);
   });
 });
+
+/**
+ * SILENT-FAILURE SCAN, 30 NOV 2026. A manager making an exit form wrote
+ * "resignation, immediate resignation on firday 11/27" and got "Sunny could not produce an answer" 0.8 s later,
+ * with nothing in the server's logs or turns. The stored error said only "model_failed", so nobody could say what
+ * had failed. The error now keeps the status and code the request ended with (diagnostic only; the text is as before).
+ */
+describe("toChatTurnError keeps what the failure ended with", () => {
+  const SAID = "resignation, immediate resignation on firday 11/27";
+
+  async function failureOf(response: () => Response | Promise<Response>): Promise<unknown> {
+    const { ClaudeProvider } = await import("@/lib/ai/claude-provider");
+    const realFetch = globalThis.fetch;
+    globalThis.fetch = (async () => response()) as typeof fetch;
+    try {
+      const request = { question: SAID, mode: "standard", history: [], context: { userName: "Manager", locationName: "Salon" } };
+      await new ClaudeProvider().ask(request as never);
+      return null;
+    } catch (caught) {
+      return caught;
+    } finally {
+      globalThis.fetch = realFetch;
+    }
+  }
+
+  it("a server exception: 500 and the code 'internal'", async () => {
+    const caught = await failureOf(() => Response.json({ error: "Something went wrong. Nothing was answered or saved.", code: "internal" }, { status: 500 }));
+    expect(toChatTurnError(caught, SAID)).toMatchObject({ kind: "model_failed", status: 500, code: "internal", question: SAID, retryable: true });
+  });
+
+  it("a reply with no body at all: the status it ended with", async () => {
+    const caught = await failureOf(() => new Response("", { status: 502 }));
+    expect(toChatTurnError(caught, SAID)).toMatchObject({ kind: "model_failed", status: 502, code: "model_failed" });
+  });
+
+  it("a request that never arrived: 503 and the connection message is not shown", async () => {
+    const realFetch = globalThis.fetch;
+    const { ClaudeProvider } = await import("@/lib/ai/claude-provider");
+    globalThis.fetch = (async () => { throw new TypeError("Failed to fetch"); }) as typeof fetch;
+    try {
+      const caught = await new ClaudeProvider().ask({ question: SAID, mode: "standard", history: [], context: { userName: "Manager", locationName: "Salon" } } as never).catch((error: unknown) => error);
+      const turn = toChatTurnError(caught, SAID);
+      expect(turn).toMatchObject({ kind: "model_failed", status: 503, code: "model_failed" });
+      // The text a manager reads is unchanged.
+      expect(turn.message).toContain("Nothing was answered from memory");
+    } finally {
+      globalThis.fetch = realFetch;
+    }
+  });
+
+  it("an expired login (a 401) says so, with its status and code, and is not a model failure", async () => {
+    const caught = await failureOf(() => Response.json({ error: "You are not signed in.", code: "unauthenticated" }, { status: 401 }));
+    const turn = toChatTurnError(caught, SAID);
+    expect(turn).toMatchObject({ kind: "unauthenticated", message: "You are not signed in.", retryable: false, status: 401, code: "unauthenticated", question: SAID });
+    expect(turn.message).not.toContain("could not produce an answer");
+  });
+
+  it("only a status and a code are added: nothing else about the failure, and no new fields for other errors", () => {
+    const turn = toChatTurnError(new AiError("model_failed", "secret detail from the server", 500), SAID);
+    expect(Object.keys(turn).sort()).toEqual(["code", "kind", "message", "question", "retryable", "status"]);
+    expect(JSON.stringify(turn)).not.toContain("secret detail");
+    expect(toChatTurnError(new Error("boom"), SAID)).not.toHaveProperty("status");
+  });
+});

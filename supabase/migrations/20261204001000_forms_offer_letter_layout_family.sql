@@ -1,0 +1,22 @@
+-- ============================================================================
+-- OFFER LETTERS — their layout family.
+--
+-- ADDITIVE. Postgres can add a value to an enum type and cannot remove one,
+-- so `offer` is permanent on `form_layout_family`. It is inert unless a row
+-- uses it. Do not apply this by hand against production from a preview; it
+-- ships with the migration, and ensureTemplateLibrary inserts the two
+-- templates only after the value exists.
+--
+-- NOTHING ELSE IS NEEDED IN THE DATABASE. The category (`offer_letters`) is
+-- plain text checked against FORM_CATEGORIES in src/lib/forms/catalog.ts, and
+-- the permission (`create_hiring_form`) is the hiring permission the role
+-- matrix already grants. No existing template, version, instance or value
+-- is touched.
+--
+-- WHY A NEW FAMILY RATHER THAN REUSING `interview`. `corrective`, `epp` and
+-- `dmit_epp` are rungs of the performance-management ladder. An offer letter
+-- is not a rung and it is not an interview record, and borrowing either
+-- family would put it behind rules written for those documents.
+-- ============================================================================
+
+alter type public.form_layout_family add value if not exists 'offer';

@@ -95,10 +95,12 @@ describe("the Forms page", () => {
       "HR & Performance Forms",
       "Separation & Exit Forms",
       "Employment Change Forms",
+      "Offer Letters",
       "Hiring & Interview Forms",
       "HR & Performance Forms",
       "Separation & Exit Forms",
       "Employment Change Forms",
+      "Offer Letters",
       "Hiring & Interview Forms",
     ]);
   });

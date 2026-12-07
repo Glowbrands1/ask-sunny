@@ -15,7 +15,32 @@ import type { ChatTurnError } from "@/types";
  * service was down.
  */
 export function toChatTurnError(error: unknown, question: string): ChatTurnError {
+  const turn = chatTurnErrorFor(error, question);
+  /*
+   * WHAT THE FAILURE ENDED WITH, KEPT (silent-failure scan, 30 Nov 2026). A manager's "could not produce an answer"
+   * came back in 0.8 s with nothing on the server's side, and the stored error said only "model_failed". The status
+   * and code say which kind it was. Numbers and a code word; never the server's message or any content.
+   */
+  return error instanceof AiError ? { ...turn, status: error.status, code: error.code } : turn;
+}
+
+function chatTurnErrorFor(error: unknown, question: string): ChatTurnError {
   if (error instanceof AiError) {
+    /*
+     * THE SERVER'S AUTH REFUSAL ARRIVES AS AN AiError (silent-failure scan, 30 Nov 2026). `post` rebuilds every non-2xx
+     * body as one, carrying the server's code, so a 401 "You are not signed in." fell to the default branch below and
+     * read "Sunny could not produce an answer… try again" — a sentence about the model, for a login that had expired,
+     * which asking again does not name. Ported from Ask Bubbles, which already maps it.
+     */
+    const code = error.code as string;
+    if (code === "unauthenticated" || code === "forbidden" || code === "no_provider") {
+      return {
+        kind: "unauthenticated",
+        message: error.message,
+        retryable: false,
+        question,
+      };
+    }
     switch (error.code) {
       case "not_configured":
         return {

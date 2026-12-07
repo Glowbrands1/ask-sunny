@@ -6,6 +6,7 @@ import { loopWriteUpSections } from "@/lib/forms/loop-write-up-sections";
 import { withAccountFactsKept } from "@/lib/forms/account-facts-kept";
 import { TERMINATION_OPTION, withTerminationPlan } from "@/lib/forms/termination-stated";
 import { salesResultsOffenseLine, withCaChosenRule } from "@/lib/ai/ca-sales-prompt-lines";
+import { isMsbCaDocument, withMsbObservedDraft } from "@/lib/forms/msb-ca";
 import { noteSpendUser } from "@/lib/ai/spend-meter";
 import { withSpendMeter } from "@/lib/ai/spend-meter-run";
 
@@ -70,6 +71,8 @@ import { currentFormRequestText } from "@/lib/forms/current-request";
 import { authorizeInstance, InstanceNotVisibleError } from "@/lib/forms/instance-scope";
 import { readPriorFormsOnFile } from "@/lib/forms/prior-forms";
 import {
+  checkboxGroupsForVariant,
+  parseFormDocument,
   parseFormVariants,
   interpolate,
   objectiveRowFields,
@@ -368,6 +371,10 @@ interface DraftBody {
    * (QA, 20 Nov 2026; c198, `withCardTimes`) and every fact on it (QA's live test of #1121, f061, `account-facts-kept.ts`).
    */
   cardAccount?: string;
+  /** Field values the loop read from this template's own definition (MSB CA coachings, prior CAs, scores). */
+  cardTemplateValues?: Record<string, string>;
+  /** Checkbox groups read the same way. */
+  cardTemplateChecked?: Record<string, string[]>;
   /**
    * SAME_FORM_COPY_NEW_PERSON_ENABLED: the form the card was asked to copy
    * ("the same draft that we did with <name>"). Re-checked: this account's
@@ -1280,7 +1287,14 @@ async function postFormsDraft(request: Request, context: { params: Promise<{ id:
        * expectation cannot show that anything was communicated to the employee.
        */
       `A field marked [${OBSERVED_EXPECTATION}] is written as three labelled sections, each label on its own line, separated by blank lines:`,
-      `"${OBSERVED_LABEL}" then what happened, from the manager's account only.`,
+      ...(isMsbCaDocument(document, variantKey)
+        ? [
+            `On the MSB CA, "${OBSERVED_LABEL}" is exactly this sentence and nothing else in that section: Observed: For <Month YYYY>, <the employee name already on this form> was below the company average on <metrics whose Final is below Co. Avg>.`,
+            `The month is the calendar month before the form's date. A form dated in December uses November of that year. A form dated in January uses December of the previous year.`,
+            `Join those metrics with ", " and "and" before the last, in the form's order. Example: PPTA, LPSVA and Spa %.`,
+            `Leave "${EXPECTATION_LABEL}" and "${GOING_FORWARD_LABEL}" as they are on the other corrective forms. The manager can edit the Observed line.`,
+          ]
+        : [`"${OBSERVED_LABEL}" then what happened, from the manager's account only.`]),
       `"${EXPECTATION_LABEL}" then the standard the employee is expected to meet, stated neutrally and in the present tense.`,
       `"${GOING_FORWARD_LABEL}" then what the employee should do differently, as practical behaviour.`,
       "WRITE THE EXPECTATION YOURSELF. Infer a reasonable, neutral, behavioural standard for the issue described — for lateness, that an employee is expected to arrive on time and be ready to work at the start of their scheduled shift; for an unfinished task, that assigned work is expected to be completed within the shift; for weak client engagement, that clients are engaged with relevant questions and recommendations.",
@@ -1721,6 +1735,22 @@ async function postFormsDraft(request: Request, context: { params: Promise<{ id:
     );
 
     const narrated = guardNarrativeDraft(dated.values, fields, groundingSource);
+    /*
+     * MSB CA (HR, Colene Schildt, 4 Dec 2026): Observed names the month before
+     * the form's date and the metrics whose Final is below Co. Avg. Written
+     * after the narrative guard so that month is not stripped as an ungrounded
+     * date. Expectation and Going Forward stay. The manager can still edit it.
+     */
+    if (narrated.values && isMsbCaDocument(document, variantKey)) {
+      const stored = Object.fromEntries(
+        (loaded.values ?? []).flatMap((row) => (typeof row.value === "string" ? [[row.fieldKey, row.value]] : [])),
+      );
+      narrated.values = withMsbObservedDraft(document, variantKey, narrated.values, {
+        formDate: loaded.instance.formDate,
+        employeeName: loaded.instance.employeeName,
+        stored,
+      });
+    }
     /*
      * DRAFT_NO_INVENTED_PLAN_ENABLED: on the Corrective Action Form (the one
      * with a fixed Action Plan) the Observation keeps Observed and Expectation
@@ -2706,7 +2736,8 @@ async function postFormsDraft(request: Request, context: { params: Promise<{ id:
           : [...labels, otherLabel];
       return withTopic.join(", ");
     };
-    const cardOtherOnViolated = Boolean(cardOther) && fields.some((field) => field.key === "policy_violated") && !managerKeys.has("policy_violated");
+    const fixedPolicy = fields.find((field) => field.key === "policy_violated" && field.fixedValue)?.fixedValue ?? null;
+    const cardOtherOnViolated = Boolean(cardOther) && !fixedPolicy && fields.some((field) => field.key === "policy_violated") && !managerKeys.has("policy_violated");
     if (cardOtherOnViolated) named.values = { ...named.values, policy_violated: cardOtherViolated(named.values.policy_violated) };
     /*
      * The manager's own lines are not overwritten — except a policy line this
@@ -2730,10 +2761,11 @@ async function postFormsDraft(request: Request, context: { params: Promise<{ id:
      */
     const planInput: ActionPlanInput | null = fixedPlan
       ? {
-          citedPolicies: "policy_language" in pinnedProvenance ? manualSections.map((section) => section.heading) : [],
-          policyViolated: keeps("policy_violated")
-            ? (managerRows.find((row) => row.fieldKey === "policy_violated")?.value ?? null)
-            : (named.values.policy_violated ?? null),
+          citedPolicies: fixedPolicy ? [] : "policy_language" in pinnedProvenance ? manualSections.map((section) => section.heading) : [],
+          policyViolated: fixedPolicy
+            ?? (keeps("policy_violated")
+              ? (managerRows.find((row) => row.fieldKey === "policy_violated")?.value ?? null)
+              : (named.values.policy_violated ?? null)),
           employeeName: loaded.instance.employeeName,
           /*
            * The manager's amount; with none stated, the one the section
@@ -2807,7 +2839,7 @@ async function postFormsDraft(request: Request, context: { params: Promise<{ id:
       withTerminationPlan(withPayrollSentence(
         // MEETING_NOT_LATENESS_PLAN_ENABLED: a missed meeting keeps the general plan.
         // QA's production audit (20 Nov 2026, item 21): a loop card recording an absence keeps the general plan, as a missed shift does.
-        attendanceActionPlanEnabled() && isAttendancePlan(input) && !missedMeetingNotLateness(notes) && !loopCardAbsence
+        !fixedPolicy && attendanceActionPlanEnabled() && isAttendancePlan(input) && !missedMeetingNotLateness(notes) && !loopCardAbsence
           ? attendanceActionPlan(input)
           : actionPlanSentencesEnabled()
             ? twoSentenceActionPlan(input)
@@ -3042,6 +3074,24 @@ async function postFormsDraft(request: Request, context: { params: Promise<{ id:
       : null;
     if (body.cardFromLoop === true && cardPriorActions && !keeps("prior_actions") && fields.some((field) => field.key === "prior_actions")) {
       draftedPayload.values = { ...draftedPayload.values, prior_actions: cardPriorActions.slice(0, 600) };
+    }
+    if (body.cardFromLoop === true && body.cardTemplateValues) {
+      const written: Record<string, string> = {};
+      for (const [key, value] of Object.entries(body.cardTemplateValues)) {
+        if (typeof value !== "string" || value.trim() === "" || keeps(key)) continue;
+        if (!fields.some((field) => field.key === key)) continue;
+        written[key] = value.slice(0, 2_000);
+      }
+      if (Object.keys(written).length > 0) draftedPayload.values = { ...draftedPayload.values, ...written };
+    }
+    if (body.cardFromLoop === true && body.cardTemplateChecked) {
+      const groups = new Set(checkboxGroupsForVariant(parseFormDocument(loaded.version.document), loaded.instance.variantKey).map((group) => group.key));
+      const ticks: Record<string, string[]> = {};
+      for (const [key, value] of Object.entries(body.cardTemplateChecked)) {
+        if (!Array.isArray(value) || !groups.has(key) || keeps(key)) continue;
+        ticks[key] = value.filter((option) => typeof option === "string");
+      }
+      if (Object.keys(ticks).length > 0) draftedPayload.checked = { ...draftedPayload.checked, ...ticks };
     }
     // The citation line above is rebuilt from the cited sections; the card's Other goes back on it.
     if (cardOtherOnViolated && typeof draftedPayload.values.policy_violated === "string") {

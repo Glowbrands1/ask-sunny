@@ -25,6 +25,8 @@ import { answeredNameQuestions, answerNamesSomeoneElse, everKeptOrUsedTyped, isC
 import { AFFIRMATIVE, displayName, editDistance, matchEmployeeName, nameConfirmationQuestion, possessiveRead, readNameConfirmation, rosterSpellingOf, type RosterEmployee } from "@/lib/forms/employee-match";
 import { offRosterTyped } from "@/lib/forms/roster-only-names";
 import { detectTemplateIntent } from "@/lib/forms/template-intent";
+import { offerLetterTurn } from "./offer-letter-card";
+import { MSB_CA_POLICY, MSB_CA_TEMPLATE_KEY, msbCaDocument, readMsbCaFromManagerWords, templateKeyForRequest } from "@/lib/forms/msb-ca";
 import { checkboxGroupsForVariant, parseFormDocument } from "@/lib/forms/document";
 import { draftableCheckboxGroups, draftableFields } from "@/lib/forms/responsibility";
 import { readSalonMentions, rosterSalonName } from "@/lib/forms/salon-mention";
@@ -58,6 +60,7 @@ import {
   oneCardPerIncidentEnabled,
   formNameCloseSpellingEnabled,
   separatedCardKeepsDateEnabled,
+  signedDayNotFormDateEnabled,
   parallelReadsEnabled,
 } from "@/lib/config/chat-quality-flags";
 import { correctedText } from "@/lib/forms/typo-match";
@@ -4016,6 +4019,8 @@ function sentenceBefore(text: string, index: number): string {
 }
 
 /** Words before a date that make it an earlier step's date, in the same sentence. */
+/** A day written right after "signed", "received", "given", "issued" or "coached", in the same clause: a comma, "happened", "occurred" or "again" ends it ("all the same information given, it happened again on 11/20" is a new incident). */
+const SIGNED_DAY_BEFORE = /\b(?:coached|signed|received|given|issued)\b(?:(?!\b(?:happened|occurred|again)\b)[^.,;\n])*$/i;
 const PRIOR_STEP_BEFORE = /\b(?:coached|previous(?:ly)?|prior|signed|received|given|issued|already|had (?:a|her|his|their) (?:verbal|written|ca|coaching))\b[^.\n]*$/i;
 const ACCOUNT_TIME = /\b\d{1,2}(?::|;)\d{2}\s*(?:am|pm)?\b|\b\d{1,2}\s*(?:am|pm)\b/gi;
 const ACCOUNT_MONEY = /\$\s?\d+(?:\.\d{2})?/g;
@@ -4180,7 +4185,7 @@ const DATE = /^\d{4}-\d{2}-\d{2}$/;
 const ACCOUNT_FORMS = {
   has: (key: string): boolean => {
     const { corrective, coaching, followUpCoaching } = appConfig().formKeys;
-    return key === corrective || key === coaching || key === followUpCoaching;
+    return key === corrective || key === coaching || key === followUpCoaching || key === MSB_CA_TEMPLATE_KEY;
   },
 };
 
@@ -4378,11 +4383,56 @@ export async function proposeForm(
       reason_code: "advice_not_form", error: "The manager asked for advice, not a form: answer it now in your reply (practical steps, a short checklist, a sample script or role-play where it helps, citing the manual where a policy applies). Propose no card and never ask who a form is for. You may offer the form in one closing line; propose it only when the manager asks for it.",
     };
   }
-  const key = typeof input.template_key === "string" ? input.template_key.trim() : "";
+  const key = templateKeyForRequest(context.question, typeof input.template_key === "string" ? input.template_key.trim() : "");
   const templates = await creatableTemplates(context.actor.role).catch(() => null);
   if (!templates) return { reason_code: "read_failed", error: "The forms library could not be read just now." };
   const template = templates.find((row) => row.key === key);
   if (!template) return { reason_code: "scope", error: "This manager cannot create that form. Use one of these template keys.", templates: templates.map((row) => ({ key: row.key, name: row.name })) };
+  /*
+   * AN OFFER LETTER IS READ OFF THE FORM. The role in the manager's words
+   * picks the template. The person they name is the candidate, staff list or
+   * not. The reply asks only for the form's own required lines that are still
+   * blank (`still_needed`).
+   */
+  {
+    const offer = offerLetterTurn({
+      askedKey: template.key,
+      templates: templates.map((row) => ({
+        key: row.key,
+        name: row.name,
+        document: row.currentVersion?.document ?? null,
+        variants: row.currentVersion?.variants ?? [],
+      })),
+      text: context.question,
+      scope: context.actor.scope,
+      today: context.today,
+    });
+    if (offer?.kind === "ask-role") {
+      return { reason_code: "offer_role", ask_exactly: offer.ask_exactly, templates: offer.templates, card: null };
+    }
+    if (offer?.kind === "ask-name") {
+      effects.formChosen = true;
+      return { reason_code: "offer_needs_name", template_key: offer.template_key, ask_exactly: offer.ask_exactly, card: null };
+    }
+    if (offer?.kind === "card") {
+      effects.formChosen = true;
+      effects.proposal = offer.card;
+      effects.proposalEmployeeId = null;
+      return {
+        card: {
+          form: offer.card.templateName,
+          employee: offer.card.employeeName,
+          status: offer.card.status,
+          ready: offer.card.status === "ready",
+          salon: offer.card.locationId ? salonLabel(offer.card.locationId) : null,
+          form_date: offer.card.formDate ?? null,
+          create_offered: offer.card.supportsInlineDraft,
+        },
+        still_needed: offer.still_needed,
+        note: offer.note,
+      };
+    }
+  }
   /*
    * Port of Ask Bubbles' board f099 fix on the loop (#1111): asked for a form the library has no title for, the model made
    * the nearest form's card, silently. The form the manager asked for (form_asked_evidence, a quote of this turn) is
@@ -5788,7 +5838,16 @@ export async function proposeForm(
    * its form date. A date the prior actions hold (as read from the manager's words, or as the model listed them) is never
    * the form date, the model's or the fallback reading's, unless the manager also gives it as an incident date.
    */
-  const priorDates = new Set([...statedSteps, askedPriorActions ?? ""].flatMap((line) => readDates(line)).map((read) => monthDayToIso(`${read.month}/${read.day}`, today)));
+  /*
+   * SIGNED_DAY_NOT_FORM_DATE_ENABLED (silent-failure scan, 2 Dec 2026): "… the JBA Poicy manual signed 1/26/26 and
+   * Holiday grab and go kits coaching signed 11/24/26 on file for coaching" dated the card 1/26/2026. A day the manager
+   * wrote after "signed", "received", "given", "issued", "coached", "previously" or "prior" is an earlier step's day,
+   * whatever the step was (a manual, a guide, an acknowledgement), as `incidentDates` already reads it.
+   */
+  const signedDays = signedDayNotFormDateEnabled()
+    ? readDates(requestWords).filter((read) => SIGNED_DAY_BEFORE.test(sentenceBefore(requestWords, read.index))).map((read) => `${read.month}/${read.day}`)
+    : [];
+  const priorDates = new Set([...[...statedSteps, askedPriorActions ?? ""].flatMap((line) => readDates(line)).map((read) => `${read.month}/${read.day}`), ...signedDays].map((monthDay) => monthDayToIso(monthDay, today)));
   const incidentIsos = new Set(datesGiven.map((given) => monthDayToIso(given, today)));
   const isPriorDate = (iso: string | null | undefined) => Boolean(iso && priorDates.has(iso) && !incidentIsos.has(iso));
   const dateIsPriorAction = isPriorDate(date);
@@ -6174,6 +6233,24 @@ export async function proposeForm(
       card.issue = named.text;
       whatHappened = named.text;
     }
+  }
+  /*
+   * MSB CA is filled from its own template (Pau, 4 Dec 2026: the loop picks this up from the form).
+   * The document's fields decide what can be written. Numbers land only when the manager wrote them.
+   * Coachings, prior MSB CAs and the scores table stay listed until they are complete.
+   */
+  const fromTemplate = template.key === MSB_CA_TEMPLATE_KEY
+    ? readMsbCaFromManagerWords(
+        template.currentVersion?.document ? parseFormDocument(template.currentVersion.document) : msbCaDocument(),
+        `${requestWords}\n${whatHappened}`,
+        card.formDate ?? today,
+      )
+    : null;
+  if (fromTemplate) {
+    card.templateFieldValues = fromTemplate.values;
+    if (Object.keys(fromTemplate.checked).length > 0) card.templateChecked = fromTemplate.checked;
+    if (!card.issue && fromTemplate.values.observation) card.issue = fromTemplate.values.observation;
+    card.policyLine = MSB_CA_POLICY;
   }
   /*
    * THE JOB TITLE IS THIS PERSON'S (TITLE_OF_THE_EMPLOYEE, TITLE_NOT_SPEAKERS_MANAGER, EXIT_OTHER_PERSON_NOT_SUBJECT;
@@ -6809,6 +6886,16 @@ export async function proposeForm(
       ...(template.key === appConfig().formKeys.exit ? { how_resigned: card.exitMethod ?? null } : {}),
       prior_actions: priorActions,
       policy: policyLine,
+      ...(fromTemplate
+        ? {
+            from_template: {
+              filled: Object.entries(fromTemplate.values).map(([key, value]) => ({ key, value })),
+              still_needed: fromTemplate.stillNeeded,
+              scores: fromTemplate.scores,
+              note: "These are this form's own fields. Ask for every still_needed row (previous-month coachings with the date signed, a prior MSB CA with the date signed or None, and Final and Co. Avg for each score). Observation of Offense Observed is exactly: Observed: For <Month YYYY>, <employee> was below the company average on <metrics where Final is below Co. Avg>, joined with a comma and \"and\" before the last. The month is the month before the form date. Expectation and Going Forward stay as they are. The manager can edit the Observed line. Policy Violated is Standards of Conduct. Do not cite a policy manual.",
+            },
+          }
+        : {}),
       create_offered: card.supportsInlineDraft,
     },
     facts,

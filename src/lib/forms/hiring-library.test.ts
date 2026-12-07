@@ -215,8 +215,15 @@ describe("the Coaching Form matches 01. Coaching Form.docx", () => {
     for (const seed of TEMPLATE_SEEDS) {
       // stc-exit is at 3 (changed on purpose, Pau, 25 Nov 2026: the written-notice wording and Permanent Address line).
       if (seed.key === "dpoa" || seed.key === "sdit-epp" || seed.key === "stc-exit") continue;
+      // Offer letters are at 3: revision 3 is the JB & Associates letterhead and address band.
+      if (seed.key === "asd-offer-letter" || seed.key === "sdit-offer-letter") continue;
+      // MSB CA revision 2 (HR, 4 Dec 2026): the Observed line names the previous month and the metrics below average.
+      if (seed.key === "msb-ca") continue;
       expect(seed.revision, seed.key).toBe(reissued.has(seed.key) ? 2 : 1);
     }
+    expect(TEMPLATE_SEEDS.find((seed) => seed.key === "asd-offer-letter")?.revision).toBe(3);
+    expect(TEMPLATE_SEEDS.find((seed) => seed.key === "sdit-offer-letter")?.revision).toBe(3);
+    expect(TEMPLATE_SEEDS.find((seed) => seed.key === "msb-ca")?.revision).toBe(2);
     /*
      * THE SDIT EPP IS AT 3. Revision 2 published the form the business issues
      * — the standing expectations, the productivity table, the employee's own
@@ -548,14 +555,16 @@ describe("the Hiring & Interview category", () => {
       // The Resignation/Exit Form's own section, then the employment change forms.
       "Separation & Exit Forms",
       "Employment Change Forms",
+      "Offer Letters",
       "Hiring & Interview Forms",
     ]);
-    // Ten HR forms now: the nine read from paper sources plus the
-    // framework-defined Follow-Up Coaching Form.
-    expect(grouped[0].templates).toHaveLength(10);
+    // Eleven HR forms now: the nine read from paper sources, the
+    // framework-defined Follow-Up Coaching Form, and the MSB CA.
+    expect(grouped[0].templates).toHaveLength(11);
     expect(grouped[1].templates).toHaveLength(1);
     expect(grouped[2].templates).toHaveLength(2);
-    expect(grouped[3].templates).toHaveLength(4);
+    expect(grouped[3].templates).toHaveLength(2);
+    expect(grouped[4].templates).toHaveLength(4);
   });
 
   it("leaves Coaching where it was", () => {

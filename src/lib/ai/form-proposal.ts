@@ -14,9 +14,11 @@ import {
 } from "@/lib/forms/proposal";
 import { askGlobalNonAdminForSalon } from "@/lib/forms/global-salon-ask";
 import { keptFormHistory } from "./form-history";
+import { MSB_CA_TEMPLATE_KEY } from "@/lib/forms/msb-ca";
 import {
   detectTemplateIntent,
   eppTemplateForRole,
+  offerTemplateForRole,
   isFormVocabulary,
   type TemplateIntent,
 } from "@/lib/forms/template-intent";
@@ -196,12 +198,21 @@ const COACHING_TEMPLATES: ReadonlySet<string> = new Set(["coaching", "follow-up-
  * every filed record that addresses it, and a module that recognised the form
  * by that key would spread the legacy name into the one place the rename is
  * supposed to be complete. A deployment that republishes this form under a new
- * key keeps working; one that publishes a second form under this permission is
- * a library problem, and `find` taking the first is the same rule the rest of
- * this file follows.
+ * key keeps working.
+ *
+ * THE MSB CA SHARES THE PERMISSION on purpose, so the same people can file it.
+ * It is a different document. `isCorrectiveActionForm` is still true for it —
+ * an open MSB CA keeps the corrective-action intake (payroll, warning level,
+ * a correction to the card). The one place that PICKS the form for "create a
+ * corrective action" skips it. See `regularCorrectiveActionForm`.
  */
 function isCorrectiveActionForm(summary: TemplateSummary): boolean {
   return summary.requiredPermission === "create_corrective_action";
+}
+
+/** The Corrective Action Form a general "create a corrective action" means. The MSB CA is named on its own. */
+function regularCorrectiveActionForm(available: readonly TemplateSummary[]): TemplateSummary | undefined {
+  return available.find((summary) => isCorrectiveActionForm(summary) && summary.key !== MSB_CA_TEMPLATE_KEY);
 }
 
 /**
@@ -531,7 +542,7 @@ export async function proposeFormForTurn(input: ProposalTurn): Promise<AskRespon
      * anything about anybody's behaviour — and everything else goes to the
      * form.
      */
-    const correctiveActionForm = available.find(isCorrectiveActionForm);
+    const correctiveActionForm = regularCorrectiveActionForm(available);
     const basis = correctiveActionBasis(
       managerContext(input.history, {
         id: input.questionMessageId,
@@ -564,6 +575,18 @@ export async function proposeFormForTurn(input: ProposalTurn): Promise<AskRespon
   }
 
   if (intent.kind === "ambiguous") {
+    if (intent.family === "offer") {
+      const roles = offered.filter(
+        (summary) => summary.key === "asd-offer-letter" || summary.key === "sdit-offer-letter",
+      );
+      return turn(
+        roles.length === 0
+          ? "Offer letters are not available for your role, so I will not open one."
+          : "Which role is this offer letter for?",
+        undefined,
+        formSelection(roles, "roles"),
+      );
+    }
     return turn(ambiguousContent(offered), undefined, formSelection(offered));
   }
 
@@ -1279,12 +1302,12 @@ function intentForTurn(input: ProposalTurn): TemplateIntent {
      * names the role and the look-back is the same bounded window the proposal
      * itself uses.
      */
-    if (spoken.family === "epp") {
+    if (spoken.family === "epp" || spoken.family === "offer") {
       const context = managerContext(input.history, {
         id: input.questionMessageId,
         content: input.question,
       });
-      const byRole = eppTemplateForRole(context.text);
+      const byRole = spoken.family === "epp" ? eppTemplateForRole(context.text) : offerTemplateForRole(context.text);
       if (byRole) return { kind: "explicit", templateKey: byRole };
     }
 
@@ -1944,17 +1967,23 @@ function ambiguousContent(offered: TemplateSummary[]): string {
  * not published it — the first form this person CAN create leads instead. A
  * form they cannot create is never named, not even collapsed.
  */
-function formSelection(offered: TemplateSummary[]): ChatFormSelection | undefined {
+function formSelection(
+  offered: TemplateSummary[],
+  layout?: "roles",
+): ChatFormSelection | undefined {
   if (offered.length === 0) return undefined;
 
   const primary =
-    offered.find((summary) => summary.key === PRIMARY_TEMPLATE_KEY) ?? offered[0]!;
+    layout === "roles"
+      ? offered[0]!
+      : offered.find((summary) => summary.key === PRIMARY_TEMPLATE_KEY) ?? offered[0]!;
 
   return {
     primary: choice(primary),
     additional: offered
       .filter((summary) => summary.key !== primary.key)
       .map(choice),
+    ...(layout ? { layout } : {}),
   };
 }
 

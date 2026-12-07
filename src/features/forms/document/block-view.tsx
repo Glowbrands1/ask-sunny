@@ -3,15 +3,18 @@
 import * as React from "react";
 
 import { LEADING, SIZE, px } from "@/lib/forms/paper";
+import { comparisonLabel, parsePriorMsbCaRows } from "@/lib/forms/msb-ca";
 import { closingForDisplay } from "@/lib/forms/required-closing";
 import {
   answerStatementText,
   interpolate,
+  mergeFieldText,
   numberedListLines,
   withNumberedListLine,
   type CheckboxOption,
   type FieldResponsibility,
   type FormBlock,
+  type FormDocumentStyle,
   type FormField,
   type FormVariant,
 } from "@/lib/forms/document";
@@ -61,6 +64,13 @@ export interface BlockViewProps {
   onToggle?: (key: string, option: string) => void;
   /** `edit` mode: change the block's own static content. */
   onEditBlock?: (next: FormBlock) => void;
+  /**
+   * Fields a letter paragraph may fill from. Edit mode keeps the
+   * placeholders, so a template still shows `{{employee_name}}`.
+   */
+  mergeFields?: readonly Pick<FormField, "key" | "input">[];
+  /** The version's print style, so the screen letter matches the PDF. */
+  style?: FormDocumentStyle;
 }
 
 const EMPTY: BlockValues = { values: {}, checked: {}, filledBy: {} };
@@ -163,7 +173,16 @@ function FieldSlot({
     );
   }
 
-  const mayType = mode === "fill" && editable.includes(field.responsibility);
+  const mayType = mode === "fill" && !field.fixedValue && !field.compares && !field.entryList && editable.includes(field.responsibility);
+  const shown = field.fixedValue
+    ? field.fixedValue
+    : field.compares
+      ? comparisonLabel(values.values[field.compares.left], values.values[field.compares.right])
+      : field.entryList
+        ? parsePriorMsbCaRows(value)
+            .map((row) => [row.detail, row.signed].filter((part) => part.trim() !== "").join(" — signed "))
+            .join("\n")
+        : value;
 
   if (!mayType) {
     return (
@@ -172,7 +191,7 @@ function FieldSlot({
         style={{ fontSize: px(SIZE.body), minHeight: px(LEADING) * lines }}
       >
         {interpolate(
-          field.requiredClosing ? closingForDisplay(value, field.requiredClosing) : value,
+          field.requiredClosing ? closingForDisplay(shown, field.requiredClosing) : shown,
           variant,
         )}
       </span>
@@ -251,12 +270,18 @@ export function BlockView({
   onValue,
   onToggle,
   onEditBlock,
+  mergeFields,
+  style,
 }: BlockViewProps) {
-  const text = (raw: string) => interpolate(raw, variant);
+  const text = (raw: string) =>
+    mode === "edit" || !mergeFields
+      ? interpolate(raw, variant)
+      : mergeFieldText(raw, variant, values.values, mergeFields);
   const editing = mode === "edit";
 
   switch (block.kind) {
     case "letterhead":
+      if (style?.letterhead === "banner") return null;
       return (
         <div className="flex items-center gap-4">
           <span
@@ -290,19 +315,37 @@ export function BlockView({
         />
       );
 
-    case "paragraph":
-      return (
-        <p style={{ fontSize: px(SIZE.body), lineHeight: 1.45 }}>
-          <EditableText
-            value={block.text}
-            display={text(block.text)}
-            editable={editing}
-            multiline
-            onChange={(value) => onEditBlock?.({ ...block, text: value })}
-            placeholder="Paragraph text"
-          />
-        </p>
+    case "paragraph": {
+      const letter = style?.bodyFace === "serif";
+      const face: React.CSSProperties = letter
+        ? { fontFamily: '"Times New Roman", Times, serif', fontSize: px(11), lineHeight: 1.45 }
+        : { fontSize: px(SIZE.body), lineHeight: 1.45 };
+      const body = (
+        <EditableText
+          value={block.text}
+          display={text(block.text)}
+          editable={editing}
+          multiline
+          onChange={(value) => onEditBlock?.({ ...block, text: value })}
+          placeholder="Paragraph text"
+        />
       );
+      if (block.role === "heading") {
+        return (
+          <p className="font-bold underline underline-offset-[3px]" style={{ ...face, marginTop: 12 }}>
+            {body}
+          </p>
+        );
+      }
+      if (block.role === "bullet") {
+        return (
+          <p className="pl-7" style={{ ...face, marginTop: 6 }}>
+            {body}
+          </p>
+        );
+      }
+      return <p style={face}>{body}</p>;
+    }
 
     case "note":
       return (
@@ -320,7 +363,13 @@ export function BlockView({
 
     case "acknowledgement":
       return (
-        <p style={{ fontSize: px(SIZE.body), lineHeight: 1.5 }}>
+        <p
+          style={
+            style?.bodyFace === "serif"
+              ? { fontFamily: '"Times New Roman", Times, serif', fontSize: px(11), lineHeight: 1.5 }
+              : { fontSize: px(SIZE.body), lineHeight: 1.5 }
+          }
+        >
           <EditableText
             value={block.text}
             display={text(block.text)}
@@ -729,6 +778,36 @@ export function BlockView({
     }
 
     case "signature_row":
+      if (style?.signatureLayout === "labeled") {
+        const face: React.CSSProperties = {
+          fontFamily: style.bodyFace === "serif" ? '"Times New Roman", Times, serif' : undefined,
+          fontSize: px(style.bodyFace === "serif" ? 11 : SIZE.body),
+        };
+        return (
+          <p className="flex items-end gap-3 pt-4" style={face}>
+            <span>
+              <EditableText
+                value={block.label}
+                display={text(block.label)}
+                editable={editing}
+                onChange={(label) => onEditBlock?.({ ...block, label })}
+                placeholder="Signature label"
+              />
+            </span>
+            <span className="mb-[2px] inline-block h-px w-44 bg-black" />
+            <span>
+              <EditableText
+                value={block.dateLabel}
+                display={text(block.dateLabel)}
+                editable={editing}
+                onChange={(dateLabel) => onEditBlock?.({ ...block, dateLabel })}
+                placeholder="Date label"
+              />
+            </span>
+            <span className="mb-[2px] inline-block h-px w-28 bg-black" />
+          </p>
+        );
+      }
       return (
         <div className="flex items-end gap-8 pt-3">
           <div className="flex-1 space-y-[3px]">

@@ -207,6 +207,16 @@ export const QUICK_QUESTIONS: readonly QuickQuestion[] = [
     levels: null,
   },
   /*
+   * THE MSB CA, beside the coaching chip. Same sentence the Overview shortcut
+   * sends. Anyone who can create a corrective action sees it; it opens the
+   * MSB CA template, not the regular Corrective Action Form.
+   */
+  {
+    text: "Create an MSB CA.",
+    needs: "create_corrective_action",
+    levels: null,
+  },
+  /*
    * FLOOR-LEVEL, so it belongs to the salon and not to somebody triaging a
    * district — a District Manager is not the person handling the objection.
    * This is the one question the wider lists drop, and it keeps every list at

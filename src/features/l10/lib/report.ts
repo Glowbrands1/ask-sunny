@@ -178,12 +178,41 @@ export interface MetricsSection {
 }
 
 /** The last `count` weeks of the scorecard, one table per owner. */
-export function metricsSection(doc: Pick<MeetingDoc, "scorecard" | "weekEndings">, count = 13): MetricsSection {
+/**
+ * `salons`: the meeting's salons when its scorecard is set up by salon (the STC SD L10s). Then the report has one
+ * table per salon, headed by its name, with metrics that name no salon under "District" first, as on the meeting page
+ * (port from the Leadership Hub; Pau, 7 Dec 2026: "these are set up by location, we wouldnt need the DM name").
+ */
+export function metricsSection(doc: Pick<MeetingDoc, "scorecard" | "weekEndings">, count = 13, salons?: readonly string[]): MetricsSection {
   const rows = Array.isArray(doc.scorecard) ? doc.scorecard : [];
   const n = Math.max(Array.isArray(doc.weekEndings) ? doc.weekEndings.length : 0, ...rows.map((r) => (Array.isArray(r.weeks) ? r.weeks.length : 0)), 0);
   const from = Math.max(0, n - count);
   const idx = Array.from({ length: n - from }, (_, i) => from + i);
   const weeks = idx.map((i) => shortDate(doc.weekEndings?.[i]) || `Wk ${i + 1}`);
+  const cellsOf = (r: ScorecardRow) =>
+    idx.map((i) => {
+      const v = r.weeks?.[i] ?? null;
+      if (Array.isArray(r.weeks) && isNaCell(r, i)) return { text: "N/A", tone: "plain" as CellTone };
+      return { text: formatValue(v, r.format), tone: cellTone(r, v) };
+    });
+  if (salons) {
+    const prefix = /^\s*(.+?)\s*·\s*(.+?)\s*$/;
+    const salonOf = (r: ScorecardRow): string | null => {
+      const tag = typeof r.salon === "string" && r.salon ? r.salon : prefix.exec(text(r.metric))?.[1];
+      return tag ? (salons.find((s) => nameKey(s) === nameKey(tag)) ?? (typeof r.salon === "string" && r.salon ? r.salon : null)) : null;
+    };
+    const metricIn = (r: ScorecardRow, salon: string | null) => {
+      const m = prefix.exec(text(r.metric));
+      return salon && m && nameKey(m[1]) === nameKey(salon) ? m[2] : text(r.metric);
+    };
+    return {
+      weeks,
+      owners: groupByStore(rows as ScorecardRow[], (r) => {
+        const salon = salonOf(r);
+        return salon ? { label: salon, store: true } : { label: "District", store: false };
+      }).map((g) => ({ owner: g.label, rows: g.rows.map((r) => ({ metric: metricIn(r, g.store ? g.label : null), goal: r.goal, cells: cellsOf(r) })) })),
+    };
+  }
   const byOwner = new Map<string, MetricsSection["owners"][number]["rows"]>();
   for (const r of rows as ScorecardRow[]) {
     const owner = text(r.owner) || "Not assigned";
@@ -195,6 +224,26 @@ export function metricsSection(doc: Pick<MeetingDoc, "scorecard" | "weekEndings"
     byOwner.set(owner, [...(byOwner.get(owner) ?? []), { metric: r.metric, goal: r.goal, cells }]);
   }
   return { weeks, owners: [...byOwner].map(([owner, rs]) => ({ owner, rows: rs })) };
+}
+
+/** Spacing and case never make two names different ("store  south" is "Store South"). */
+const nameKey = (s: string) => s.replace(/\s+/g, " ").trim().toLowerCase();
+
+/**
+ * Rows grouped for a store scorecard: groups that are not stores first, as they appear, then the stores sorted by
+ * name (QA, 7 Dec 2026: "keep a stable order (sort by store name)").
+ */
+function groupByStore<R>(rows: R[], storeOf: (r: R) => { label: string; store: boolean }): { label: string; store: boolean; rows: R[] }[] {
+  const groups = new Map<string, { label: string; store: boolean; rows: R[] }>();
+  for (const r of rows) {
+    const { label, store } = storeOf(r);
+    const key = `${store ? "s" : "o"}:${nameKey(label)}`;
+    const g = groups.get(key);
+    if (g) g.rows.push(r);
+    else groups.set(key, { label: label.replace(/\s+/g, " ").trim(), store, rows: [r] });
+  }
+  const all = [...groups.values()];
+  return [...all.filter((g) => !g.store), ...all.filter((g) => g.store).sort((a, b) => a.label.localeCompare(b.label, "en", { sensitivity: "base" }))];
 }
 
 /* ── Recaps ───────────────────────────────────────────────────────────── */

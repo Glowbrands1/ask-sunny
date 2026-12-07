@@ -4,11 +4,13 @@ import * as React from "react";
 
 import {
   blockAppliesToVariant,
+  fieldsForVariant,
   type FieldResponsibility,
   type FormBlock,
   type FormDocument,
   type FormVariant,
 } from "@/lib/forms/document";
+import { letterheadDrawHeight, PUBLIC_LETTERHEADS } from "@/lib/forms/assets/public-letterheads";
 import { cn } from "@/lib/utils/cn";
 
 import { BlockControls } from "./block-controls";
@@ -70,6 +72,11 @@ export function DocumentSurface({
    * position would rewrite the wrong block the moment one reading hides a block
    * the other prints.
    */
+  const mergeFields = React.useMemo(
+    () => fieldsForVariant(doc, variant?.key ?? null),
+    [doc, variant?.key],
+  );
+
   const visible = React.useMemo(
     () =>
       doc.blocks
@@ -89,6 +96,10 @@ export function DocumentSurface({
   });
 
   const editing = mode === "edit";
+  const headerKey = doc.style?.logo?.placement === "banner" ? doc.style.logo.assetKey : undefined;
+  const footerKey = doc.style?.footerBanner?.assetKey;
+  const header = headerKey ? PUBLIC_LETTERHEADS[headerKey] : undefined;
+  const footer = footerKey ? PUBLIC_LETTERHEADS[footerKey] : undefined;
 
   return (
     <Workspace gutter={editing} className={className}>
@@ -98,6 +109,13 @@ export function DocumentSurface({
             pageNumber={pageIndex + 1}
             pageCount={pagesWithIndices.length}
             margins={doc.style?.margins}
+            letterFooter={footer ? undefined : doc.style?.letterFooter}
+            bannerSrc={header?.src}
+            bannerHeight={headerKey ? letterheadDrawHeight(headerKey) : undefined}
+            footerSrc={footer?.src}
+            footerHeight={footerKey ? letterheadDrawHeight(footerKey) : undefined}
+            footerFace={doc.style?.letterFooterFace}
+            hidePageCount={doc.style?.auditFooter === "none"}
           >
             <div className="space-y-[10px]" onClick={() => editing && onSelect?.(null)}>
               {page.blocks.map((entry) => (
@@ -121,13 +139,15 @@ export function DocumentSurface({
                     onValue={onValue}
                     onToggle={onToggle}
                     onEditBlock={(next) => onEditBlock?.(entry.index, next)}
+                    mergeFields={mergeFields}
+                    style={doc.style}
                   />
                 </BlockShell>
               ))}
             </div>
           </Sheet>
 
-          {page.breakEntry ? (
+          {page.breakEntry && (editing || doc.style?.auditFooter !== "none") ? (
             <PageBreakSeam
               editing={editing}
               selected={selectedIndex === page.breakEntry.index}

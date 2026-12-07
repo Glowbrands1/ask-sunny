@@ -1,3 +1,4 @@
+import { letterLocation } from "./offer-letter-locations";
 import { withPayrollAmountField } from "./payroll-amount-field";
 
 /**
@@ -170,6 +171,31 @@ export interface FormField {
    * with the field optional.
    */
   required?: true;
+  /**
+   * THE VALUE THIS FIELD ALWAYS HOLDS. Not editable. The MSB CA's Policy
+   * Violated is Standards of Conduct. Absent on every field that predates it.
+   */
+  fixedValue?: string;
+  /**
+   * FILLED BY COMPARING TWO OTHER FIELDS, not typed. `below` is Yes when the
+   * left field's number is strictly lower than the right field's. The screen
+   * and the PDF both read it through `withDerivedFieldValues`.
+   */
+  compares?: { left: string; right: string; relation: "below" };
+  /**
+   * A REPEATABLE LIST stored as JSON on this one field. Each row is an object
+   * whose keys are `columns`. The fill screen adds and removes rows; the PDF
+   * prints them as a table. Absent on every field that is a single line.
+   */
+  entryList?: {
+    columns: readonly { key: string; label: string; input: "text" | "date" }[];
+  };
+  /**
+   * What a new form of this template starts with. The person filling it in
+   * can change it; a draft is not stuck with it. Absent means the line
+   * starts blank. The offer letters use this for the role's own pay and hours.
+   */
+  defaultValue?: string;
 }
 
 export interface CheckboxOption {
@@ -177,10 +203,21 @@ export interface CheckboxOption {
   label: string;
 }
 
-export type FormBlock =
+type FormBlockShape =
   | { kind: "letterhead"; brand: string; title: string; variantKey?: string }
   | { kind: "section"; label: string; variantKey?: string }
-  | { kind: "paragraph"; text: string; variantKey?: string }
+  | {
+      kind: "paragraph";
+      text: string;
+      /**
+       * How a letter sets this paragraph. Absent means body text, which is
+       * every paragraph written before offer letters learned a print layout.
+       * `heading` is bold and underlined. `bullet` is an indented dash line.
+       * `tight` sits on the next line, the way a title follows a name.
+       */
+      role?: "heading" | "bullet" | "tight";
+      variantKey?: string;
+    }
   | { kind: "note"; text: string; variantKey?: string }
   | { kind: "field"; field: FormField; variantKey?: string }
   | { kind: "field_row"; fields: FormField[]; variantKey?: string }
@@ -338,6 +375,13 @@ export type FormBlock =
   | { kind: "reference"; label: string; body: string[]; variantKey?: string }
   | { kind: "acknowledgement"; text: string; variantKey?: string };
 
+/**
+ * A block the fill screen shows and the PDF does not (`screen`), or the
+ * letter the PDF prints (`print`). Absent means both, which is every block
+ * written before offer letters.
+ */
+export type FormBlock = FormBlockShape & { audience?: "screen" | "print" };
+
 /** One checkbox group, read as a sentence. */
 export interface AnswerStatementPart {
   /** The checkbox group this reads. Owned by that group, never by this block. */
@@ -408,8 +452,9 @@ export interface FormVariant {
  */
 export interface FormLogo {
   assetKey: string;
-  placement: "top-right";
-  /** Printed width in points. Height follows the asset's own aspect ratio. */
+  /** `top-right` — the coaching mark. `banner` — full width, every page, edge to edge. */
+  placement: "top-right" | "banner";
+  /** Printed width in points. Height follows the asset's own aspect ratio. A banner ignores this and uses the page width. */
   widthPt: number;
 }
 
@@ -430,19 +475,51 @@ export interface FormLogo {
 export interface FormDocumentStyle {
   /** `bar` — black bar, white type. `rule` — centred type over a thin rule. */
   headingStyle?: "bar" | "rule";
-  /** `chip` — black brand chip beside the title. `centered` — stacked, centred. */
-  letterhead?: "chip" | "centered";
+  /**
+   * `chip` — black brand chip beside the title. `centered` — stacked, centred.
+   * `banner` — no text title; the logo is the letterhead.
+   */
+  letterhead?: "chip" | "centered" | "banner";
   logo?: FormLogo;
   /** `standard` — 54pt. `wide` — 72pt, matching a Word default page. */
   margins?: "standard" | "wide";
-  /** `inline` — captions beside the rules. `ruled` — captions beneath them. */
-  signatureLayout?: "inline" | "ruled";
+  /**
+   * `inline` — captions beside the rules. `ruled` — captions beneath them.
+   * `labeled` — "Signature ______ Date ______" on one line.
+   */
+  signatureLayout?: "inline" | "ruled" | "labeled";
   /**
    * How a date VALUE is shown to a person. `iso` — as stored, 2026-09-20.
    * `us` — 09/20/2026, the way the Resignation/Exit Form's readers write
    * dates. Display only: the stored value is always ISO. See `displayDate`.
    */
   dateFormat?: "iso" | "us";
+  /**
+   * A line in the bottom margin of every printed page, above the audit
+   * footer. Offer letters use the brand address. Absent everywhere else,
+   * so those pages print the footer they always have.
+   */
+  letterFooter?: string;
+  /**
+   * A full-width image in place of the address line, on every page.
+   * Offer letters use the JB & Associates footer band. Absent means no image.
+   */
+  footerBanner?: { assetKey: string };
+  /** Absent means Helvetica, which is every form that does not set this. */
+  bodyFace?: "sans" | "serif";
+  /** Absent means the same Helvetica as the audit footer. */
+  letterFooterFace?: "sans" | "serif";
+  /**
+   * `standard` — the gray template line every form prints. `none` — that
+   * line is not drawn. Absent means standard.
+   */
+  auditFooter?: "standard" | "none";
+  /**
+   * `footer` — a draft says DRAFT in the audit line. `watermark` — a light
+   * DRAFT across the page, and nothing once the letter is finalized.
+   * Absent means footer.
+   */
+  draftMark?: "footer" | "watermark";
 }
 
 /**
@@ -533,7 +610,36 @@ function readField(raw: unknown, where: string): FormField {
       ? { minLines: raw.minLines }
       : {}),
     ...(raw.required === true ? { required: true as const } : {}),
+    ...(typeof raw.fixedValue === "string" && raw.fixedValue.trim() !== ""
+      ? { fixedValue: raw.fixedValue.trim() }
+      : {}),
+    ...(isRecord(raw.compares) &&
+    raw.compares.relation === "below" &&
+    typeof raw.compares.left === "string" &&
+    raw.compares.left.length > 0 &&
+    typeof raw.compares.right === "string" &&
+    raw.compares.right.length > 0
+      ? { compares: { left: raw.compares.left, right: raw.compares.right, relation: "below" as const } }
+      : {}),
+    ...readEntryList(raw.entryList),
+    ...(typeof raw.defaultValue === "string" && raw.defaultValue.trim() !== ""
+      ? { defaultValue: raw.defaultValue }
+      : {}),
   };
+}
+
+function readEntryList(raw: unknown): { entryList: NonNullable<FormField["entryList"]> } | Record<string, never> {
+  if (!isRecord(raw) || !Array.isArray(raw.columns) || raw.columns.length === 0) return {};
+  const columns: { key: string; label: string; input: "text" | "date" }[] = [];
+  for (const column of raw.columns) {
+    if (!isRecord(column)) continue;
+    const key = typeof column.key === "string" ? column.key.trim() : "";
+    const label = typeof column.label === "string" ? column.label.trim() : "";
+    const input = column.input === "date" ? "date" : column.input === "text" ? "text" : null;
+    if (!key || !label || !input) continue;
+    columns.push({ key, label, input });
+  }
+  return columns.length > 0 ? { entryList: { columns } } : {};
 }
 
 /**
@@ -568,14 +674,35 @@ function readStyle(raw: unknown): FormDocumentStyle | undefined {
   const style: FormDocumentStyle = {};
   const headingStyle = oneOf(raw.headingStyle, ["bar", "rule"] as const, "headingStyle");
   if (headingStyle) style.headingStyle = headingStyle;
-  const letterhead = oneOf(raw.letterhead, ["chip", "centered"] as const, "letterhead");
+  const letterhead = oneOf(raw.letterhead, ["chip", "centered", "banner"] as const, "letterhead");
   if (letterhead) style.letterhead = letterhead;
   const margins = oneOf(raw.margins, ["standard", "wide"] as const, "margins");
   if (margins) style.margins = margins;
-  const signatureLayout = oneOf(raw.signatureLayout, ["inline", "ruled"] as const, "signatureLayout");
+  const signatureLayout = oneOf(
+    raw.signatureLayout,
+    ["inline", "ruled", "labeled"] as const,
+    "signatureLayout",
+  );
   if (signatureLayout) style.signatureLayout = signatureLayout;
   const dateFormat = oneOf(raw.dateFormat, ["iso", "us"] as const, "dateFormat");
   if (dateFormat) style.dateFormat = dateFormat;
+  const bodyFace = oneOf(raw.bodyFace, ["sans", "serif"] as const, "bodyFace");
+  if (bodyFace) style.bodyFace = bodyFace;
+  const letterFooterFace = oneOf(raw.letterFooterFace, ["sans", "serif"] as const, "letterFooterFace");
+  if (letterFooterFace) style.letterFooterFace = letterFooterFace;
+  const auditFooter = oneOf(raw.auditFooter, ["standard", "none"] as const, "auditFooter");
+  if (auditFooter) style.auditFooter = auditFooter;
+  const draftMark = oneOf(raw.draftMark, ["footer", "watermark"] as const, "draftMark");
+  if (draftMark) style.draftMark = draftMark;
+  if (typeof raw.letterFooter === "string" && raw.letterFooter.trim() !== "") {
+    style.letterFooter = raw.letterFooter.trim();
+  }
+  if (raw.footerBanner !== undefined && raw.footerBanner !== null) {
+    if (!isRecord(raw.footerBanner) || typeof raw.footerBanner.assetKey !== "string" || raw.footerBanner.assetKey.length === 0) {
+      throw new FormDocumentError("style.footerBanner: needs an assetKey");
+    }
+    style.footerBanner = { assetKey: raw.footerBanner.assetKey };
+  }
 
   if (raw.logo !== undefined && raw.logo !== null) {
     if (!isRecord(raw.logo)) throw new FormDocumentError("style.logo: must be an object");
@@ -583,7 +710,7 @@ function readStyle(raw: unknown): FormDocumentStyle | undefined {
     if (typeof assetKey !== "string" || assetKey.length === 0) {
       throw new FormDocumentError("style.logo: needs an assetKey");
     }
-    const placement = oneOf(raw.logo.placement, ["top-right"] as const, "logo.placement");
+    const placement = oneOf(raw.logo.placement, ["top-right", "banner"] as const, "logo.placement");
     const widthPt = raw.logo.widthPt;
     if (typeof widthPt !== "number" || !Number.isFinite(widthPt) || widthPt <= 0) {
       throw new FormDocumentError("style.logo: needs a positive widthPt");
@@ -609,7 +736,7 @@ export function parseFormDocument(raw: unknown): FormDocument {
     seen.add(key);
   };
 
-  const parsed: FormBlock[] = blocks.map((block, index) => {
+  const builtBlocks: FormBlock[] = blocks.map((block, index) => {
     const where = `block ${index}`;
     if (!isRecord(block)) throw new FormDocumentError(`${where}: must be an object`);
     const kind = block.kind;
@@ -628,7 +755,18 @@ export function parseFormDocument(raw: unknown): FormDocument {
         };
       case "section":
         return { kind, label: String(block.label ?? ""), variantKey };
-      case "paragraph":
+      case "paragraph": {
+        const role = block.role;
+        if (role !== undefined && role !== "heading" && role !== "bullet" && role !== "tight") {
+          throw new FormDocumentError(`${where}: unknown paragraph role "${String(role)}"`);
+        }
+        return {
+          kind,
+          text: String(block.text ?? ""),
+          ...(role === "heading" || role === "bullet" || role === "tight" ? { role } : {}),
+          variantKey,
+        };
+      }
       case "note":
       case "acknowledgement":
         return { kind, text: String(block.text ?? ""), variantKey } as FormBlock;
@@ -846,6 +984,14 @@ export function parseFormDocument(raw: unknown): FormDocument {
       default:
         throw new FormDocumentError(`${where}: unhandled block kind "${kind}"`);
     }
+  });
+  const parsed: FormBlock[] = builtBlocks.map((built, index) => {
+    const raw = blocks[index];
+    if (!isRecord(raw) || raw.audience === undefined || raw.audience === null) return built;
+    if (raw.audience !== "screen" && raw.audience !== "print") {
+      throw new FormDocumentError(`block ${index}: unknown audience "${String(raw.audience)}"`);
+    }
+    return { ...built, audience: raw.audience } as FormBlock;
   });
 
   for (const { key, where } of echoed) {
@@ -1144,6 +1290,75 @@ export function interpolate(text: string, variant: FormVariant | null): string {
     if (name === "roleAbbr") return variant.roleAbbr || match;
     if (name === "reviewedPosition") return variant.reviewedPosition || match;
     return match;
+  });
+}
+
+const LETTER_MONTHS = [
+  "January",
+  "February",
+  "March",
+  "April",
+  "May",
+  "June",
+  "July",
+  "August",
+  "September",
+  "October",
+  "November",
+  "December",
+] as const;
+
+function letterOrdinal(day: number): string {
+  const teen = day % 100;
+  if (teen >= 11 && teen <= 13) return `${day}th`;
+  switch (day % 10) {
+    case 1:
+      return `${day}st`;
+    case 2:
+      return `${day}nd`;
+    case 3:
+      return `${day}rd`;
+    default:
+      return `${day}th`;
+  }
+}
+
+/** An ISO date as an offer letter prints it: "June 30th, 2026". Anything else is unchanged. */
+export function letterDate(value: string): string {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value.trim());
+  if (!match) return value.trim();
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  if (month < 1 || month > 12 || day < 1 || day > 31) return value.trim();
+  return `${LETTER_MONTHS[month - 1]} ${letterOrdinal(day)}, ${match[1]}`;
+}
+
+/**
+ * Fills `{{field_key}}` from the form's own values.
+ *
+ * Only keys that are fields on this document. `{{role}}` and anything else
+ * stay as written, which is what an EPP with no variant chosen must keep
+ * showing. A blank field prints a blank line, never a sample.
+ */
+export function mergeFieldText(
+  text: string,
+  variant: FormVariant | null,
+  values: Readonly<Record<string, string | null | undefined>>,
+  fields: readonly Pick<FormField, "key" | "input">[],
+): string {
+  const base = interpolate(text, variant);
+  if (!base.includes("{{")) return base;
+  const byKey = new Map(fields.map((field) => [field.key, field]));
+  return base.replace(/\{\{(\w+)\}\}/g, (match, name: string) => {
+    const field = byKey.get(name);
+    if (!field) return match;
+    const raw = values[name];
+    if (typeof raw !== "string" || raw.trim() === "") return "________";
+    if (field.input === "date") return letterDate(raw);
+    // Offer letters (the only documents that print {{location}}) name the
+    // store in the opening and again on the bonus line. The state and the
+    // place come from that store's record.
+    return field.key === "location" ? letterLocation(raw) : raw.trim();
   });
 }
 

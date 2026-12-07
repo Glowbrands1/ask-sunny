@@ -281,6 +281,7 @@ describe("where it is offered, and to whom", () => {
       "HR & Performance Forms",
       "Separation & Exit Forms",
       "Employment Change Forms",
+      "Offer Letters",
       "Hiring & Interview Forms",
     ]);
     expect(groups[1]!.templates.map((entry) => entry.key)).toEqual(["stc-exit"]);

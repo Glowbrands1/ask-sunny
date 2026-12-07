@@ -748,6 +748,8 @@ const NEW_FLAGS = [
   "NEXT_PUBLIC_UNANSWERED_TURN_ASK_AGAIN_ENABLED",
   "LATEST_INCIDENT_DATE_ENABLED",
   "OPEN_FORMS_IN_CHAT_ENABLED",
+  // Silent-failure scan (2 Dec 2026; default off): SIGNED_DAY_NOT_FORM_DATE.
+  "SIGNED_DAY_NOT_FORM_DATE_ENABLED",
 ] as const;
 
 const PROTECTED = [
@@ -1539,6 +1541,10 @@ describe("new flags default off and wrappers are inert", () => {
           // greys the two dates out with a note until that box is ticked. Exit form only (`exit-submission-rules.ts`);
           // every other field renders as before.
           ":(exclude)src/features/forms/document/responsive-form.tsx",
+          // MSB CA (Sun Tan City, December 2026): the paper view shows a fixed policy, a below-average
+          // answer, and a prior-CA list instead of the stored JSON. A field with none of those still
+          // types and prints its stored value, so every other form renders as before.
+          ":(exclude)src/features/forms/document/block-view.tsx",
           // The Woven access preview's duplicate-account flag (Pau, 28 Nov 2026: "Ok duplicate check"): one label and one
           // reason line for FLAG_SAME_NAME_ACCOUNT on the admin-only Woven Employee Sync page. No chat or form behaviour
           // changes, no flag involved.
@@ -1547,6 +1553,16 @@ describe("new flags default off and wrappers are inert", () => {
           // inside are placeholders"): the page calls notFound() while MANAGER_RESOURCES_ENABLED is off
           // (`src/config/manager-resources.ts`). That page only; no chat or form behaviour changes.
           ":(exclude)src/app/(app)/resources/page.tsx",
+          // Owner-approved by Pau Co, Dec 4 2026: offer letter templates + button
+          ":(exclude)src/components/shell/no-generic-create-form.test.ts",
+          ":(exclude)src/features/chat/form-picker.tsx",
+          ":(exclude)src/features/forms/document/block-view.tsx",
+          ":(exclude)src/features/forms/document/document-surface.tsx",
+          ":(exclude)src/features/forms/document/paper.tsx",
+          // Owner-approved by Pau Co, Dec 4 2026: offer letter print layout
+          ":(exclude)src/features/forms/document/block-view.tsx",
+          ":(exclude)src/features/forms/document/document-surface.tsx",
+          ":(exclude)src/features/forms/document/paper.tsx",
         ]),
       ).toBe("");
       // CHANGED ON PURPOSE (Pau, 23 Nov 2026, archiving removed): forms are Draft or Finalized only, so

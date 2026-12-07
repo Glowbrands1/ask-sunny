@@ -178,12 +178,14 @@ describe("Pau's five messages (4 Nov 2026), exact wording, names invented", () =
     expect(readCaPolicy(P4)).toMatchObject({ suggestion: "standards_of_conduct", source: "msb" });
   });
 
-  it("#4: \"MSB CA for …\" is a request for the Corrective Action Form (flag on); off, as on main", async () => {
+  it("#4: \"MSB CA for …\" is the MSB CA template, not the Corrective Action Form", async () => {
+    // Changed on purpose (December 2026): "MSB CA" names its own template. A regular CA is still "CA" / "corrective action".
     const { detectTemplateIntent } = await import("./template-intent");
     off();
-    expect(detectTemplateIntent(P4)).toEqual({ kind: "corrective_action", requestedCreation: false });
+    expect(detectTemplateIntent(P4)).toEqual({ kind: "explicit", templateKey: "msb-ca" });
     on();
-    expect(detectTemplateIntent(P4)).toEqual({ kind: "explicit", templateKey: "dpoa" });
+    expect(detectTemplateIntent(P4)).toEqual({ kind: "explicit", templateKey: "msb-ca" });
+    expect(detectTemplateIntent("create a corrective action for Osric Vantablade")).not.toEqual({ kind: "explicit", templateKey: "msb-ca" });
   });
 
   it("#5 names the Standards of Conduct", () => {

@@ -115,7 +115,8 @@ describe("which fields carry it", () => {
   it("is on no other field of any template", () => {
     for (const seed of TEMPLATE_SEEDS) {
       for (const field of fieldsForVariant(parseFormDocument(seed.document), null)) {
-        if (seed.key === "dpoa" && field.key === "action_plan") continue;
+        // The MSB CA uses the same closing as the Corrective Action Form. No other field does.
+        if ((seed.key === "dpoa" || seed.key === "msb-ca") && field.key === "action_plan") continue;
         expect(field.requiredClosing, `${seed.key}.${field.key}`).toBeUndefined();
       }
     }

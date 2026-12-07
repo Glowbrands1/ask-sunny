@@ -7,6 +7,7 @@ import type {
 import { EMPLOYMENT_CHANGE_TEMPLATE_SEEDS } from "./employment-change-library";
 import { EXIT_TEMPLATE_SEEDS } from "./exit-library";
 import { HIRING_TEMPLATE_SEEDS } from "./hiring-library";
+import { OFFER_LETTER_TEMPLATE_SEEDS } from "./offer-letter-library";
 import {
   PAYROLL_AMOUNT_HELP,
   PAYROLL_AMOUNT_KEY,
@@ -19,6 +20,7 @@ import {
 } from "./payroll-deduct";
 import { POLICY_MANUAL_SIGNED_KEY, POLICY_MANUAL_SIGNED_LABEL, PRIOR_ACTIONS_KEY, PRIOR_ACTIONS_LABEL_NOW } from "./prior-actions";
 import { PRIOR_ACTIONS_HELP } from "./required-fields";
+import { msbCaDocument } from "./msb-ca";
 import { CA_ACTION_PLAN_CLOSING } from "./required-closing";
 
 /**
@@ -1749,6 +1751,29 @@ export const HR_TEMPLATE_SEEDS: TemplateSeed[] = [
     bundledPdfName: "Corrective Action Form.pdf",
   },
   {
+    /*
+     * A SEPARATE TEMPLATE. The Corrective Action Form above is unchanged.
+     * `displayOrder` is 20 because that column is written only on insert, and
+     * 20 is the next free number after the offer letters (18 and 19). See
+     * `msb-ca.ts` for what this document contains and the rules that gate it.
+     */
+    key: "msb-ca",
+    name: "MSB CA",
+    shortName: "MSB CA",
+    description:
+      "MSB corrective action. Policy violated is always Standards of Conduct. Separate from the Corrective Action Form.",
+    category: "hr_performance",
+    layoutFamily: "corrective",
+    requiredPermission: "create_corrective_action",
+    displayOrder: 20,
+    document: msbCaDocument(),
+    variants: [],
+    revision: 2,
+    revisionNote:
+      "Sun Tan City, December 2026. Separate from the Corrective Action Form. Policy Violated is always Standards of Conduct and is not editable. No policy-manual citation and no signed-manual date. Previous coaching requires at least two coachings from the previous month, each with the date signed. Prior MSB CAs from the last 3 months are a list: each row has what the CA was and the date signed, or None in the last 3 months is ticked. Metrics: Total Visits for the month, then PPTA, LPSVA, UPTA and Spa % each with Final and Co. Avg, plus Avg Club and CC % from the metrics header. Final must be below Co. Avg on at least three of those metrics, Spa % included. Total Visits is not one of the three. Revision 2 (HR, Colene Schildt, 4 Dec 2026): Observation of Offense starts \"Observed: For <month before the form date>, <employee> was below the company average on <metrics where Final is below Co. Avg>.\" The month rolls from January back to December of the previous year. The manager can edit that line. Expectation and Going Forward are unchanged.",
+    bundledPdfName: "MSB CA.pdf",
+  },
+  {
     key: "policy-review",
     name: "Policy Review",
     shortName: "Policy Review",
@@ -1952,6 +1977,7 @@ export const TEMPLATE_SEEDS: TemplateSeed[] = [
   /* Demotion and Position Transfer. */
   ...EMPLOYMENT_CHANGE_TEMPLATE_SEEDS,
   ...HIRING_TEMPLATE_SEEDS,
+  ...OFFER_LETTER_TEMPLATE_SEEDS,
 ];
 
 /** The default variant a new form of this template starts on. */

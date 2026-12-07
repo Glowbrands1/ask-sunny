@@ -22,6 +22,7 @@ import type { Permission } from "@/types";
 export const EDIT_PERMISSION_BY_TEMPLATE: Readonly<Record<string, Permission>> = {
   "Coaching Form": "create_coaching_form",
   "Corrective Action Form": "create_corrective_action",
+  "MSB CA": "create_corrective_action",
   "Policy Review": "create_policy_review",
   "SDIT EPP": "create_epp",
   "TSD EPP": "create_epp",
@@ -37,6 +38,8 @@ export const EDIT_PERMISSION_BY_TEMPLATE: Readonly<Record<string, Permission>> =
   "Tanning Consultant Interview Form": "create_hiring_form",
   "First Round Management Interview Form": "create_hiring_form",
   "Second Round Management Interview Form": "create_hiring_form",
+  "Assistant Salon Director Offer Letter": "create_hiring_form",
+  "Salon Director In Training Offer Letter": "create_hiring_form",
 };
 
 /** The permission editing a form of this template needs, as the server decides it. */

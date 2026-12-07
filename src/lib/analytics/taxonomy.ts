@@ -227,7 +227,7 @@ export function categoryForTemplateKey(
   if (normalised === "dpoa") return "corrective_action";
   if (normalised === "policy-review") return "policy_review";
   if (normalised.includes("epp")) return "epp";
-  if (templateCategory === "hiring") return "hiring_form";
+  if (templateCategory === "hiring" || templateCategory === "offer_letters") return "hiring_form";
   return null;
 }
 

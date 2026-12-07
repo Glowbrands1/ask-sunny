@@ -2,7 +2,7 @@
 
 import * as React from "react";
 
-import { PAGE_PX, marginPx } from "@/lib/forms/paper";
+import { PAGE_PX, marginPx, px } from "@/lib/forms/paper";
 import { cn } from "@/lib/utils/cn";
 import type { FormBlock } from "@/lib/forms/document";
 
@@ -24,6 +24,13 @@ export function Sheet({
   pageNumber,
   pageCount,
   margins,
+  letterFooter,
+  bannerSrc,
+  bannerHeight,
+  footerSrc,
+  footerHeight,
+  footerFace,
+  hidePageCount,
   className,
 }: {
   children: React.ReactNode;
@@ -34,9 +41,22 @@ export function Sheet({
    * printed inch here too, so the sheet on screen stays the sheet that prints.
    */
   margins?: "standard" | "wide";
+  /** The brand address, when this version is a letter. Sits above the page count. */
+  letterFooter?: string;
+  /** Full-width letterhead image, edge to edge. Height is in points. */
+  bannerSrc?: string;
+  bannerHeight?: number;
+  /** Full-width footer image, edge to edge. Height is in points. */
+  footerSrc?: string;
+  footerHeight?: number;
+  footerFace?: "sans" | "serif";
+  /** A letter has no "Page n of m" line. */
+  hidePageCount?: boolean;
   className?: string;
 }) {
   const MARGIN_PX = marginPx(margins);
+  const bannerTop = bannerHeight != null ? px(bannerHeight + 14) : MARGIN_PX.top;
+  const footerPad = footerHeight != null ? px(footerHeight + 14) : MARGIN_PX.bottom;
   return (
     <div
       data-form-page={pageNumber}
@@ -47,12 +67,24 @@ export function Sheet({
       style={{
         width: PAGE_PX.width,
         minHeight: PAGE_PX.height,
-        paddingTop: MARGIN_PX.top,
-        paddingBottom: MARGIN_PX.bottom,
+        paddingTop: bannerTop,
+        paddingBottom: footerPad,
         paddingLeft: MARGIN_PX.left,
         paddingRight: MARGIN_PX.right,
       }}
     >
+      {bannerSrc && bannerHeight != null ? (
+        <div
+          aria-hidden
+          data-letterhead={bannerSrc}
+          className="pointer-events-none absolute top-0 left-0 w-full"
+          style={{
+            height: px(bannerHeight),
+            backgroundImage: `url("${bannerSrc}")`,
+            backgroundSize: "100% 100%",
+          }}
+        />
+      ) : null}
       {children}
 
       {/*
@@ -60,12 +92,41 @@ export function Sheet({
         is the page you get. Positioned inside the bottom margin, not in the
         content flow, so adding a block never pushes it around.
       */}
-      <p
-        className="absolute right-0 left-0 text-center text-[9px] tracking-wide text-black/40"
-        style={{ bottom: Math.round(MARGIN_PX.bottom / 2.4) }}
-      >
-        Page {pageNumber} of {pageCount}
-      </p>
+      {footerSrc && footerHeight != null ? (
+        <div
+          aria-hidden
+          data-letterfoot={footerSrc}
+          className="pointer-events-none absolute right-0 bottom-0 left-0 w-full"
+          style={{
+            height: px(footerHeight),
+            backgroundImage: `url("${footerSrc}")`,
+            backgroundSize: "100% 100%",
+          }}
+        />
+      ) : letterFooter ? (
+        <p
+          className={cn(
+            "absolute right-0 left-0 text-center",
+            footerFace === "serif"
+              ? "text-[12px] text-black/85"
+              : "text-[9px] tracking-wide text-black/55",
+          )}
+          style={{
+            bottom: hidePageCount ? 28 : Math.round(MARGIN_PX.bottom / 1.35),
+            fontFamily: footerFace === "serif" ? '"Times New Roman", Times, serif' : undefined,
+          }}
+        >
+          {letterFooter}
+        </p>
+      ) : null}
+      {hidePageCount ? null : (
+        <p
+          className="absolute right-0 left-0 text-center text-[9px] tracking-wide text-black/40"
+          style={{ bottom: Math.round(MARGIN_PX.bottom / 2.4) }}
+        >
+          Page {pageNumber} of {pageCount}
+        </p>
+      )}
     </div>
   );
 }
