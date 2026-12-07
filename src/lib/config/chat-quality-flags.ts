@@ -5600,3 +5600,62 @@ export function separatedCardKeepsDateEnabled(): boolean {
 export function signedDayNotFormDateEnabled(): boolean {
   return envFlag("SIGNED_DAY_NOT_FORM_DATE_ENABLED");
 }
+
+/**
+ * EXIT_ADDRESS_BARE_LABEL_ENABLED (a district manager's report, owner Pau, 7 Dec 2026; default off; same flag in both
+ * apps): "… last day 12/12/26, address 12 Elm St" left the exit form's Permanent Address blank: the reader took an
+ * address only after "permanent / home / mailing / current address" or "address is / address:". On: "address" followed
+ * straight by a house number, and "lives at <house number> …", are read too, only when the words after it read as a
+ * street (a street word such as St, Ave, Rd, Ln, or a ZIP code). Off, as before.
+ */
+export function exitAddressBareLabelEnabled(): boolean {
+  return envFlag("EXIT_ADDRESS_BARE_LABEL_ENABLED");
+}
+
+/**
+ * EXIT_METHOD_VERBAL_TOLD_ENABLED (a district manager's report, owner Pau, 7 Dec 2026; default off; same flag in both
+ * apps): "She told her salon manager <B> she quits" filled no How Employee Resigned: "Verbal" was read only from
+ * "verbally" / "verbal notice", and only with RESIGN_METHOD_FOLLOWUP_ENABLED. On: "told <someone> (that) she / he / they
+ * quit(s) / was quitting / is resigning" and "said she quits" are the person's spoken resignation, "Verbal" (unless a more
+ * exact spoken channel, in person or phone call, is named). Off, as before.
+ */
+export function exitMethodVerbalToldEnabled(): boolean {
+  return envFlag("EXIT_METHOD_VERBAL_TOLD_ENABLED");
+}
+
+/**
+ * EXIT_REASON_FOR_PHRASE_ENABLED (a district manager's report, owner Pau, 7 Dec 2026; default off; same flag in both
+ * apps): "quit for better pay" left Reason for Resignation blank: after "quit for" the reader took only "a / another / a
+ * new / personal / family / health / medical …". On: "quit / resigned / leaving for better pay / more hours / higher pay /
+ * school / college / childcare …" is read too; "for <Name>", "for her", "for today", "for 2 weeks" never are. Off, as
+ * before.
+ */
+export function exitReasonForPhraseEnabled(): boolean {
+  return envFlag("EXIT_REASON_FOR_PHRASE_ENABLED");
+}
+
+/**
+ * EXIT_REQUEST_NAME_IS_SUBJECT_ENABLED (a district manager's report, owner Pau, 7 Dec 2026; default off; same flag in
+ * both apps): "create exit for <A>. She told her salon manager <B> she quits …" could make <B>'s exit card: the person is
+ * whatever the model passes, and <B> is named in the manager's words. On: on the exit form, when this message asks for it
+ * for a named person ("create / make / start / need an exit (form) for <A>", "termination / term for <A>") and the
+ * model passes someone else, no card: reason_code exit_subject_is_request_name tells it to propose for <A>. And a person
+ * whose every mention follows a title ("salon manager <B>", "SM <B>", "DM <B>") is never the exit form's subject unless
+ * the request names them. Off, as before.
+ */
+export function exitRequestNameIsSubjectEnabled(): boolean {
+  return envFlag("EXIT_REQUEST_NAME_IS_SUBJECT_ENABLED");
+}
+
+/**
+ * EXIT_TERM_SHORTHAND_ASKS_ENABLED (a district manager's report, owner Pau, 7 Dec 2026; default off; same flag in both
+ * apps): "create exit for <A>, involuntary term", "immediate term for <A> exit form", "exit form for <A> - term" must be a
+ * termination, or one plain question; never a resignation filed silently. On: an exit card the model makes as a
+ * resignation (or with no type) while the manager's words for this request carry a termination word (TERMINATION_WORD:
+ * "term", "involuntary", "terminate", "fired" …) and no resignation word (resign, quit, notice, two weeks, voluntary …)
+ * is not made; the reply asks "Is this a termination or a resignation for <A>?". And a quote's "involuntary" never names
+ * an option's "Voluntary" (in- / non- / un- is the opposite word, not a close spelling). Off, as before.
+ */
+export function exitTermShorthandAsksEnabled(): boolean {
+  return envFlag("EXIT_TERM_SHORTHAND_ASKS_ENABLED");
+}
