@@ -10,7 +10,7 @@ const cx = (...classes: (string | false | null | undefined)[]) => classes.filter
 import { PrintButton } from "@/features/l10/meeting/_components/PrintButton";
 import { readDoc } from "@/features/l10/lib/doc";
 import type { CellTone } from "@/features/l10/lib/doc";
-import { hasReference, hasRocks, isMeetingKey } from "@/features/l10/lib/config";
+import { hasReference, hasRocks, isMeetingKey, isStcSd, salonsFor } from "@/features/l10/lib/config";
 import { listRecaps, openMeeting } from "@/features/l10/data.server";
 import { L10Frame } from "@/features/l10/L10Frame";
 import { requireAuthenticatedPage } from "@/lib/auth/page";
@@ -212,7 +212,8 @@ async function Report({ meetingKey: key, mine }: { meetingKey: string; mine: Awa
   const plan = planSection(doc.vto, doc.rocks);
   const seats = seatTree(doc.seats);
   const issues = issuesSection(doc.issues, recaps, roster);
-  const metrics = metricsSection(doc);
+  // A salon scorecard (the STC SD L10s) prints one table per salon, as the meeting page shows it (Pau, 7 Dec 2026).
+  const metrics = metricsSection(doc, 13, isStcSd(key) ? salonsFor(key).map((s) => s.name) : undefined);
   const recapLines = recapsSection(recaps);
   const pct = goals.total ? Math.round((goals.done / goals.total) * 100) : 0;
 
