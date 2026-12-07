@@ -195,8 +195,12 @@ describe("STC SD L10 scorecard: a divider around each salon (QA, 19 Nov 2026)", 
     renderWith(hubRows());
     const table = screen.getByTestId("bloom-scorecard");
     const dividers = [...table.querySelectorAll("[data-salon-row]")].map((r) => r.textContent);
-    expect(dividers).toEqual(["Manhattan · DM: Bo Lark", "Lincoln O Street · DM: Bo Lark"]);
-    const manhattan = within(screen.getByRole("rowgroup", { name: "Manhattan (Bo Lark)" }));
+    // Changed on purpose 7 Dec 2026 (Pau, port from the Leadership Hub): "remove the 'who' under the store scorecards
+    // since these are set up by location, we wouldnt need the DM name": the divider names the salon only, no Who column.
+    expect(dividers).toEqual(["Manhattan", "Lincoln O Street"]);
+    expect([...table.querySelectorAll("thead th")].map((h) => h.textContent)[0]).toBe("Metric");
+    expect(within(table).queryByTitle("Bo Lark")).toBeNull();
+    const manhattan = within(screen.getByRole("rowgroup", { name: "Manhattan metrics" }));
     expect(manhattan.getByRole("button", { name: "Remove metric Manhattan · YOY Revenue" }).closest("td")!.textContent).toBe("YOY Revenue✕");
     expect(manhattan.getAllByRole("row")).toHaveLength(6);
   });

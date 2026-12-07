@@ -301,7 +301,10 @@ export function metricInSalon(r: ScorecardRow, salon: string | null): string {
  * distinction around each salon, maybe a divider? It will make it easier to view-- and we will want that on bubbles too").
  */
 function BloomTable({ doc, edit, order, today, salons = [] }: { doc: MeetingDoc; edit: (fn: (d: MeetingDoc) => MeetingDoc) => void; order: number[]; today: string; salons?: readonly string[] }) {
-  // Grouped by owner; a salon's metrics (the STC SD L10s) group under the salon instead, headed by its name and DM.
+  // Grouped by owner; a salon's metrics (the STC SD L10s) group under the salon instead, headed by its name.
+  // Port from the Leadership Hub (Pau, 7 Dec 2026: "remove the 'who' under the store scorecards since these are set up
+  // by location, we wouldnt need the DM name"): a per-salon scorecard has no Who column and no DM on the divider.
+  const who = salons.length === 0;
   const groups = new Map<string, ScorecardRow[]>();
   const groupOf = (r: ScorecardRow) => {
     const salon = salonOfRow(r, salons);
@@ -314,9 +317,11 @@ function BloomTable({ doc, edit, order, today, salons = [] }: { doc: MeetingDoc;
       <table className="w-full border-collapse text-sm">
         <thead>
           <tr className={bloomHead} data-testid="bloom-scorecard-head">
-            <th scope="col" className="sticky left-0 z-10 w-12 bg-ink px-3 py-2.5 text-left">
-              Who
-            </th>
+            {who && (
+              <th scope="col" className="sticky left-0 z-10 w-12 bg-ink px-3 py-2.5 text-left">
+                Who
+              </th>
+            )}
             <th scope="col" className="px-3 py-2.5 text-left">
               Metric
             </th>
@@ -349,21 +354,22 @@ function BloomTable({ doc, edit, order, today, salons = [] }: { doc: MeetingDoc;
           const salon = salonOfRow(rows[0], salons);
           const owner = rows[0].owner;
           return (
-          <tbody key={group} aria-label={salon ? `${salon} (${owner})` : `${owner}'s metrics`} className="border-t-[10px] border-cream first-of-type:border-t-0">
+          <tbody key={group} aria-label={salon ? `${salon} metrics` : `${owner}'s metrics`} className="border-t-[10px] border-cream first-of-type:border-t-0">
             <tr data-group-row data-salon-row={salon ? "" : undefined} className="border-t-2 border-ink/70 bg-cream/70">
-              <th scope="rowgroup" colSpan={3 + order.length} className="px-3 py-1.5 text-left text-sm">
+              <th scope="rowgroup" colSpan={(who ? 3 : 2) + order.length} className="px-3 py-1.5 text-left text-sm">
                 <span className="sticky left-3 font-bold">{salon ?? owner}</span>
-                {salon && <span className="sticky left-3 font-normal text-muted"> · DM: {owner}</span>}
               </th>
             </tr>
             {rows.map((r) => (
               <tr key={r.id} data-owner-row={ownerColor(owner)} className="border-t border-rule">
-                <td className="sticky left-0 z-10 bg-white px-3 py-2">
-                  <span title={owner} data-owner-color={ownerColor(owner)} className="flex size-8 items-center justify-center rounded-full text-[11px] font-bold">
-                    <span aria-hidden>{initials(owner)}</span>
-                    <span className="sr-only">{owner}</span>
-                  </span>
-                </td>
+                {who && (
+                  <td className="sticky left-0 z-10 bg-white px-3 py-2">
+                    <span title={owner} data-owner-color={ownerColor(owner)} className="flex size-8 items-center justify-center rounded-full text-[11px] font-bold">
+                      <span aria-hidden>{initials(owner)}</span>
+                      <span className="sr-only">{owner}</span>
+                    </span>
+                  </td>
+                )}
                 <td className="min-w-[120px] px-3 py-2 font-semibold sm:min-w-[170px]">
                   <span className="flex items-center justify-between gap-2">
                     {metricInSalon(r, salon)}
