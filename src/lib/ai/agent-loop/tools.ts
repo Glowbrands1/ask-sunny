@@ -5251,6 +5251,17 @@ export async function proposeForm(
       const fits = topicHeadings(requestWords) ?? (performance && conduct ? [conduct] : null);
       return { reason_code: "msb_not_said", error: `"Other — ${saidOnlyOther.label}" is cited only when the manager says ${saidOnlyOther.saidAs}, and these words do not.${fits ? ` Propose the card again with policy "${fits[0]}"${performance ? ` (sales or performance below target is the ${conductRole})` : ""}.` : " Propose the card again with the heading that fits what happened."}`, ...(fits ? { fits_headings: fits } : {}) };
     }
+    /*
+     * The same guard for the conduct topic (HR, 8 Dec 2026): a policy naming Must See Behaviors when the manager never said
+     * it is refused, with the heading that fits; said, it was already read as the conduct heading above.
+     */
+    const conductTopic = appConfig().policyGuards.conductTopic;
+    if (conductTopic && !conductTopicSaid && citesConductTopic(askedPolicyWhole)) {
+      const conduct = conductRole ? manual.headings.find((heading) => headingKey(heading) === headingKey(conductRole)) : undefined;
+      const performance = /\bunder[- ]?perform(?:ance|ing)\b|\bperform[a-z]*\b|\bnumbers\b|\bgoals?\b|\bsales\b/i.test(requestWords) || new RegExp(accountMetric().source, "i").test(requestWords);
+      const fits = topicHeadings(requestWords) ?? (performance && conduct ? [conduct] : null);
+      return { reason_code: "msb_not_said", error: `"${conductTopic.label}" is cited only when the manager says it, and these words do not.${fits ? ` Propose the card again with policy "${fits[0]}"${performance ? ` (sales or performance below target is the ${conductRole})` : ""}.` : " Propose the card again with the heading that fits what happened."}`, ...(fits ? { fits_headings: fits } : {}) };
+    }
   }
   /*
    * THE OFFENSE THE MANAGER NAMED IS THE ACCOUNT, AND THE POLICY HINT (QA, 17 Nov 2026; the 266 re-run on train 3, c019:
