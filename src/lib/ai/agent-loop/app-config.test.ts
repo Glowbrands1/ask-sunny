@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 vi.mock("server-only", () => ({}));
 
 import { appConfig, setAppConfigForTests, SUNNY_CONFIG, type AppConfig } from "./app-config";
-import { citesMustSee, namesMustSee, saysMustSee } from "./policy-fit";
+import { citesConductTopic, citesMustSee, namesMustSee, saysConductTopic, saysMustSee } from "./policy-fit";
 import { agentLoopRules, agentLoopSystem } from "./prompt";
 import { agentLoopTools } from "./run";
 import { rulesBookText } from "./rules-book";
@@ -260,6 +260,11 @@ import { rulesBookText } from "./rules-book";
  * Re-taken on purpose on 28 Nov 2026 (the owner, about Manager Resources: "hide this to everyone since i think all
  * inside are placeholders"): read_manager_resources left the tool list, Manager resources left the readable-pages line,
  * and the videos rule lost its Manager Resources half. Nothing else changed.
+ *
+ * Re-taken on purpose on 8 Dec 2026 (HR's test; the business owner, 3 Dec 2026): MSB / must see behaviors is the
+ * Standards of Conduct with no page and no policy manual, never "Other — Must See Behaviors" (the policy ruling line,
+ * and Must See Behaviors left the Other topics); the must_see_behaviors note left the outline line; and one rule says
+ * a policy the manager names for the card on screen goes on the card. Nothing else changed.
  */
 
 const fixture = (name: string): string => readFileSync(new URL(`./__fixtures__/${name}`, import.meta.url), "utf8");
@@ -405,17 +410,23 @@ describe("app config: another company's content in the rules book (Phase 1 of th
 });
 
 describe("app config: the policy guards' headings (Phase 1 of the loop port)", () => {
-  it("Sunny's guards check the headings and the Must See Behaviors ruling the code used", () => {
+  /*
+   * Changed on purpose (HR's test, 8 Dec 2026; the business owner, 3 Dec 2026): Must See Behaviors is no longer a
+   * said-only "Other" topic. It is the conduct topic: an MSB corrective action cites the Standards of Conduct.
+   */
+  it("Sunny's guards check the headings, and Must See Behaviors is the Standards of Conduct", () => {
     expect(SUNNY_CONFIG.policyGuards.headings).toEqual({ attendance: "Attendance", lateOpening: "Late Opening", conduct: "Standards of Conduct" });
-    expect(citesMustSee("Other — Must See Behaviors")).toBe(true);
-    expect(citesMustSee("Other — MSB")).toBe(true);
-    expect(saysMustSee("verbal for her MSBs")).toBe(true);
-    expect(namesMustSee("must see behaviors were missed")).toBe(true);
-    expect(saysMustSee("she was late")).toBe(false);
+    expect(SUNNY_CONFIG.policyGuards.saidOnlyOther).toBeNull();
+    expect(citesMustSee("Other — Must See Behaviors")).toBe(false);
+    expect(citesConductTopic("Other — Must See Behaviors")).toBe(true);
+    expect(citesConductTopic("Other — MSB")).toBe(true);
+    expect(saysConductTopic("verbal for her MSBs")).toBe(true);
+    expect(saysConductTopic("must see behaviors were missed")).toBe(true);
+    expect(saysConductTopic("she was late")).toBe(false);
   });
 
   it("a company with no said-only Other topic switches those guards off", () => {
-    setAppConfigForTests({ ...FAKE, policyGuards: { headings: { attendance: null, lateOpening: null, conduct: null }, saidOnlyOther: null } });
+    setAppConfigForTests({ ...FAKE, policyGuards: { headings: { attendance: null, lateOpening: null, conduct: null }, saidOnlyOther: null, conductTopic: null } });
     expect(citesMustSee("Other — Must See Behaviors")).toBe(false);
     expect(saysMustSee("MSB")).toBe(false);
     expect(namesMustSee("must see behaviors")).toBe(false);
