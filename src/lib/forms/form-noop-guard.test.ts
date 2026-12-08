@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 vi.setConfig({ testTimeout: 30_000 });
 
 import { UNCHANGED_FORM_REPLY, UPDATED_VALUE_MAX, updatedLines, updatedValue } from "./form-diff-reply";
-import { applyPatch, copiesMessage, type FormDraft, type FormPatch, type PatchRules } from "./form-reducer";
+import { applyPatch, copiesMessage, readsAsRequest, type FormDraft, type FormPatch, type PatchRules } from "./form-reducer";
 import type { InstanceValueRow, LoadedInstance } from "./instances";
 
 /**
@@ -195,7 +195,10 @@ describe("the one writer: the rules on the tool, patch, revision and correction 
     });
   }
 
-  it("the whole patch is refused when one op is a same value (all or nothing)", async () => {
+  it("a value restated beside a real change is passed over, and the change is written (whole_patch on every path)", async () => {
+    // On purpose (Pau, 8 Dec 2026): this test said the whole patch is refused when one op restates a value. The 7 Dec
+    // replay run with the guard on showed that loses real edits: "make it about being late" sets Other's topic and
+    // restates its ticked box, and the new topic was thrown away. A patch where nothing changes is still refused (above).
     const { writeFormEdits } = await import("./form-write");
     guard(true);
     const result = await writeFormEdits(
@@ -206,10 +209,42 @@ describe("the one writer: the rules on the tool, patch, revision and correction 
       ],
       { path: "tool", actorId: "qa", latest: "add that she also skipped the opening checklist" },
     );
-    expect(result.handoff).toBe("refused");
-    expect(result.refused).toEqual([{ key: "coaching_topics", reason: "same_value" }]);
-    expect(rows.calls).toEqual([]);
+    expect(result.handoff).toBe(null);
+    expect(result.refused).toEqual([]);
+    expect(result.changed.map((change) => change.key)).toEqual(["coaching_details"]);
   });
+
+  it('"make it a written and yes payroll $25", its shape on the Coaching Form: a value restated in the patch is passed over, the real change written beside it (a derived op) is saved', async () => {
+    // The 7 Dec replay run (nov16-edit-already-set-level-payroll-amount): the level went through the patch and the
+    // amount beside it (a derived op), so "whole_patch" saw no change and the $25 was thrown away with the turn.
+    const { writeFormEdits } = await import("./form-write");
+    put("coaching_topics", ["store_tours"], "ai");
+    put("other_topic", "Missed monthly meeting", "ai");
+    guard(true);
+    const result = await writeFormEdits(
+      "inst-1",
+      [
+        { op: "set", field: "coaching_topics", value: ["store_tours"] },
+        { op: "set", field: "other_topic", value: "Being late", derived: true },
+      ],
+      { path: "tool", actorId: "qa", latest: "make it a written and yes payroll $25" },
+    );
+    expect(result.refused).toEqual([]);
+    expect(result.handoff).toBe(null);
+    expect(rows.list.find((row) => row.fieldKey === "other_topic")?.value).toBe("Being late");
+  });
+
+  for (const said of ["she also left 20 minutes early", "oswin marked a lotion order as picked up but the client hadn't come in yet"]) {
+    it(`"${said}": the manager's fact, added in her words, is written (a statement is not a request copied in)`, async () => {
+      const { writeFormEdits } = await import("./form-write");
+      guard(true);
+      const fact = said[0]!.toUpperCase() + said.slice(1) + ".";
+      const result = await writeFormEdits("inst-1", [{ op: "append", field: "coaching_details", value: fact }], { path: "tool", actorId: "qa", latest: said });
+      expect(result.handoff).toBe(null);
+      expect(result.refused).toEqual([]);
+      expect(rows.list.find((row) => row.fieldKey === "coaching_details")?.value).toContain(fact);
+    });
+  }
 
   it("a real tool edit is written as before with the guard on", async () => {
     const { writeFormEdits } = await import("./form-write");
@@ -301,6 +336,15 @@ describe("the one writer: the rules on the tool, patch, revision and correction 
 });
 
 /* --------------------------------------------------------------- reply --- */
+
+describe("readsAsRequest: copies_message is for a request copied in, not the manager's own fact", () => {
+  it.each([SF_S11, "make it sound more professional", "add that she also skipped the opening checklist", "please put that in the observation", "can u change it to a written"])("%s → a request", (said) => {
+    expect(readsAsRequest(said)).toBe(true);
+  });
+  it.each(["she also left 20 minutes early", "oswin marked a lotion order as picked up but the client hadn't come in yet", "Jane was short at the register by $25 at close"])("%s → a fact", (said) => {
+    expect(readsAsRequest(said)).toBe(false);
+  });
+});
 
 describe("the reply from the saved diff", () => {
   const labels = { observation: "Observation of Offense", offense_type: "Type of Offense", other_offense: "Other" };

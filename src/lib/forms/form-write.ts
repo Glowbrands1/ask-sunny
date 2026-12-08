@@ -296,7 +296,12 @@ export function presetRules(loaded: LoadedInstance, ops: readonly FormEditOp[], 
    * payroll correction (qa-oct21-audit, Issue 4).
    */
   const correction = rules.path === "correction" || rules.path === "reopen";
-  const refuseSameValue = !correction ? true : (rules.syncPlan?.after.length ?? 0) > 0 ? false : "whole_patch";
+  /*
+   * Every path (Pau, 8 Dec 2026, from the 7 Dec replay run with the guard on): the tool and patch paths restate
+   * values beside the real change too — "make it about being late" sets Other's topic and restates its ticked box —
+   * and refusing the restated box handed off the whole turn, so the new topic was lost. Until then: `true` there.
+   */
+  const refuseSameValue = correction && (rules.syncPlan?.after.length ?? 0) > 0 ? false : "whole_patch";
   return { ...preset, patchRules: { ...preset.patchRules, refuseSameValue, copiesMessage: rules.latest ?? "" } };
 }
 
@@ -595,6 +600,15 @@ export async function writeFormEdits(instanceId: string, ops: readonly FormEditO
       }
     }
     derivedChanges.push({ key: op.field, before: field?.value ?? "", after: value });
+  }
+
+  /*
+   * FORM_EDIT_NOOP_GUARD_ENABLED (Pau, 8 Dec 2026, from the 7 Dec replay run): "whole_patch" reads the whole turn, the
+   * ops written beside the patch included. "make it a written and yes payroll $25" on a Written with $15 restates the
+   * level (patch) and changes the amount (written beside it): the restated level is not a refusal, the amount is saved.
+   */
+  if (patchRules.refuseSameValue === "whole_patch" && derivedChanges.length > 0) {
+    for (let index = refused.length - 1; index >= 0; index -= 1) if (refused[index]!.reason === "same_value") refused.splice(index, 1);
   }
 
   /* 4. all or nothing */
