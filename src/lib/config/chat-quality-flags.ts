@@ -343,6 +343,17 @@ export function priorOnFileOnCardEnabled(): boolean {
 }
 
 /**
+ * PRIOR_ACTIONS_ONLY_STATED_ENABLED (port of Ask Bubbles d1840b1; HR's own chats there, audited 8 Dec 2026; default off;
+ * same flag in both apps): "under prior coaching remove all and only list JBA Policy Manual 9-1-25" left every form on
+ * file on the card. With the flag on, propose_form's prior_actions_only_evidence (the manager's words, this message,
+ * checked by code) makes Prior actions exactly the steps given: no form on file is added back (`agent-loop/tools.ts`).
+ * Off, as before.
+ */
+export function priorActionsOnlyStatedEnabled(): boolean {
+  return envFlag("PRIOR_ACTIONS_ONLY_STATED_ENABLED");
+}
+
+/**
  * EXIT_ALL_FIELDS_REQUIRED_ENABLED (Pau, 25 Nov 2026; default off; same flag in both apps): "On the Exit Form, can the
  * parameters be set so that every field must be completed or the form will not submit to HR?" On: the exit form is
  * held to `blankBeforeSubmission` at Finalize and "Finalize and send for approval" even while ALL_FIELDS_REQUIRED_ENABLED

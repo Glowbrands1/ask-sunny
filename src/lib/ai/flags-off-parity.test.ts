@@ -750,9 +750,10 @@ const NEW_FLAGS = [
   "OPEN_FORMS_IN_CHAT_ENABLED",
   // Silent-failure scan (2 Dec 2026; default off): SIGNED_DAY_NOT_FORM_DATE.
   "SIGNED_DAY_NOT_FORM_DATE_ENABLED",
-  // HR's own chats, audited (8 Dec 2026; default off): FORM_NAME_LAST_WORD, ROLE_SLASH_SALON.
+  // HR's own chats, audited (8 Dec 2026; default off): FORM_NAME_LAST_WORD, ROLE_SLASH_SALON, PRIOR_ACTIONS_ONLY_STATED.
   "FORM_NAME_LAST_WORD_ENABLED",
   "ROLE_SLASH_SALON_ENABLED",
+  "PRIOR_ACTIONS_ONLY_STATED_ENABLED",
 ] as const;
 
 const PROTECTED = [

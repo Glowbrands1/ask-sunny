@@ -54,6 +54,7 @@ import {
   retrievalRecallEnabled,
   priorFormsUpToTodayEnabled,
   priorOnFileOnCardEnabled,
+  priorActionsOnlyStatedEnabled,
   typedEmployeeEveryCardEnabled,
   adminCardAsksSalonEnabled,
   loopCardCitesConductLineEnabled,
@@ -4320,6 +4321,7 @@ export async function proposeForm(
     job_title_evidence?: unknown;
     template_key?: unknown;
     form_asked_evidence?: unknown;
+    prior_actions_only_evidence?: unknown;
     instead_of_asked?: unknown;
     employee_id?: unknown;
     employee_name?: unknown;
@@ -5814,7 +5816,16 @@ export async function proposeForm(
    * said": the manager's quote does not hold their dates.
    */
   const listedDates = priorActionsListed ? readDates(priorActionsListed) : [];
-  const onFileToAdd = !priorOnFileOnCardEnabled() ? [] : priorsOnFile.filter((prior) => {
+  /*
+   * PRIOR_ACTIONS_ONLY_STATED_ENABLED (port of Ask Bubbles d1840b1; HR's own chats there, 17 and 20 Nov 2026, audited 8 Dec
+   * 2026): "under prior coaching remove all and only list JBA Policy Manual 9-1-25" left the forms on file on the card,
+   * added back above. When the manager's message says the list is replaced (prior_actions_only_evidence, a quote of THIS
+   * message, checked by code), Prior actions are exactly the steps given: no form on file is added back. The model reads
+   * the meaning; code checks only that the words are the manager's, this turn.
+   */
+  const priorActionsOnlyStated = priorActionsOnlyStatedEnabled() && Boolean(priorActionsListed) &&
+    verifyEvidence(input.prior_actions_only_evidence, identifiedTurns(context.history as ChatMessage[], context.question, context.questionMessageId), { thisTurnOnly: true }).ok;
+  const onFileToAdd = !priorOnFileOnCardEnabled() || priorActionsOnlyStated ? [] : priorsOnFile.filter((prior) => {
     const iso = onFileDateOf(prior);
     if (iso === null) return true;
     return !listedDates.some((held) => sameDate(held, { month: Number(iso.slice(5, 7)), day: Number(iso.slice(8, 10)), year: Number(iso.slice(0, 4)) }));
