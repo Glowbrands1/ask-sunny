@@ -379,17 +379,19 @@ describe("FORM_EDIT_NOOP_GUARD_ENABLED: a tool op that changes nothing", () => {
     expect(model.revisionCalls).toBe(1);
   });
 
-  it("a same-value tick beside a real append: refused whole, the old chain's revision answers from the saved diff", async () => {
+  it("a same-value tick beside a real append: the tick is passed over, the append is written, the reply is the saved diff", async () => {
+    // Changed on purpose (Pau, 8 Dec 2026): this test said the whole edit is refused when one op restates a value. The
+    // 7 Dec replay run with the guard on showed that loses real edits ("make it about being late" restating the Other
+    // box lost the new topic), so a same value is refused only when nothing in the edit changes ("whole_patch").
     const thread = await janeDraft();
     model.next = {
       text: "Done.",
       tool: { ops: [{ op: "set", field: "warning_type", value: [] }, { op: "append", field: "observation", value: "she Must Practice the sanitizing checklist every shift." }] },
     };
-    model.revision = { values: { observation: OBSERVATION_AFTER[0]!.replace("was late to open", "arrived late to open") } };
     const reply = await thread.say(CA_CHAIN[5]);
-    expect(await lastTrace()).toMatchObject({ handoff: "refused", refused: [{ key: "warning_type", reason: "same_value" }] });
-    expect(values(thread.id).observation).not.toContain("sanitizing");
-    expect(reply.content).toBe("Updated: Observation of Offense: Observed: Jane Doe arrived late to open on October 20, 2026. Expectation: Jane…");
+    expect(await lastTrace()).toMatchObject({ handoff: null, applied: ["observation"] });
+    expect(values(thread.id).observation).toContain("sanitizing checklist every shift.");
+    expect(reply.content).toMatch(/^Updated: Observation of Offense: /);
     expect(reply.formUpdate).toEqual({ instanceId: thread.id, updated: ["observation"] });
   });
 });

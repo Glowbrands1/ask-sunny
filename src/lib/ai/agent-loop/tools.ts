@@ -4452,8 +4452,7 @@ export async function proposeForm(
    */
   if (blankTemplatePreviewEnabled() && !effects.proposal && blankTemplateAsked(context.question, input)) {
     return {
-      reason_code: "blank_template_asked",
-      error: "The manager asked to see a blank form (or its template), for nobody. Propose no card and never ask who the form is for: call read_forms_guide with blank true and form, and show the form's sections and lines it returns.",
+      reason_code: "blank_template_asked", error: "The manager asked to see a blank form (or its template), for nobody. Propose no card and never ask who the form is for: call read_forms_guide with blank true and form, and show the form's sections and lines it returns.",
     };
   }
   const key = templateKeyForRequest(context.question, typeof input.template_key === "string" ? input.template_key.trim() : "");
@@ -4737,15 +4736,13 @@ export async function proposeForm(
     const asked = subject.exitRequestName(withoutMessageIdTags(context.question), read.kind === "read" ? read.roster.map(displayName) : []);
     if (asked && !names.some((name) => subject.sameRequestedPerson(asked, name))) {
       return {
-        reason_code: "exit_subject_is_request_name", request_name: asked,
-        error: `The manager asked for the ${template.name} for ${asked} ("exit … for ${asked}"); ${employee.name} is someone else in their story. No card was made. Propose the ${template.name} for ${asked} (employee_name "${asked}", or their employee_id from find_staff), never for ${employee.name}.`,
+        reason_code: "exit_subject_is_request_name", request_name: asked, error: `The manager asked for the ${template.name} for ${asked} ("exit … for ${asked}"); ${employee.name} is someone else in their story. No card was made. Propose the ${template.name} for ${asked} (employee_name "${asked}", or their employee_id from find_staff), never for ${employee.name}.`,
       };
     }
     if (!asked && subject.onlyAfterATitle(names, managerTurns(context))) {
       const who = await askWhoFor(context, template, effects);
       return {
-        reason_code: "exit_subject_is_a_title_mention", ask_exactly: who.ask_exactly,
-        error: `${employee.name} is named in the manager's words only after a title (a manager in the story), never as the person leaving. No card was made. Propose the ${template.name} for the person who is leaving; if that is unclear, end your reply with ask_exactly, exactly, once.`,
+        reason_code: "exit_subject_is_a_title_mention", ask_exactly: who.ask_exactly, error: `${employee.name} is named in the manager's words only after a title (a manager in the story), never as the person leaving. No card was made. Propose the ${template.name} for the person who is leaving; if that is unclear, end your reply with ask_exactly, exactly, once.`,
       };
     }
   }
@@ -6128,9 +6125,8 @@ export async function proposeForm(
     const said = `${ownRequestWords}\n${withoutMessageIdTags(context.question)}`;
     if (termWord(said) && !saysResignationWord(said)) {
       return {
-        reason_code: "exit_type_unclear", missing_input: "exit_type",
+        reason_code: "exit_type_unclear", missing_input: "exit_type", error: `The manager's words for this exit carry a termination word ("term", "involuntary", "terminate" …) and no resignation word, and the card was proposed as a resignation. No card was made. If their words say it is a termination, propose again with exit_type "termination"; otherwise end your reply with ask_exactly, exactly, once.`,
         ask_exactly: `Is this a termination or a resignation for ${employee.name}?`,
-        error: `The manager's words for this exit carry a termination word ("term", "involuntary", "terminate" …) and no resignation word, and the card was proposed as a resignation. No card was made. If their words say it is a termination, propose again with exit_type "termination"; otherwise end your reply with ask_exactly, exactly, once.`,
       };
     }
   }
