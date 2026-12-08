@@ -5523,6 +5523,17 @@ export function formNameCloseSpellingEnabled(): boolean {
 }
 
 /**
+ * FORM_NAME_LAST_WORD_ENABLED (HR's own chats, audited 8 Dec 2026; default off; same flag in both apps): "create a
+ * transfer form" and "create a transfer form for <P>" were answered "There's no transfer form in the forms library" — the
+ * Position Transfer Form is in it. A form of two or more words answers to its name's last word ("Transfer") when no other
+ * form in the library has that word (`agent-loop/tools.ts` quoteNamesForm, given the library). Off, as before.
+ */
+export function formNameLastWordEnabled(): boolean {
+  return envFlag("FORM_NAME_LAST_WORD_ENABLED");
+}
+
+
+/**
  * OPEN_FORM_STATE_IN_LOOP_ENABLED (QA's silent-failure scan, 29 Nov 2026; default off; same flag in both apps): the
  * manager finalized <P>'s 11/28 Coaching Form, and the loop went on saying "The Coaching Form for <P> above (dated
  * 11/28) is still open — press Create", then "you already have an open Coaching Form draft … only one draft per
