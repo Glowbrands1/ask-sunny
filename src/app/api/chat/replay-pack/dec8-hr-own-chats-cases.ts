@@ -16,6 +16,10 @@ import { lastResult, loopStandIn, type LoopDecision, type LoopView } from "./loo
  *    forms library. The forms you can create are …". "create a transfer form for <P>" (25 Nov, 17:41): "There's no
  *    transfer form in the forms library …", and no card. The Position Transfer Form is in the library; its names were
  *    "Position Transfer Form", "Position Transfer" and "PT" only. (FORM_NAME_LAST_WORD_ENABLED.)
+ *
+ * 2. "create offer letter for <P> for asd / kearney at 16/hr" (7 Dec, 21:17): "I've started the Assistant Salon Director
+ *    offer letter for <P>. To finish it, I need: - Location - Start date - …". She had named Kearney; "<role> / <salon>"
+ *    was not read as a place. (ROLE_SLASH_SALON_ENABLED.)
  */
 
 const REPORT_TRANSFER = "HR's own chat, 25 Nov 2026 (audited 8 Dec 2026): \"create a transfer form for <P>\" — \"There's no transfer form in the forms library. The forms you can create are …\", and no card";
@@ -23,6 +27,9 @@ const REPORT_TRANSFER = "HR's own chat, 25 Nov 2026 (audited 8 Dec 2026): \"crea
 /* Invented; not on the directory. */
 const WREN: DirectoryRow = { id: "e-wren-halloway", firstName: "Wren", lastName: "Halloway", preferredFirstName: null, employmentStatus: "active", salonIds: ["loc-0309"], positionName: "Tanning Consultant" };
 
+const REPORT_OFFER = "HR's own chat, 7 Dec 2026 (audited 8 Dec 2026): \"create offer letter for <P> for asd / kearney at 16/hr\" — \"To finish it, I need: - Location - Start date …\"; she had named the salon";
+const OFFER = "create offer letter for Marlo Dresner for asd / kearney at 16/hr";
+const EVERY_SALON = { level: "global", primaryAreaId: null, alsoCoversAreaIds: [] };
 
 const TRANSFER_BARE = "create a transfer form";
 const TRANSFER_FOR = "create a transfer form for Wren Halloway";
@@ -72,6 +79,30 @@ export const DEC8_HR_OWN_CHATS_CASES: ReplayCase[] = [
       const reply = await thread.say(TRANSFER_BARE);
       expect(reply.content).not.toMatch(NO_TRANSFER);
       expect(reply.content).toMatch(/Who is the Position Transfer Form for\?/);
+    },
+  },
+  {
+    id: "dec8-hr-offer-letter-role-slash-salon",
+    title: "\"create offer letter for <P> for asd / kearney at 16/hr\": the ASD letter's card at NE Kearney, and Location is never asked",
+    report: REPORT_OFFER,
+    status: { open: "ROLE_SLASH_SALON_ENABLED is off in production: \"asd / kearney\" names no salon, so the card has no location" },
+    fixFlags: ["ROLE_SLASH_SALON_ENABLED"],
+    async run(t) {
+      if (skip(t)) return;
+      vi.setSystemTime(new Date("2026-12-07T21:17:00Z"));
+      t.directory([...STAFF]);
+      t.as("admin", EVERY_SALON);
+      t.loopModel!(loopStandIn((view): LoopDecision => {
+        const result = lastResult(view, "propose_form") as (Result & { still_needed?: { label: string }[] }) | null;
+        if (result?.card) return { text: `I've started the Assistant Salon Director offer letter for Marlo Dresner. To finish it, I need: ${(result.still_needed ?? []).map((field) => `- ${field.label}`).join(" ")}` };
+        if (result) return { text: result.ask_exactly ?? `refused: ${result.reason_code}` };
+        return { tool: "propose_form", input: { template_key: "asd-offer-letter", employee_name: "Marlo Dresner", form_asked_evidence: { message_id: lastId(view), quote: "offer letter" } } };
+      }));
+      const thread = t.thread();
+      const reply = await thread.say(OFFER);
+      expect(thread.proposal?.templateKey, reply.content).toBe("asd-offer-letter");
+      expect(thread.proposal?.locationId, `the salon she named was not read:\n${reply.content}`).toBe("loc-0309");
+      expect(reply.content).not.toMatch(/- Location\b/);
     },
   },
 ];

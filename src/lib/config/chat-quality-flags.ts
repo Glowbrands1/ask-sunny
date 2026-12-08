@@ -5532,6 +5532,15 @@ export function formNameLastWordEnabled(): boolean {
   return envFlag("FORM_NAME_LAST_WORD_ENABLED");
 }
 
+/**
+ * ROLE_SLASH_SALON_ENABLED (HR's own chat, 7 Dec 2026, audited 8 Dec 2026; default off): "create offer letter for <P> for
+ * asd / kearney at 16/hr" got an offer letter with no location and "Location" asked. A role abbreviation followed by "/"
+ * reads as "<role> at" for the salon readers (`forms/place-from-cue.ts`), so the place after it is the salon. Off, as
+ * before.
+ */
+export function roleSlashSalonEnabled(): boolean {
+  return envFlag("ROLE_SLASH_SALON_ENABLED");
+}
 
 /**
  * OPEN_FORM_STATE_IN_LOOP_ENABLED (QA's silent-failure scan, 29 Nov 2026; default off; same flag in both apps): the
