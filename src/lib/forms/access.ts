@@ -47,6 +47,8 @@ export interface FormsActor {
   id: string;
   /** The signed-in person's name, when the session has one. */
   displayName?: string;
+  /** The signed-in email, when the session has one (HR's tracking spreadsheet is shown by email: `hr-tracking-viewers.ts`). */
+  email?: string;
   role: Role | null;
   verified: boolean;
   /**
@@ -140,6 +142,7 @@ export async function authorizeForms(
     return {
       id: context.identity.subject,
       displayName: context.identity.displayName,
+      email: context.identity.email,
       role: context.identity.role,
       // The whole point of this remediation: the assignment travels with the
       // actor, so a form-creating path can check it.

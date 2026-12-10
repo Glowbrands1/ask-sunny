@@ -39,6 +39,7 @@ import { ACTIVE_BRAND } from "@/lib/brand";
 import { mayUseEmployeeFormSearch, parseEmployeeSearchStatus, searchFormsByEmployee, type EmployeeFormSearch } from "@/lib/forms/employee-form-search";
 import { EmployeeFormSearchBox, EmployeeFormSearchResults } from "@/form-revisions/employee-form-search";
 import { HrTrackingUpload, type HrTrackingUploadStatus } from "@/features/forms/hr-tracking-upload";
+import { mayUseHrTrackingSheet } from "@/lib/forms/hr-tracking-viewers";
 import { hrTrackingStatus } from "@/lib/forms/hr-tracking-import";
 import { noteAppUsage } from "@/lib/analytics/app-usage";
 
@@ -173,7 +174,7 @@ export default async function FormMonitoringPage({
    * rows (`hr-tracking-import.ts`, `hr-tracking-read.ts`). Shown on the forms list and HR's Pending tab; a failed status
    * read shows the panel as not uploaded rather than hiding it.
    */
-  const hrTrackingOffered = mayUseEmployeeFormSearch(access.actor) && access.actor.verified === true && !siblingView && !approvedView && !employeeQuery;
+  const hrTrackingOffered = mayUseHrTrackingSheet(access.actor) && !siblingView && !approvedView && !employeeQuery;
   const hrTracking: HrTrackingUploadStatus | null = hrTrackingOffered ? await hrTrackingStatus().catch(() => null) : null;
 
   if (!access.noSalon && !employeeQuery) try {

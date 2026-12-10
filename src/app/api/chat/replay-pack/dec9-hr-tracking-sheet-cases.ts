@@ -1,6 +1,7 @@
 import { expect, vi } from "vitest";
 
 import { hrApprovalEnabled } from "@/lib/forms/hr-approval-rules";
+import { HR_TRACKING_SHEET_EMAILS } from "@/lib/forms/hr-tracking-viewers";
 
 import { KEARNEY, STAFF, type DirectoryRow, type ReplayCase, type ReplayContext } from "./cases";
 import { evidenceFrom, lastResult, loopStandIn, type LoopView } from "./loop-stand-in";
@@ -52,6 +53,32 @@ function asks(t: ReplayContext) {
   return () => (model.views.flatMap((view) => view.results.filter((result) => result.tool === "find_past_forms")).at(-1)?.output ?? {}) as Record<string, unknown>;
 }
 
+
+const ONLY_THEM = `Pau, 10 Dec 2026, on the spreadsheet panel: "make sure its only visible to those people in both apps"`;
+
+/** The replay's sign-in is qa-manager@example.test; HR_TRACKING_SHEET_EMAILS is set for this case only. */
+async function withViewerList<T>(list: string, run: () => Promise<T>): Promise<T> {
+  const before = process.env[HR_TRACKING_SHEET_EMAILS];
+  process.env[HR_TRACKING_SHEET_EMAILS] = list;
+  try {
+    return await run();
+  } finally {
+    if (before === undefined) delete process.env[HR_TRACKING_SHEET_EMAILS];
+    else process.env[HR_TRACKING_SHEET_EMAILS] = before;
+  }
+}
+
+async function hrApproverAsks(t: ReplayContext): Promise<Record<string, unknown>> {
+  vi.setSystemTime(new Date("2026-12-09T16:00:00Z"));
+  t.directory([...STAFF, WRENNA]);
+  onTheSheet(t);
+  t.addRows!("form_hr_approvers", [{ app_user_id: HR_ACCOUNT, revoked_at: null }]);
+  t.as("district_manager", GLOBAL, HR_ACCOUNT);
+  const result = asks(t);
+  await t.thread().say(ASKED);
+  return result();
+}
+
 export const DEC9_HR_TRACKING_SHEET_CASES: ReplayCase[] = [
   {
     id: "dec9-hr-tracking-sheet-hr-sees-the-earlier-verbal",
@@ -95,6 +122,33 @@ export const DEC9_HR_TRACKING_SHEET_CASES: ReplayCase[] = [
       const output = result();
       expect(output.hr_tracking_sheet, "a Salon Director was given HR's spreadsheet").toBeUndefined();
       expect(JSON.stringify(output)).not.toContain("late 3 times");
+    },
+  },
+  {
+    id: "dec10-hr-tracking-sheet-hr-approver-not-on-the-list-gets-none",
+    title: `${ONLY_THEM}: an HR approver and administrator whose email is not on the list asks "${ASKED}" and gets no line of HR's spreadsheet`,
+    report: ONLY_THEM,
+    status: "fixed",
+    fixFlags: FLAGS,
+    async run(t) {
+      if (!t.loopOn?.() || !hrApprovalEnabled()) return;
+      const output = await withViewerList("someone.else@example.test, another.person@example.test", () => hrApproverAsks(t));
+      expect(output.hr_tracking_sheet, "HR's spreadsheet reached someone who is not on the list").toBeUndefined();
+      expect(JSON.stringify(output)).not.toContain("late 3 times");
+    },
+  },
+  {
+    id: "dec10-hr-tracking-sheet-on-the-list-gets-it",
+    title: `${ONLY_THEM}: the same question from a sign-in on the list (any letter case) gets her verbal of 10/06/2026`,
+    report: ONLY_THEM,
+    status: "fixed",
+    fixFlags: FLAGS,
+    async run(t) {
+      if (!t.loopOn?.() || !hrApprovalEnabled()) return;
+      const output = await withViewerList("someone.else@example.test, QA-Manager@Example.test", () => hrApproverAsks(t));
+      const sheet = output.hr_tracking_sheet as { lines?: Record<string, unknown>[] } | undefined;
+      expect(sheet, "someone on the list did not get HR's spreadsheet").toBeDefined();
+      expect(sheet!.lines![0]).toMatchObject({ employee: NAME, date: "10/06/2026", level: "verbal" });
     },
   },
 ];
