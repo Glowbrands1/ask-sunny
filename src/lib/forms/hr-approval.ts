@@ -190,7 +190,8 @@ export async function sendForHrApproval(
   // Anyone the route let edit this draft may send it (owner, 23 Nov 2026); they are recorded as its sender.
 
   // ALL_FIELDS_REQUIRED_ENABLED: a blank Corrective Action history box is written "N/A" before the checks.
-  finalizePreflight(await fillNoPriorActionsFound(before, actor.id), options);
+  // FOLLOW_UP_DATE_REQUIRED_ENABLED: the follow-up date sent with the form is checked as Finalize checks it.
+  finalizePreflight(await fillNoPriorActionsFound(before, actor.id), { ...options, followUpDate });
 
   const now = new Date().toISOString();
   const { data, error } = await getSupabaseAdmin()

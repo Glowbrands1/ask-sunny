@@ -62,7 +62,9 @@ import {
   separatedCardKeepsDateEnabled,
   signedDayNotFormDateEnabled,
   parallelReadsEnabled,
+  followUpDateRequiredEnabled,
 } from "@/lib/config/chat-quality-flags";
+import { followUpAskLine, followUpRequiredKind } from "@/lib/forms/follow-up-required";
 import { correctedText } from "@/lib/forms/typo-match";
 import { typedEmployeeName } from "@/lib/forms/typed-employee-name";
 import { isTerminationLetter } from "@/lib/forms/termination-letter";
@@ -4474,6 +4476,13 @@ export async function proposeForm(
         },
         still_needed: offer.still_needed,
         note: offer.note,
+        /* FOLLOW_UP_DATE_REQUIRED_ENABLED (HR, 9 Dec 2026: "I would say 3 days"): the letter's follow-up date is the manager's to enter. */
+        ...(followUpDateRequiredEnabled()
+          ? (() => {
+              const followUp = followUpForCard({ corrective: false, formDate: offer.card.formDate ?? context.today, managerWords: context.question, today: context.today, managerSetsDate: { required: "offer", employeeName: offer.card.employeeName } });
+              return followUp?.date ? { follow_up_on_create: { date: followUp.date, say_exactly: followUp.line } } : { follow_up_not_set: { say_exactly: followUp?.line ?? followUpAskLine("offer", offer.card.employeeName) } };
+            })()
+          : {}),
       };
     }
   }
@@ -6785,8 +6794,17 @@ export async function proposeForm(
      * said on the card so the reply never denies a follow-up the saved form will have.
      */
     ...((() => {
-      const followUp = followUpForCard({ corrective, formDate: card.formDate ?? today, managerWords, today });
-      return followUp ? { follow_up_on_create: { date: followUp.date, say_exactly: followUp.line } } : {};
+      /*
+       * FOLLOW_UP_DATE_REQUIRED_ENABLED (HR, 9 Dec 2026): Create sets no default date. A date the manager stated is
+       * follow_up_on_create as before; a Corrective Action or exit card with none asks for the employee's next shift
+       * (follow_up_not_set), since Finalize refuses it without one.
+       */
+      const managerSetsDate = followUpDateRequiredEnabled()
+        ? { required: followUpRequiredKind({ templateKey: template.key }), employeeName: card.employeeName ?? employee.name }
+        : undefined;
+      const followUp = followUpForCard({ corrective, formDate: card.formDate ?? today, managerWords, today, ...(managerSetsDate ? { managerSetsDate } : {}) });
+      if (!followUp) return {};
+      return followUp.date ? { follow_up_on_create: { date: followUp.date, say_exactly: followUp.line } } : { follow_up_not_set: { say_exactly: followUp.line } };
     })()),
     ...(offRosterName ? await (async () => {
       const former = await formerEmployeeMatch(context.actor.scope, employee.name);
