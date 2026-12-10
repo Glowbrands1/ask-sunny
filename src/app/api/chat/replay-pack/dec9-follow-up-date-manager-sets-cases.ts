@@ -23,8 +23,6 @@ import { evidenceFrom, lastResult, loopStandIn, type LoopDecision, type LoopView
  */
 const REPORT = `HR, 9 Dec 2026: "the manager submitting either the corrective action or the exit form they should always be the one to put in the follow-up date"`;
 const FLAG = "FOLLOW_UP_DATE_REQUIRED_ENABLED";
-const OPEN = { open: "with the flag off, Create sets the form date + 7 days and Finalize takes a form with no follow-up date" };
-
 const QUILLA: DirectoryRow = { id: "e-dec9-quilla-marchetti", firstName: "Quilla", lastName: "Marchetti", preferredFirstName: null, employmentStatus: "active", salonIds: ["loc-0309"], positionName: "Tanning Consultant" };
 const CA_WORDS = "write up Quilla Marchetti for being late to her shift, $20 payroll deduct";
 const QUILLA_ASK = "Follow-up date: not set — enter Quilla's next scheduled shift.";
@@ -85,7 +83,7 @@ export const DEC9_FOLLOW_UP_DATE_MANAGER_SETS_CASES: ReplayCase[] = [
     id: "dec9-follow-up-date-manager-sets-ca-asks-then-finalize-refuses",
     title: `"${CA_WORDS}": no automatic follow-up date; the card asks for Quilla's next scheduled shift; Finalize with none is refused; a same-day date is filed`,
     report: REPORT,
-    status: OPEN,
+    status: "fixed", // Changed on purpose (10 Dec 2026): FOLLOW_UP_DATE_REQUIRED_ENABLED is on in Vercel production and production-flags.json.
     fixFlags: [FLAG],
     async run(t) {
       const thread = start(t);
@@ -144,7 +142,7 @@ export const DEC9_FOLLOW_UP_DATE_MANAGER_SETS_CASES: ReplayCase[] = [
     id: "dec9-follow-up-date-manager-sets-exit-asks-then-finalize-refuses",
     title: "\"create exit for Quilla Marchetti, last day worked 12/8, quit without notice\": the exit card asks for her next scheduled shift, and Finalize with no follow-up date is refused naming it",
     report: REPORT,
-    status: OPEN,
+    status: "fixed", // Changed on purpose (10 Dec 2026): FOLLOW_UP_DATE_REQUIRED_ENABLED is on in Vercel production and production-flags.json.
     fixFlags: [FLAG],
     async run(t) {
       const thread = start(t);
@@ -170,7 +168,7 @@ export const DEC9_FOLLOW_UP_DATE_MANAGER_SETS_CASES: ReplayCase[] = [
     id: "dec9-follow-up-date-manager-sets-offer-letter-three-days",
     title: "\"asd offer letter for Rowan Pell\": the offer letter card asks for a follow-up date \"usually within 3 days\", and Finalize with none is refused with that guidance",
     report: 'HR, 9 Dec 2026: "what will our guidance be to the managers for a follow-up date when it\'s an offer letter?" — "I would say 3 days."',
-    status: OPEN,
+    status: "fixed", // Changed on purpose (10 Dec 2026): FOLLOW_UP_DATE_REQUIRED_ENABLED is on in Vercel production and production-flags.json.
     fixFlags: [FLAG],
     async run(t) {
       const thread = start(t);
@@ -194,7 +192,7 @@ export const DEC9_FOLLOW_UP_DATE_MANAGER_SETS_CASES: ReplayCase[] = [
     id: "dec9-follow-up-date-manager-sets-coaching-not-affected",
     title: "\"coaching form for Quilla Marchetti, she was late to her shift, I'll follow up with her next week\": no automatic date, no question, and Finalize takes it without one (HR does not track coaching)",
     report: REPORT,
-    status: OPEN,
+    status: "fixed", // Changed on purpose (10 Dec 2026): FOLLOW_UP_DATE_REQUIRED_ENABLED is on in Vercel production and production-flags.json.
     fixFlags: [FLAG],
     async run(t) {
       const thread = start(t);
