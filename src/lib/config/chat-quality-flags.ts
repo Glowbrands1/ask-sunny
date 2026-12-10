@@ -343,6 +343,46 @@ export function priorOnFileOnCardEnabled(): boolean {
 }
 
 /**
+ * PRIOR_STATED_ONLY_ENABLED (Pau, 7 Dec 2026; decided; default off; same flag in both apps): "when a manager types prior
+ * actions ("previous coaching: ..."), ONLY those go on the card. Never add forms-on-file on top of them. Instead, ask one
+ * short question". On: a Corrective Action card whose manager stated prior actions holds those only, and the reply asks
+ * once about the forms on file ("There's also a Written CA from 10/12/2026 on file — add it?"); a form on file already
+ * offered is never added unasked. With no stated steps, PRIOR_ON_FILE_ON_CARD_ENABLED still decides. See
+ * `agent-loop/prior-on-file-choice.ts`.
+ */
+export function priorStatedOnlyEnabled(): boolean {
+  return envFlag("PRIOR_STATED_ONLY_ENABLED");
+}
+
+/**
+ * ON_FILE_REMOVE_CLEARS_ENABLED (Pau, 7 Dec 2026; default off; same flag in both apps): "Remove everything listed as on
+ * file" clears the forms on file from the card's Prior actions and they stay off (they are never added back unasked),
+ * and the reply says what Prior actions holds now. Off, PRIOR_ON_FILE_ON_CARD_ENABLED put them back on the next card.
+ */
+export function onFileRemoveClearsEnabled(): boolean {
+  return envFlag("ON_FILE_REMOVE_CLEARS_ENABLED");
+}
+
+/**
+ * SOFT_LINE_BREAK_JOINED_ENABLED (Pau, 7 Dec 2026; default off; same flag in both apps): a sentence the manager broke
+ * across lines ("<P> posted in⏎Woven asking if anyone could cover her shift …") is read as one sentence when the card's
+ * added facts are read, so the Issue never holds a fragment ("…; <P> posted in; …", a live Ask Bubbles card, 19 Nov 2026; port). See
+ * `forms/soft-line-breaks.ts`. Off, each line is read on its own, as before.
+ */
+export function softLineBreakJoinedEnabled(): boolean {
+  return envFlag("SOFT_LINE_BREAK_JOINED_ENABLED");
+}
+
+/**
+ * TERMINATION_FINALIZE_SENDS_TO_HR_WORDING_ENABLED (Pau, 7 Dec 2026; default off; same flag in both apps; the wording is
+ * Pau's decision): a termination card says that "Finalize and send for approval" is how HR approval is requested, instead
+ * of "Termination needs your DM/HR approval before you finalize." (`forms/termination-stated.ts` terminationApprovalLine).
+ */
+export function terminationFinalizeSendsToHrWordingEnabled(): boolean {
+  return envFlag("TERMINATION_FINALIZE_SENDS_TO_HR_WORDING_ENABLED");
+}
+
+/**
  * EXIT_ALL_FIELDS_REQUIRED_ENABLED (Pau, 25 Nov 2026; default off; same flag in both apps): "On the Exit Form, can the
  * parameters be set so that every field must be completed or the form will not submit to HR?" On: the exit form is
  * held to `blankBeforeSubmission` at Finalize and "Finalize and send for approval" even while ALL_FIELDS_REQUIRED_ENABLED
@@ -3135,7 +3175,7 @@ export function formNameFromRosterEnabled(): boolean {
  * holds the manager's whole latest message of 3 words or more
  * (`copies_message`, the overnight scan's sf-s11); both hand the turn off as
  * any refusal does. On a turn the edit tool was offered, the reply about the
- * form comes only from the saved diff ("Updated: <label>: <value>"), and an
+ * form comes only from the saved diff ("Changed <label> to "<value>"."), and an
  * empty diff says "I didn't change anything on the form. Tell me which part
  * to change and what it should say." See `forms/form-noop-reply.ts`. Needs
  * FORM_EDIT_SINGLE_WRITER_ENABLED: off unless both are on. Off, nothing
@@ -5582,6 +5622,105 @@ export function separatedCardKeepsDateEnabled(): boolean {
  */
 export function signedDayNotFormDateEnabled(): boolean {
   return envFlag("SIGNED_DAY_NOT_FORM_DATE_ENABLED");
+}
+
+/**
+ * EXIT_ADDRESS_BARE_LABEL_ENABLED (a district manager's report, owner Pau, 7 Dec 2026; default off; same flag in both
+ * apps): "… last day 12/12/26, address 12 Elm St" left the exit form's Permanent Address blank: the reader took an
+ * address only after "permanent / home / mailing / current address" or "address is / address:". On: "address" followed
+ * straight by a house number, and "lives at <house number> …", are read too, only when the words after it read as a
+ * street (a street word such as St, Ave, Rd, Ln, or a ZIP code). Off, as before.
+ */
+export function exitAddressBareLabelEnabled(): boolean {
+  return envFlag("EXIT_ADDRESS_BARE_LABEL_ENABLED");
+}
+
+/**
+ * EXIT_METHOD_VERBAL_TOLD_ENABLED (a district manager's report, owner Pau, 7 Dec 2026; default off; same flag in both
+ * apps): "She told her salon manager <B> she quits" filled no How Employee Resigned: "Verbal" was read only from
+ * "verbally" / "verbal notice", and only with RESIGN_METHOD_FOLLOWUP_ENABLED. On: "told <someone> (that) she / he / they
+ * quit(s) / was quitting / is resigning" and "said she quits" are the person's spoken resignation, "Verbal" (unless a more
+ * exact spoken channel, in person or phone call, is named). Off, as before.
+ */
+export function exitMethodVerbalToldEnabled(): boolean {
+  return envFlag("EXIT_METHOD_VERBAL_TOLD_ENABLED");
+}
+
+/**
+ * EXIT_REASON_FOR_PHRASE_ENABLED (a district manager's report, owner Pau, 7 Dec 2026; default off; same flag in both
+ * apps): "quit for better pay" left Reason for Resignation blank: after "quit for" the reader took only "a / another / a
+ * new / personal / family / health / medical …". On: "quit / resigned / leaving for better pay / more hours / higher pay /
+ * school / college / childcare …" is read too; "for <Name>", "for her", "for today", "for 2 weeks" never are. Off, as
+ * before.
+ */
+export function exitReasonForPhraseEnabled(): boolean {
+  return envFlag("EXIT_REASON_FOR_PHRASE_ENABLED");
+}
+
+/**
+ * EXIT_REQUEST_NAME_IS_SUBJECT_ENABLED (a district manager's report, owner Pau, 7 Dec 2026; default off; same flag in
+ * both apps): "create exit for <A>. She told her salon manager <B> she quits …" could make <B>'s exit card: the person is
+ * whatever the model passes, and <B> is named in the manager's words. On: on the exit form, when this message asks for it
+ * for a named person ("create / make / start / need an exit (form) for <A>", "termination / term for <A>") and the
+ * model passes someone else, no card: reason_code exit_subject_is_request_name tells it to propose for <A>. And a person
+ * whose every mention follows a title ("salon manager <B>", "SM <B>", "DM <B>") is never the exit form's subject unless
+ * the request names them. Off, as before.
+ */
+export function exitRequestNameIsSubjectEnabled(): boolean {
+  return envFlag("EXIT_REQUEST_NAME_IS_SUBJECT_ENABLED");
+}
+
+/**
+ * EXIT_TERM_SHORTHAND_ASKS_ENABLED (a district manager's report, owner Pau, 7 Dec 2026; default off; same flag in both
+ * apps): "create exit for <A>, involuntary term", "immediate term for <A> exit form", "exit form for <A> - term" must be a
+ * termination, or one plain question; never a resignation filed silently. On: an exit card the model makes as a
+ * resignation (or with no type) while the manager's words for this request carry a termination word (TERMINATION_WORD:
+ * "term", "involuntary", "terminate", "fired" …) and no resignation word (resign, quit, notice, two weeks, voluntary …)
+ * is not made; the reply asks "Is this a termination or a resignation for <A>?". And a quote's "involuntary" never names
+ * an option's "Voluntary" (in- / non- / un- is the opposite word, not a close spelling). Off, as before.
+ */
+export function exitTermShorthandAsksEnabled(): boolean {
+  return envFlag("EXIT_TERM_SHORTHAND_ASKS_ENABLED");
+}
+
+/**
+ * READ_VERB_NOT_CREATE_ENABLED (Pau, 7 Dec 2026; a district manager's report; default off; same flag in both apps): "look
+ * for the exit form for <P>" and "recall <P>'s forms" started a new card: the rules book named only open / edit / put up /
+ * pull up / show me as words that bring a form on file to the screen. On: a message that asks with a read verb for forms
+ * (look for, look up, search, recall, dig up, find, pull up, bring up, show me, get me, where is, do we have, any … on
+ * file) and with no word that asks to make one (`forms/read-not-create.ts`) never gets a card; propose_form refuses it
+ * (read_requested) and the model lists what find_past_forms has on file, and the rules book names those verbs. Off, as
+ * before.
+ */
+export function readVerbNotCreateEnabled(): boolean {
+  return envFlag("READ_VERB_NOT_CREATE_ENABLED");
+}
+
+/**
+ * NON_SALON_EMPLOYEE_NO_LOCATION_ENABLED (Pau, 7 Dec 2026; default off; same mechanism in both apps, the sibling's flag is
+ * NON_STORE_EMPLOYEE_NO_LOCATION_ENABLED): "A policy review for a non-store employee (corporate office) must not ask for a
+ * store." A card for someone who works at no salon was asked "Which salon is this about?" (an admin's and a global
+ * non-admin's card ask once), though nothing on the form can name one. On: the staff list carries Woven's non-salon marker
+ * (a primary location reviewed as `ignored`, such as Corporate, or one named Corporate / Home Office / Support Center;
+ * `employee-roster.ts`), and a global login's card for that person, or for someone the manager says works at the corporate
+ * or home office or at no salon (no_salon_evidence, or those words in the request), with no salon typed and none of theirs
+ * in scope, is filed with no salon: ready, never asked which salon, and the reply says so once (no_salon). Off, as before.
+ */
+export function nonSalonEmployeeNoLocationEnabled(): boolean {
+  return envFlag("NON_SALON_EMPLOYEE_NO_LOCATION_ENABLED");
+}
+
+/**
+ * BLANK_TEMPLATE_PREVIEW_ENABLED (Pau, 7 Dec 2026; default off; same flag in both apps): "'Show a blank <form>' must show
+ * the template without asking for an employee." "show me a blank policy review" was answered "Who is this Policy Review
+ * for?": no loop tool showed a blank template, so the model called propose_form. On: read_forms_guide takes blank: true
+ * and returns the one form's sections and field labels from its published template (and the template page's link for a
+ * login that may open it); the rules book says a blank form or a "<form> template" uses it, never propose_form and never
+ * a who-question; and propose_form refuses a blank/template request that names nobody (blank_template_asked) instead of
+ * asking who it is for. Off, as before.
+ */
+export function blankTemplatePreviewEnabled(): boolean {
+  return envFlag("BLANK_TEMPLATE_PREVIEW_ENABLED");
 }
 
 /**

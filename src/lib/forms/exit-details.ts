@@ -6,8 +6,11 @@ import {
   resignMethodFollowupEnabled,
   fieldLabelNotAQuestionEnabled,
   exitTypoWordsEnabled,
+  exitAddressBareLabelEnabled,
+  exitMethodVerbalToldEnabled,
+  exitReasonForPhraseEnabled,
 } from "@/lib/config/chat-quality-flags";
-import { ADDRESS_LABEL, ADDRESS_THROUGH_ZIP, ADDRESS_TO_END } from "./address-spans";
+import { ADDRESS_LABEL, ADDRESS_THROUGH_ZIP, ADDRESS_TO_END, BARE_ADDRESS_LABEL, STREET_SHAPE } from "./address-spans";
 
 import { JOIN } from "./bounded-context";
 import { editDistance } from "./typo-match";
@@ -481,6 +484,7 @@ function methodsIn(turn: string): string[] {
     }
   }
   if (resignMethodFollowupEnabled()) addVerbal(turn, found);
+  if (exitMethodVerbalToldEnabled()) addVerbalTold(turn, found);
   // "Emailed her resignation letter" is one email, not an email and a letter.
   if (found.includes("Email")) return found.filter((label) => label !== "Written letter");
   return found;
@@ -506,6 +510,33 @@ function addVerbal(turn: string, found: string[]): void {
   for (const sentence of statements(turn)) {
     for (const match of sentence.matchAll(VERBAL)) {
       if (negatedAt(sentence, match.index ?? 0)) continue;
+      found.push("Verbal");
+      return;
+    }
+  }
+}
+
+/*
+ * ============================================================================
+ * "SHE TOLD HER SALON MANAGER <B> SHE QUITS" — EXIT_METHOD_VERBAL_TOLD_ENABLED
+ * ============================================================================
+ *
+ * A district manager's report (7 Dec 2026): the person told someone, out loud, that they quit, and How Employee Resigned
+ * stayed blank ("verbally" was the only spoken word read). "told <someone> (that) she quits / was quitting / is
+ * resigning" and "said she quits" are a spoken resignation: "Verbal". Never when the words between say it went another
+ * way ("told me in a text she quits"), and a more exact spoken channel the manager also named (in person, phone call) is
+ * kept instead.
+ */
+const SHE_QUITS = String.raw`(?:that\s+)?(?:she|he|they)\s*(?:quits?|resign(?:s|ed)?|(?:'s|'re|\s+is|\s+are|\s+was|\s+were)\s+(?:quitting|resigning|leaving|done)|(?:\s+(?:would|will)\s+be|\s+was\s+going\s+to\s+be)\s+(?:quitting|resigning))\b`;
+const TOLD_QUITS = new RegExp(String.raw`\b(?:told|tells|telling)\s+((?:[^.;!?\n]{1,60}?\s+)?)${SHE_QUITS}|\b(?:said|says)\s+()${SHE_QUITS}`, "g");
+const OTHER_CHANNEL = /\b(?:text|texted|txt|e-?mail|voice ?mail|letter|writing|woven|message|messaged|dm|call|called|phone)\b/;
+
+function addVerbalTold(turn: string, found: string[]): void {
+  if (found.includes("Verbal") || found.includes("In person") || found.includes("Phone call")) return;
+  for (const sentence of statements(turn)) {
+    for (const match of sentence.matchAll(TOLD_QUITS)) {
+      if (negatedAt(sentence, match.index ?? 0)) continue;
+      if (OTHER_CHANNEL.test(match[1] ?? match[2] ?? "")) continue;
       found.push("Verbal");
       return;
     }
@@ -554,6 +585,17 @@ const REASON_START: { pattern: RegExp; keep: boolean }[] = [
 ];
 
 /*
+ * EXIT_REASON_FOR_PHRASE_ENABLED (a district manager's report, 7 Dec 2026): "quit for better pay" — after "quit for", a
+ * word that starts a reason, never a name ("for Dana"), a pronoun ("for her") or a time ("for today", "for 2 weeks").
+ */
+const REASON_FOR_PHRASE: { pattern: RegExp; keep: boolean } = {
+  pattern: new RegExp(
+    String.raw`\b${LEAVING}\s+for\s+(?=(?:better|more|higher|bigger|less|fewer|other|personal|family|health|medical|mental|school|college|childcare|child care|pay|money|scheduling|schedule|transportation)\b)`,
+  ),
+  keep: false,
+};
+
+/*
  * ============================================================================
  * "EDIT THE REASON FOR RESIGNATION TO: GOING BACK TO SCHOOL"
  * ============================================================================
@@ -580,7 +622,8 @@ function reasonIn(turn: string): string | null {
   const text = turn.replace(/[^\S\n]+/g, " ");
   const lower = text.toLowerCase();
   if (NO_REASON.test(lower)) return "No reason given.";
-  for (const { pattern, keep } of exitIntakeFixEnabled() ? [REASON_EDIT, ...REASON_START] : REASON_START) {
+  const starts = [...(exitIntakeFixEnabled() ? [REASON_EDIT] : []), ...REASON_START, ...(exitReasonForPhraseEnabled() ? [REASON_FOR_PHRASE] : [])];
+  for (const { pattern, keep } of starts) {
     const match = pattern.exec(lower);
     if (!match) continue;
     const from = keep ? match.index : match.index + match[0].length;
@@ -631,6 +674,14 @@ function addressIn(turn: string): string | null {
     const rest = turn.slice((match.index ?? 0) + match[0].length);
     const found = ADDRESS_THROUGH_ZIP.exec(rest) ?? ADDRESS_TO_END.exec(rest);
     if (found) return found[0].replace(/[\s,]+$/g, "").replace(/\s+/g, " ");
+  }
+  /* EXIT_ADDRESS_BARE_LABEL_ENABLED: "address 12 Elm St", "lives at 12 Elm St", only when it reads as a street. */
+  if (exitAddressBareLabelEnabled()) {
+    for (const match of turn.matchAll(BARE_ADDRESS_LABEL)) {
+      const rest = turn.slice((match.index ?? 0) + match[0].length);
+      const found = ADDRESS_THROUGH_ZIP.exec(rest) ?? ADDRESS_TO_END.exec(rest);
+      if (found && STREET_SHAPE.test(found[0].replace(/^\S+/, ""))) return found[0].replace(/[\s,]+$/g, "").replace(/\s+/g, " ");
+    }
   }
   return null;
 }

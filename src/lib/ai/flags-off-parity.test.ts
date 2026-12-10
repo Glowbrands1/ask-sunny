@@ -750,6 +750,13 @@ const NEW_FLAGS = [
   "OPEN_FORMS_IN_CHAT_ENABLED",
   // Silent-failure scan (2 Dec 2026; default off): SIGNED_DAY_NOT_FORM_DATE.
   "SIGNED_DAY_NOT_FORM_DATE_ENABLED",
+  // Pau, 7 Dec 2026 (default off): PRIOR_STATED_ONLY, ON_FILE_REMOVE_CLEARS.
+  "PRIOR_STATED_ONLY_ENABLED",
+  "ON_FILE_REMOVE_CLEARS_ENABLED",
+  "SOFT_LINE_BREAK_JOINED_ENABLED",
+  "TERMINATION_FINALIZE_SENDS_TO_HR_WORDING_ENABLED",
+  // Gap 5, a district manager (Pau, 7 Dec 2026; default off): READ_VERB_NOT_CREATE.
+  "READ_VERB_NOT_CREATE_ENABLED",
   // HR meeting (9 Dec 2026; default off): the manager puts in the follow-up date (no automatic date; Finalize asks for it).
   "FOLLOW_UP_DATE_REQUIRED_ENABLED",
   // Google review figures changed after November closed (two District Managers and a Regional Director, 10 Dec 2026; default off).

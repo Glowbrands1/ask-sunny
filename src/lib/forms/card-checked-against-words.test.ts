@@ -365,3 +365,26 @@ describe("CARD_CHECKED_AGAINST_WORDS_ENABLED: an account in the turn after the n
   });
 });
 
+
+describe("SOFT_LINE_BREAK_JOINED_ENABLED: a sentence broken across lines is never a fragment (a live Ask Bubbles card, 19 Nov 2026; port)", () => {
+  // The manager's message as it was sent, the line break after "posted in" included; the people invented.
+  const live = {
+    turns: [
+      "create a written ca for Marnie Holloway.",
+      "Marnie posted in\nWoven asking if anyone could cover her shift due to a family emergency. The salon director instructed Marnie through Woven to call management regarding her absence. Instead of calling, Marnie sent a text message to the salon director at 2:43 PM. Marnie's shift was never covered.",
+    ],
+    roster: ROSTER,
+  };
+  afterEach(() => vi.unstubAllEnvs());
+
+  it("off (production today): the Issue gains the fragment \"Marnie posted in\"", () => {
+    expect(addedFacts("Marnie's shift was never covered", "Marnie Holloway", live)).toContain("Marnie posted in");
+  });
+
+  it("on: the whole sentence is the added fact, never \"posted in\" alone", () => {
+    vi.stubEnv("SOFT_LINE_BREAK_JOINED_ENABLED", "true");
+    const added = addedFacts("Marnie's shift was never covered", "Marnie Holloway", live);
+    expect(added).not.toContain("Marnie posted in");
+    expect(added.join("; ")).toMatch(/Marnie posted in Woven asking if anyone could cover her shift due to a family emergency/);
+  });
+});

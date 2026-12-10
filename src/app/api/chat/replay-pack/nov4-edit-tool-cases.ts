@@ -110,6 +110,7 @@ export const NOV4_EDIT_TOOL_CASES: readonly ReplayCase[] = [
         expect(reply.formUpdate?.updated).toEqual(["observation"]);
         expect(t.values(id).observation ?? "").toMatch(/she Must Practice the sanitizing checklist every shift\.$/);
         expect(t.values(id).observation ?? "", "the first name was dropped").toMatch(/\bJane Doe\b/);
+        // Pau, 10 Dec 2026: "Changed … to …" with FORM_EDIT_NOOP_GUARD_ENABLED on or off.
         expect(reply.content).toMatch(/^Changed Observation of Offense to "/);
         expect(reply.content, "the tool's text was shown").not.toContain("I added that");
         // One model call: the main one; no revision, no draft.

@@ -263,7 +263,7 @@ export async function prepareFormEditTool(input: {
         }
         trace.applied = result.changed.map((change) => change.key);
         edited = {
-          // FORM_EDIT_NOOP_GUARD_ENABLED (Step 4): "Updated: <label>: <value>" per saved change.
+          // FORM_EDIT_NOOP_GUARD_ENABLED (Step 4): "Changed <label> to "<value>"." per saved change, option labels shown.
           content: formEditNoopGuardEnabled()
             ? updatedLines(result.changed, labels, (await import("./form-noop-reply")).optionLabelsOf(loaded))
             : replyFromDiff({ changed: result.changed }, labels),

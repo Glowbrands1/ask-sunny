@@ -89,6 +89,9 @@ const KNOWN = new Set([
   // Added on purpose (Pau, 21 Nov 2026; FORM_TOPIC_SEARCH_ENABLED off): find_past_forms asked for forms by topic alone
   // says plainly that searching by topic is not available yet.
   "topic_search_off",
+  // Added on purpose (Pau, 7 Dec 2026; READ_VERB_NOT_CREATE_ENABLED): "look for the exit form for <P>" / "recall <P>'s
+  // forms" asks for forms on file; propose_form makes no card and the model lists them with find_past_forms.
+  "read_requested",
   // Added on purpose (port of Ask Bubbles #1111, board f099 on the loop): the form the manager asked for by its title is
   // another library form, or no form in the library; never a silent swap.
   "form_asked_is_another", "form_not_in_library",
@@ -110,8 +113,11 @@ const KNOWN = new Set([
   // Added on purpose (QA's silent-failure scan, 29 Nov 2026; ONE_CARD_PER_INCIDENT_ENABLED): a second card this turn for the
   // same person and form, another incident by its dates, is refused and offered next.
   "one_card_another_incident",
+  // Added on purpose (Pau, 7 Dec 2026; BLANK_TEMPLATE_PREVIEW_ENABLED, EXIT_REQUEST_NAME_IS_SUBJECT_ENABLED,
+  // EXIT_TERM_SHORTHAND_ASKS_ENABLED): "show a blank <form>" makes no card; an exit card for someone else in the story
+  // than the person the request names, or a name met only after a title; an exit with a termination word filed as a resignation.
+  "blank_template_asked", "exit_subject_is_request_name", "exit_subject_is_a_title_mention", "exit_type_unclear",
 ]);
-
 /** A line that returns a refusal: `error:` followed by a string, a template or a named message (not `error: Boolean(...)`). */
 const REFUSAL = /\berror:\s*(?:["`]|[A-Z][A-Z_]+\b)/;
 

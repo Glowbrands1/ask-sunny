@@ -17,8 +17,8 @@ import type { LoadedInstance } from "./instances";
  * the form comes only from what the saved form shows changed — the open form
  * read before the turn and again after it (`snapshotDiff`) — whichever path
  * wrote: the tool itself (`form-edit-tool.ts`), or the old chain it handed off
- * to (the redraft, the same-form copy, the revision). One "Updated: <label>:
- * <value>" line per real change; nothing changed, "I didn't change anything
+ * to (the redraft, the same-form copy, the revision). One "Changed <label> to
+ * "<value>"." line per real change; nothing changed, "I didn't change anything
  * on the form. Tell me which part to change and what it should say."
  * (`updatedLines`). The path's own words are never kept beside an edit.
  *

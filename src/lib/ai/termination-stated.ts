@@ -1,6 +1,7 @@
 import { terminationStatedTicksEnabled } from "@/lib/config/chat-quality-flags";
 import {
   TERMINATION_APPROVAL_LINE,
+  terminationApprovalLine,
   TERMINATION_PLAN_SENTENCE,
   statesTermination,
 } from "@/lib/forms/termination-stated";
@@ -24,10 +25,10 @@ export function withTerminationStated(response: AskResponse, request: AskRequest
   if (!terminationStatedTicksEnabled()) return response;
   const proposal = response.formProposal;
   if (!proposal || !(proposal.templateKey === "dpoa" || CORRECTIVE.test(proposal.templateName ?? ""))) return response;
-  if (proposal.warningLevel || response.content.includes(TERMINATION_APPROVAL_LINE)) return response;
+  if (proposal.warningLevel || response.content.includes(TERMINATION_APPROVAL_LINE) || response.content.includes(terminationApprovalLine())) return response;
   const said = [...(request.history ?? []).filter((turn) => turn.role === "user").map((turn) => String(turn.content)), request.question].join("\n");
   if (!statesTermination(said)) return response;
-  const typeLines = `${TYPE_LINE}\n\n${TERMINATION_APPROVAL_LINE}`;
+  const typeLines = `${TYPE_LINE}\n\n${terminationApprovalLine()}`;
   let content = response.content;
   if (BOTH_ASKED.test(content)) {
     content = content.replace(BOTH_ASKED, `${typeLines}\n\nYou'll set any prior coaching or corrective action on the form — I won't guess at it.`);

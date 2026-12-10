@@ -38,3 +38,16 @@ export function statesTerminationWordNow(message: string): boolean {
   const text = (message ?? "").trim();
   return text !== "" && !text.endsWith("?") && saysTerminationWord(text);
 }
+
+/*
+ * EXIT_TERM_SHORTHAND_ASKS_ENABLED (a district manager's report, owner Pau, 7 Dec 2026): the manager's words for an exit
+ * say the person left of their own accord — "resign…", "quit…", "notice", "two weeks", "walked out", "voluntary" (and its
+ * misspellings: "volunatary"; never "involuntary"). Read only beside a termination word, to ask one plain question
+ * instead of filing a resignation silently. Pure.
+ */
+export const RESIGNATION_WORD = /\bresign\w*|\bquit\w*|\b(?:two|2)\s*(?:weeks?|wks?)\b|\bnotice\b|\bwalked\s+(?:out|off)\b|\bvol(?:u\w*|\.|\b)/i;
+
+/** Whether the manager's words carry a resignation word (never a reading of intent). */
+export function saysResignationWord(text: string): boolean {
+  return RESIGNATION_WORD.test(text ?? "");
+}
