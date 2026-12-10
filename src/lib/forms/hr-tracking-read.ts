@@ -3,7 +3,8 @@ import "server-only";
 import { getSupabaseAdmin } from "@/lib/supabase/server";
 
 import type { FormsActor } from "./access";
-import { employeeSearchWords, mayUseEmployeeFormSearch } from "./employee-form-search";
+import { employeeSearchWords } from "./employee-form-search";
+import { mayUseHrTrackingSheet } from "./hr-tracking-viewers";
 import { foldEmployeeName, type HrTrackingKind } from "./hr-tracking-sheet";
 
 /**
@@ -15,7 +16,8 @@ import { foldEmployeeName, type HrTrackingKind } from "./hr-tracking-sheet";
  * find_past_forms looks up one employee, it adds that person's lines here, so "has <P> had a CA before?" and "should
  * this verbal be a written?" see the CA HR tracked two months ago, not only the forms on file.
  *
- * WHO. Only those who may search every form by employee (`mayUseEmployeeFormSearch`: HR approvers and administrators):
+ * WHO. Only those on HR_TRACKING_SHEET_EMAILS when it is set (Pau, 10 Dec 2026: `hr-tracking-viewers.ts`); unset, those who
+ * may search every form by employee (`mayUseEmployeeFormSearch`: HR approvers and administrators):
  * the spreadsheet is HR's, with her notes, and its locations are typed by hand, so it cannot be narrowed to a manager's
  * own salons the way the forms on file are. Everyone else gets nothing from here, as if the table were empty.
  *
@@ -52,8 +54,8 @@ function text(value: unknown): string | null {
 }
 
 /** That person's lines on HR's tracking spreadsheet, newest first; nothing for a reader who may not see them. */
-export async function readHrTrackingFor(actor: Pick<FormsActor, "hrApprover" | "role">, typedName: string): Promise<HrTrackingRead> {
-  if (!mayUseEmployeeFormSearch(actor)) return { kind: "not_allowed" };
+export async function readHrTrackingFor(actor: Pick<FormsActor, "hrApprover" | "role" | "verified" | "email">, typedName: string): Promise<HrTrackingRead> {
+  if (!mayUseHrTrackingSheet(actor)) return { kind: "not_allowed" };
   const words = employeeSearchWords(typedName);
   if (words.length === 0) return { kind: "read", entries: [], more: false, uploadedOn: null };
   try {

@@ -39,6 +39,7 @@ export async function pageFormsAccess(
     identity?.verified === true ? await resolveFormsVisibility(identity, { onIncomplete: () => (incomplete = true) }) : null;
   const actor: FormsActor = {
     id: identity?.subject ?? "preview",
+    ...(identity?.email ? { email: identity.email } : {}),
     role: identity?.role ?? null,
     verified: identity?.verified === true,
     scope: identity?.scope ?? null,

@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 
 import { errorResponse } from "@/lib/api/respond";
 import { authorizeForms } from "@/lib/forms/access";
-import { mayUseEmployeeFormSearch } from "@/lib/forms/employee-form-search";
+import { mayUseHrTrackingSheet } from "@/lib/forms/hr-tracking-viewers";
 import { HR_TRACKING_MAX_BYTES, HrTrackingImportRefused, hrTrackingStatus, importHrTrackingWorkbook } from "@/lib/forms/hr-tracking-import";
 
 /**
@@ -11,7 +11,8 @@ import { HR_TRACKING_MAX_BYTES, HrTrackingImportRefused, hrTrackingStatus, impor
  *   GET   when it was last uploaded, and how many rows it gave
  *   POST  multipart `file`: the latest .xlsx; its rows replace the earlier upload's (`hr-tracking-import.ts`)
  *
- * HR approvers and administrators only, the same people the AI shows the rows to (`mayUseEmployeeFormSearch`), and only
+ * Only the people on HR_TRACKING_SHEET_EMAILS (Pau, 10 Dec 2026; unset: HR approvers and administrators), the same people
+ * the AI shows the rows to (`mayUseHrTrackingSheet`), and only
  * under a verified sign-in: a preview role never writes HR's records.
  */
 export const runtime = "nodejs";
@@ -20,7 +21,7 @@ export const maxDuration = 60;
 
 async function hrOrAdmin(request: Request) {
   const actor = await authorizeForms(request, "view_form_monitoring");
-  if (!actor.verified || !mayUseEmployeeFormSearch(actor)) return null;
+  if (!mayUseHrTrackingSheet(actor)) return null;
   return actor;
 }
 

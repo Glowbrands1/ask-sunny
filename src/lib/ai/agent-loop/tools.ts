@@ -2307,7 +2307,7 @@ async function withHrTrackingSheet(context: ToolContext, input: { employee_name?
   const actor = await turnFormsActor(context).catch(() => null);
   if (!actor) return result;
   const { readHrTrackingFor } = await import("@/lib/forms/hr-tracking-read");
-  const read = await readHrTrackingFor(actor, typed);
+  const read = await readHrTrackingFor({ ...actor, email: actor.email ?? context.actor.email }, typed);
   if (read.kind === "not_allowed") return result;
   const app = appConfig().appName;
   if (read.kind === "failed") {
