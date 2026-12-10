@@ -26,7 +26,7 @@ import { AFFIRMATIVE, displayName, editDistance, matchEmployeeName, nameConfirma
 import { offRosterTyped } from "@/lib/forms/roster-only-names";
 import { detectTemplateIntent } from "@/lib/forms/template-intent";
 import { offerLetterTurn } from "./offer-letter-card";
-import { MSB_CA_POLICY, MSB_CA_TEMPLATE_KEY, msbCaDocument, readMsbCaFromManagerWords, templateKeyForRequest } from "@/lib/forms/msb-ca";
+import { MSB_CA_POLICY, MSB_CA_TEMPLATE_KEY, msbCaDocument, readMsbCaFromManagerWords, templateKeyForRequest, type PriorMsbCaRow } from "@/lib/forms/msb-ca";
 import { checkboxGroupsForVariant, parseFormDocument } from "@/lib/forms/document";
 import { draftableCheckboxGroups, draftableFields } from "@/lib/forms/responsibility";
 import { readSalonMentions, rosterSalonName } from "@/lib/forms/salon-mention";
@@ -6292,17 +6292,36 @@ export async function proposeForm(
    * The document's fields decide what can be written. Numbers land only when the manager wrote them.
    * Coachings, prior MSB CAs and the scores table stay listed until they are complete.
    */
+  let priorMsbOnFile: PriorMsbCaRow[] = [];
+  if (template.key === MSB_CA_TEMPLATE_KEY && card.employeeName) {
+    try {
+      const { readPriorMsbCasOnFile } = await import("@/lib/forms/msb-ca-priors");
+      priorMsbOnFile = await readPriorMsbCasOnFile({
+        actor: context.actor,
+        employeeName: card.employeeName,
+        formDate: card.formDate ?? today,
+        locationId: card.locationId,
+      });
+    } catch {
+      priorMsbOnFile = [];
+    }
+  }
   const fromTemplate = template.key === MSB_CA_TEMPLATE_KEY
     ? readMsbCaFromManagerWords(
         template.currentVersion?.document ? parseFormDocument(template.currentVersion.document) : msbCaDocument(),
         `${requestWords}\n${whatHappened}`,
         card.formDate ?? today,
+        card.employeeName,
+        priorMsbOnFile,
       )
     : null;
   if (fromTemplate) {
     card.templateFieldValues = fromTemplate.values;
     if (Object.keys(fromTemplate.checked).length > 0) card.templateChecked = fromTemplate.checked;
-    if (!card.issue && fromTemplate.values.observation) card.issue = fromTemplate.values.observation;
+    if (fromTemplate.values.observation) {
+      card.issue = fromTemplate.values.observation;
+      whatHappened = fromTemplate.values.observation;
+    }
     card.policyLine = MSB_CA_POLICY;
   }
   /*
@@ -6954,7 +6973,10 @@ export async function proposeForm(
               filled: Object.entries(fromTemplate.values).map(([key, value]) => ({ key, value })),
               still_needed: fromTemplate.stillNeeded,
               scores: fromTemplate.scores,
-              note: "These are this form's own fields. Ask for every still_needed row (previous-month coachings with the date signed, a prior MSB CA with the date signed or None, and Final and Co. Avg for each score). Observation of Offense Observed is exactly: Observed: For <Month YYYY>, <employee> was below the company average on <metrics where Final is below Co. Avg>, joined with a comma and \"and\" before the last. The month is the month before the form date. Expectation and Going Forward stay as they are. The manager can edit the Observed line. Policy Violated is Standards of Conduct. Do not cite a policy manual.",
+              ask_exactly: fromTemplate.askExactly,
+              note: fromTemplate.askExactly
+                ? "Ask ask_exactly, exactly, and no other question. It is already in order: previous-month coachings (each with the date signed), then MSB CAs in the last 3 months with the date signed or none, then Final and company average for the scores still blank, including Avg Club and CC %. Do not put the manager's request or any other chat text into Observed. The form writes Observed: For <Month YYYY>, <employee name> was below the company average on <metrics>. The month is the month before the form date. A date with no year is read against that month, so December on a January form is the previous year. Expectation and Going Forward stay. Policy Violated is Standards of Conduct. Do not cite a policy manual."
+                : "Nothing else is blank. Do not ask another question. Observed is Observed: For <Month YYYY>, <employee name> was below the company average on <metrics>. Do not put chat text into Observed. Policy Violated is Standards of Conduct. Do not cite a policy manual.",
             },
           }
         : {}),

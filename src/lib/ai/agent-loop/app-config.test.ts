@@ -260,6 +260,9 @@ import { rulesBookText } from "./rules-book";
  * Re-taken on purpose on 28 Nov 2026 (the owner, about Manager Resources: "hide this to everyone since i think all
  * inside are placeholders"): read_manager_resources left the tool list, Manager resources left the readable-pages line,
  * and the videos rule lost its Manager Resources half. Nothing else changed.
+ *
+ * Re-taken on purpose on 7 Dec 2026 (MSB CA questions): the MSB CA line now says to ask
+ * from_template.ask_exactly, in order, and not to put chat text into Observed. Nothing else changed.
  */
 
 const fixture = (name: string): string => readFileSync(new URL(`./__fixtures__/${name}`, import.meta.url), "utf8");
