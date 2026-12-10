@@ -11,7 +11,7 @@ import { lastResult, loopStandIn, type LoopView } from "./loop-stand-in";
  * ============================================================================
  *
  * The District Managers: "the Ask Sunny screenshot showed all salons at 10+ November Google reviews". The Regional
- * Director: "several finished below the minimum". She was right (12 of 15 below 10). A burst of 22 likely-fake 5★
+ * Director: "several finished below the minimum". 12 of 15 were below 10. A burst of 22 likely-fake 5★
  * reviews on 19 Nov at four salons stayed counted until a run on 5 Dec found Google had removed them; the month-by-month
  * figures read the live view, so November dropped (12 → 6, 11 → 6) with no notice, and screens from different days
  * disagreed.

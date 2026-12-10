@@ -6,7 +6,7 @@ import { googleReviewsDayStartUtc, googleReviewsToday } from "../timezone";
  * ============================================================================
  *
  * Two District Managers said the Ask Sunny screenshot showed every salon at 10+ Google reviews for November; the
- * Regional Director said several finished below the minimum. She was right: 12 of 15 did. A daily run's cutoff
+ * Regional Director said several finished below the minimum. 12 of 15 did. A daily run's cutoff
  * (`incrementalCutoff`) follows the newest live review forward, so a review older than it is never read again, and
  * `removalPlan` can judge only what a run read. A burst of likely-fake 5★ reviews on 19 Nov stayed counted until a run
  * on 5 Dec happened to cover them, so the screens of 1–4 Dec showed November at 12 and 11 where Google's figures were
