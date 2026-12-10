@@ -31,6 +31,7 @@ const VARIABLES = [
   "APIFY_SCHEDULE_ENABLED",
   "APIFY_REVIEW_BACKFILL_LIMIT_PER_LOCATION",
   "APIFY_REVIEW_INCREMENTAL_LIMIT_PER_LOCATION",
+  "APIFY_REVIEW_RECHECK_LIMIT_PER_LOCATION",
   "APIFY_MAX_RUNS_PER_DAY",
   "APIFY_INCREMENTAL_OVERLAP_HOURS",
   "APIFY_RUN_TIMEOUT_SECONDS",
@@ -164,6 +165,34 @@ describe("the limits", () => {
     expect(config.incrementalLimitPerLocation).toBe(20);
     expect(config.maxRunsPerDay).toBe(24);
     expect(config.problems).toEqual([]);
+  });
+});
+
+describe("the recent-months recheck limit (GOOGLE_REVIEWS_RECHECK_RECENT_MONTHS_ENABLED only, 10 Dec 2026)", () => {
+  it("defaults to 60 per salon, about twice what the busiest salon receives in two months", () => {
+    expect(readApifyConfig().recheckLimitPerLocation).toBe(60);
+  });
+
+  it("is bounded like the incremental limit, and refused rather than clamped", () => {
+    process.env.APIFY_REVIEW_RECHECK_LIMIT_PER_LOCATION = "200";
+    expect(readApifyConfig().recheckLimitPerLocation).toBe(200);
+
+    process.env.APIFY_REVIEW_RECHECK_LIMIT_PER_LOCATION = "201";
+    const config = readApifyConfig();
+    expect(config.recheckLimitPerLocation).toBe(60);
+    expect(config.problems.join(" ")).toContain("APIFY_REVIEW_RECHECK_LIMIT_PER_LOCATION");
+
+    process.env.APIFY_REVIEW_RECHECK_LIMIT_PER_LOCATION = "0";
+    expect(readApifyConfig().recheckLimitPerLocation).toBe(60);
+  });
+
+  it("leaves the incremental default as it was", () => {
+    process.env.APIFY_REVIEW_RECHECK_LIMIT_PER_LOCATION = "90";
+    expect(readApifyConfig().incrementalLimitPerLocation).toBe(15);
+  });
+
+  it("bounds a recheck run's whole read: 60 per salon across 15 salons is at most 915 records", () => {
+    expect(maxItemsForRun(60, 15)).toBe(915);
   });
 });
 

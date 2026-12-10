@@ -115,6 +115,11 @@ export interface LeaderboardPeriodView {
    * to that month, because the salon had not started counting for all of it.
    */
   beforeCounting: boolean;
+  /**
+   * One closed month only, and only with GOOGLE_REVIEWS_CLOSED_MONTH_CHANGES_ENABLED (absent with it off): per store
+   * code, the reviews counted in that month that Google removed after it ended.
+   */
+  removedAfterClose?: Record<string, number>;
 }
 
 /**
@@ -150,6 +155,13 @@ export function leaderboardPeriodView(
       beforeCounting: locations.some(
         (location) => byCode.get(location.storeCode)?.beforeCounting[index] === true,
       ),
+      ...(monthly.rows.some((row) => row.removedAfterClose)
+        ? {
+            removedAfterClose: Object.fromEntries(
+              locations.map((location) => [location.storeCode, byCode.get(location.storeCode)?.removedAfterClose?.[index] ?? 0]),
+            ),
+          }
+        : {}),
     };
   }
 

@@ -120,6 +120,39 @@ describe("the month-by-month table", () => {
     }
   });
 
+  /*
+   * GOOGLE_REVIEWS_CLOSED_MONTH_CHANGES_ENABLED (two District Managers and a Regional Director, 10 Dec 2026: "the Ask
+   * Sunny screenshot showed all salons at 10+ November Google reviews, but several finished below the minimum"). A
+   * closed month's figure says how many reviews counted in it Google removed after it ended, with a legend line. Off
+   * (no removed rows), the table is as before.
+   */
+  it("a closed month shows what Google removed after it ended, next to the figure, with a legend line", () => {
+    const counted = Array.from({ length: 6 }, (_, i) => ({ id: `n${i}`, store_code: "TX001", counted_at: `2026-11-0${i + 2}T18:00:00Z` }));
+    const removed = Array.from({ length: 5 }, (_, i) => ({ id: `b${i}`, store_code: "TX001", counted_at: "2026-11-19T10:02:00Z", removed_from_google_at: "2026-12-05T12:10:00Z" }));
+    const view = (progress: ReturnType<typeof monthlyProgress>) =>
+      render(
+        <ReviewsMonthlyTable
+          monthly={progress}
+          locations={[salon("TX001", "Lakeview Glow"), salon("TX002", "Brookside Sun")]}
+          filters={EMPTY_REVIEW_FILTERS}
+          target={10}
+        />,
+      );
+
+    const off = view(monthlyProgress(counted, ["TX001", "TX002"], "2026-12-10"));
+    expect(off.container.textContent).not.toMatch(/removed by Google/i);
+    cleanup();
+
+    view(monthlyProgress(counted, ["TX001", "TX002"], "2026-12-10", undefined, { removed }));
+    const table = screen.getByRole("table", { name: "Qualifying reviews by month" });
+    const nov = [...table.querySelectorAll("thead th")].findIndex((th) => th.textContent === "Nov");
+    const row = within(table).getByRole("row", { name: /Lakeview Glow/ });
+    expect(row.querySelectorAll("td")[nov]!.textContent).toBe("6· 5 removed by Google after Nov 30");
+    const total = within(table).getByRole("row", { name: /All salons shown/ });
+    expect(total.querySelectorAll("td")[nov]!.textContent).toBe("6· 5 removed by Google after Nov 30");
+    expect(screen.getByText(/Google removed after the month ended; the month’s figure is after those removals/)).toBeTruthy();
+  });
+
   it("says so when the figures could not be loaded", () => {
     render(<ReviewsMonthlyTable monthly={null} locations={[]} filters={EMPTY_REVIEW_FILTERS} target={10} />);
     expect(screen.getByText(/could not be loaded/)).toBeTruthy();

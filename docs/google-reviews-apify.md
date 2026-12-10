@@ -781,6 +781,7 @@ client bundle, and never in a URL. `src/lib/reviews/apify/config.ts` imports
 | `APIFY_ACTOR_ID` | no | `compass~google-maps-reviews-scraper` | `owner/name` is accepted and converted |
 | `APIFY_REVIEW_BACKFILL_LIMIT_PER_LOCATION` | no | `100` | Max 500 |
 | `APIFY_REVIEW_INCREMENTAL_LIMIT_PER_LOCATION` | no | `15` | Max 200 |
+| `APIFY_REVIEW_RECHECK_LIMIT_PER_LOCATION` | no | `60` | Max 200. Used only while `GOOGLE_REVIEWS_RECHECK_RECENT_MONTHS_ENABLED` is on (a daily run re-reads this month and last; the larger of this and the incremental limit) |
 | `APIFY_MAX_RUNS_PER_DAY` | no | `8` | Rolling 24 hours. Checked in the database |
 | `APIFY_INCREMENTAL_OVERLAP_HOURS` | no | `6` | Cutoff overlap |
 | `APIFY_RUN_TIMEOUT_SECONDS` | no | `900` | Sent to Apify |

@@ -752,6 +752,9 @@ const NEW_FLAGS = [
   "SIGNED_DAY_NOT_FORM_DATE_ENABLED",
   // HR meeting (9 Dec 2026; default off): the manager puts in the follow-up date (no automatic date; Finalize asks for it).
   "FOLLOW_UP_DATE_REQUIRED_ENABLED",
+  // Google review figures changed after November closed (two District Managers and a Regional Director, 10 Dec 2026; default off).
+  "GOOGLE_REVIEWS_RECHECK_RECENT_MONTHS_ENABLED",
+  "GOOGLE_REVIEWS_CLOSED_MONTH_CHANGES_ENABLED",
 ] as const;
 
 const PROTECTED = [
