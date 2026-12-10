@@ -991,7 +991,8 @@ function joinOverview() {
     const version = store.form_template_versions.find((entry) => entry.id === row.template_version_id);
     // A row a case puts on file directly (no template in the store) keeps the form it names.
     if (!template && row.template_name) continue;
-    Object.assign(row, { template_key: template?.key, template_name: template?.name, layout_family: template?.layout_family, template_version: version?.version });
+    // required_permission: the overview carries the template's permission (migration 20261123001000); it says which forms are coaching forms.
+    Object.assign(row, { template_key: template?.key, template_name: template?.name, layout_family: template?.layout_family, template_version: version?.version, required_permission: template?.required_permission });
   }
   /* The overview's employee_name_folded, as migration 20261120002000 defines it (lower(unaccent(employee_name))): QA's f072. */
   for (const row of store.form_instances ?? []) {

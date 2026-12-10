@@ -74,6 +74,7 @@ import { getCurrentVersion, getVersion, type TemplateVersionRow } from "./reposi
 import { HELD_FOR_HR, asHrApprovalState, heldForHr, withoutHeldForHr, type HrApprovalState } from "./hr-approval-rules";
 import { editableDraftNow, inHrEditScope } from "./hr-edit-scope";
 import { hrHoldLive, releaseStaleHold } from "./hr-approval-approvers";
+import { COACHING_PERMISSION } from "./hr-coaching-hidden";
 
 /** The form's own Date line — the same day as `form_instances.form_date`. */
 const FORM_DATE_KEY = "form_date";
@@ -137,6 +138,11 @@ export interface InstanceRow {
    * 20261127003000). Null: the creator, as before. See `follow-up-owner.ts`.
    */
   followUpOwner?: string | null;
+  /**
+   * The template's `required_permission`, as `form_instance_overview` carries it (migration 20261123001000). Says
+   * which forms are coaching forms (`hr-coaching-hidden.ts`). Absent on a row built without it.
+   */
+  requiredPermission?: string | null;
 }
 
 export interface InstanceValueRow {
@@ -187,6 +193,7 @@ function mapInstance(row: Record<string, unknown>): InstanceRow {
     hrApprovalRequestedBy: (row.hr_approval_requested_by as string | null | undefined) ?? null,
     hrApprovalSenders: Array.isArray(row.hr_approval_senders) ? (row.hr_approval_senders as unknown[]).map(String) : [],
     followUpOwner: typeof row.follow_up_owner === "string" && row.follow_up_owner.length > 0 ? row.follow_up_owner : null,
+    requiredPermission: typeof row.required_permission === "string" && row.required_permission.length > 0 ? row.required_permission : null,
   };
 }
 
@@ -289,6 +296,13 @@ export interface InstanceListFilter {
    * as it is, so an unrestricted reader stays unrestricted otherwise.
    */
   hideAwaitingHrExceptCreatedBy?: string;
+  /**
+   * HR'S LISTS LEAVE OUT OTHER PEOPLE'S COACHING FORMS (HR, 9 Dec 2026; `hr-coaching-hidden.ts`): leave out every
+   * coaching form except those this account created or owns the follow-up of. Set only for Form Monitoring's list, for
+   * an HR approver who is not an administrator, while FORMS_HR_COACHING_HIDDEN_ENABLED is on. Never set for a search
+   * by employee or for the AI's readers.
+   */
+  hideCoachingExceptFor?: string;
 }
 
 export async function listInstances(
@@ -308,6 +322,9 @@ export async function listInstances(
   const hideAwaitingHrRaw = filter?.hideAwaitingHrExceptCreatedBy;
   if (hideAwaitingHrRaw !== undefined && !/^[A-Za-z0-9:_-]{1,120}$/.test(hideAwaitingHrRaw)) return [];
   const hideAwaitingHrFor = hideAwaitingHrRaw;
+  const hideCoachingRaw = filter?.hideCoachingExceptFor;
+  if (hideCoachingRaw !== undefined && !/^[A-Za-z0-9:_-]{1,120}$/.test(hideCoachingRaw)) return [];
+  const hideCoachingFor = hideCoachingRaw;
 
   /*
    * QA's f072 (20 Nov 2026): "lucia ramirez" never found a form stored as "Lucía Ramírez": ilike compares the letters as
@@ -330,6 +347,11 @@ export async function listInstances(
     if (hideAwaitingHrFor) {
       query = query.or(
         `hr_approval_state.is.null,hr_approval_state.eq.approved,created_by.eq."${hideAwaitingHrFor}",hr_approval_senders.cs.{"${hideAwaitingHrFor}"}`,
+      );
+    }
+    if (hideCoachingFor) {
+      query = query.or(
+        `required_permission.is.null,required_permission.neq.${COACHING_PERMISSION},created_by.eq."${hideCoachingFor}",follow_up_owner.eq."${hideCoachingFor}"`,
       );
     }
     // No archived shelf (Pau, 23 Nov 2026): a form is Draft or Finalized, and every one is listed.
