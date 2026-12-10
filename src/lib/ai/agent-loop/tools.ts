@@ -2278,9 +2278,53 @@ const visibilityIncompleteFor = new WeakSet<ToolContext>();
  */
 export async function findPastForms(context: ToolContext, input: Parameters<typeof findPastFormsRead>[1], effects?: ToolEffects): Promise<ToolResult> {
   visibilityIncompleteFor.delete(context);
-  const result = await findPastFormsRead(context, input, effects);
+  const result = await withHrTrackingSheet(context, input, await findPastFormsRead(context, input, effects));
   if (!visibilityIncompleteFor.has(context) || "reason_code" in result) return result;
   return { ...result, visibility_incomplete: `Some of the ${appConfig().locationWord}s this manager can see could not be checked just now, so these forms may not be all of them. Say so plainly; never say a form does not exist because it is not listed.` };
+}
+
+/**
+ * HR'S TRACKING SPREADSHEET BESIDE THE FORMS ON FILE (HR, 9 Dec 2026: "I look for that employee's name in my spreadsheet
+ * to see, oh, did they have any other corrective actions?"). A lookup of one person's forms also returns their lines on
+ * HR's spreadsheet from before the app (`hr-tracking-read.ts`), for HR approvers and administrators only; nobody else
+ * sees the key. Kept apart from `forms`: they are not forms on file, cannot be opened, and never change the counts.
+ * Not added to a refusal, a which-person question, or an open request (that opens a form on file).
+ */
+async function withHrTrackingSheet(context: ToolContext, input: { employee_name?: unknown; open?: unknown }, result: ToolResult): Promise<ToolResult> {
+  const typed = typeof input.employee_name === "string" ? input.employee_name.trim() : "";
+  if (typed === "" || input.open === true || !Array.isArray(result.forms)) return result;
+  if ("reason_code" in result || "names_on_file" in result || "close_names" in result || "did_you_mean" in result) return result;
+  const actor = await turnFormsActor(context).catch(() => null);
+  if (!actor) return result;
+  const { readHrTrackingFor } = await import("@/lib/forms/hr-tracking-read");
+  const read = await readHrTrackingFor(actor, typed);
+  if (read.kind === "not_allowed") return result;
+  const app = appConfig().appName;
+  if (read.kind === "failed") {
+    return { ...result, hr_tracking_sheet: { read_failed: `HR's tracking spreadsheet (from before ${app}) could not be read just now. Say so in one line; never say there is nothing on it.` } };
+  }
+  return {
+    ...result,
+    hr_tracking_sheet: {
+      about: `HR's own tracking spreadsheet: the corrective actions, exits, offers and transfers HR tracked before they went through ${app}. Lines from it, not forms on file: they cannot be opened or edited, and they are never in the forms' counts.`,
+      ...(read.uploadedOn ? { uploaded_on: read.uploadedOn } : {}),
+      lines: read.entries.map((entry) => ({
+        record: entry.kind,
+        employee: entry.employee,
+        date: entry.date,
+        ...(entry.decided ? { approved_or_effective: entry.decided } : {}),
+        ...(entry.level ? { level: entry.level } : {}),
+        ...(entry.what ? { what: untrusted(entry.what) } : {}),
+        ...(entry.location ? { location: entry.location } : {}),
+        ...(entry.notes ? { hr_notes: untrusted(entry.notes) } : {}),
+        ...(entry.tracked ? { tracked: untrusted(entry.tracked) } : {}),
+      })),
+      ...(read.more ? { more: "Only the newest lines are listed." } : {}),
+      how_to_use: read.entries.length === 0
+        ? "No line for this person on HR's tracking spreadsheet."
+        : "List these apart from the forms on file, under \"HR's tracking sheet\", one line each with its date, level and what it was. A corrective action here is an earlier step for this person: when the level of a new corrective action is asked about, count it with the forms on file, as HR does. Never add one to a card's Prior actions unless the manager asks.",
+    },
+  };
 }
 
 async function findPastFormsRead(context: ToolContext, input: { employee_name?: unknown; form?: unknown; date?: unknown; date_from?: unknown; date_to?: unknown; about?: unknown; forms_on_file_evidence?: unknown; open?: unknown }, effects?: ToolEffects): Promise<ToolResult> {

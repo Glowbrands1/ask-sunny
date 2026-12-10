@@ -36,6 +36,8 @@ import { mayReadHrDecision } from "@/lib/forms/hr-approval-rules";
 import { ACTIVE_BRAND } from "@/lib/brand";
 import { mayUseEmployeeFormSearch, parseEmployeeSearchStatus, searchFormsByEmployee, type EmployeeFormSearch } from "@/lib/forms/employee-form-search";
 import { EmployeeFormSearchBox, EmployeeFormSearchResults } from "@/form-revisions/employee-form-search";
+import { HrTrackingUpload, type HrTrackingUploadStatus } from "@/features/forms/hr-tracking-upload";
+import { hrTrackingStatus } from "@/lib/forms/hr-tracking-import";
 import { noteAppUsage } from "@/lib/analytics/app-usage";
 
 export const metadata: Metadata = { title: "Form Monitoring" };
@@ -164,6 +166,14 @@ export default async function FormMonitoringPage({
     }
   }
 
+  /*
+   * HR'S TRACKING SPREADSHEET (Pau, 10 Dec 2026): HR and administrators upload the latest file here, and the AI reads its
+   * rows (`hr-tracking-import.ts`, `hr-tracking-read.ts`). Shown on the forms list and HR's Pending tab; a failed status
+   * read shows the panel as not uploaded rather than hiding it.
+   */
+  const hrTrackingOffered = mayUseEmployeeFormSearch(access.actor) && access.actor.verified === true && !siblingView && !approvedView && !employeeQuery;
+  const hrTracking: HrTrackingUploadStatus | null = hrTrackingOffered ? await hrTrackingStatus().catch(() => null) : null;
+
   if (!access.noSalon && !employeeQuery) try {
     /*
      * EXIT FORMS ONLY FOR THOSE WHO MAY CREATE THEM. The Resignation/Exit Form
@@ -277,6 +287,7 @@ export default async function FormMonitoringPage({
           />
         ) : null}
         {!hrView ? <MyFormsWithHr rows={myWithHr} /> : null}
+        {hrTrackingOffered ? <HrTrackingUpload status={hrTracking} assistantName={ACTIVE_BRAND.assistantName} /> : null}
         {/*
          * A LOOKUP BEHIND WHOSE FORMS FAILED (audit, 28 Nov 2026, finding 3): the list may be missing salons this person
          * reads, so it says so instead of passing for every form (`resolveFormsVisibility`'s onIncomplete).

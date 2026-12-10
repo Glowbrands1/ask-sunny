@@ -77,6 +77,8 @@ const store: FakeStore = {
   calendar_partner_nonces: [],
   // Coaching answers link the closest ready training video (26 Nov 2026, `ai/coaching-video.ts`).
   training_videos: [],
+  // HR's tracking spreadsheet (9 Dec 2026, migration 20261210001000): find_past_forms adds a person's lines for HR.
+  hr_tracking_records: [],
 } as unknown as FakeStore;
 
 // As production builds the role table when the ASD may create forms (NEXT_PUBLIC_, read once at load).
