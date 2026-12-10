@@ -42,6 +42,7 @@ import {
   PRIOR_ACTIONS_KEY,
   legacyPriorActions,
 } from "./prior-actions";
+import { offerPayQuestion, withOfferPayLine } from "./offer-letter-library";
 import { applyRequiredClosings } from "./required-closing";
 import { offeredOffenseKeys } from "./offense-keys";
 import { caSalesPolicyEnabled, allFieldsRequiredEnabled, exitAllFieldsRequiredEnabled, followUpDateRequiredEnabled, requiredFieldsAtFinalizeEnabled } from "@/lib/config/chat-quality-flags";
@@ -776,6 +777,17 @@ export async function createInstance(input: NewInstance): Promise<InstanceRow & 
   return loaded.instance;
 }
 
+/*
+ * Port from Ask Bubbles (HR, 8 Dec 2026): an offer letter's pay the chat wrote that reads neither hourly nor yearly is
+ * not saved; it goes back as refused with the question, so the reply asks the manager instead of guessing.
+ */
+function holdUnclearOfferPay(templateKey: string, result: { values: Record<string, string>; rejected: { key: string; reason: string }[] }): void {
+  const ask = offerPayQuestion(templateKey, result.values);
+  if (!ask) return;
+  delete result.values.pay_line;
+  result.rejected.push({ key: "pay_line", reason: `The pay does not say per hour or per year. Ask the manager exactly: "${ask}" Do not guess.` });
+}
+
 async function writeValues(
   instanceId: string,
   accepted: DraftValues,
@@ -1043,7 +1055,7 @@ export async function saveInstanceValues(
       result.values[PRIOR_MSB_CA_ROWS_KEY] = serializePriorMsbCaRows(parsePriorMsbCaRows(result.values[PRIOR_MSB_CA_ROWS_KEY]));
     }
   }
-  const values = applyRequiredClosings(document, loaded.instance.variantKey, result.values, { terminationTicked: terminationTicked(loaded, result.checked) });
+  const values = withOfferPayLine(loaded.instance.templateKey, applyRequiredClosings(document, loaded.instance.variantKey, result.values, { terminationTicked: terminationTicked(loaded, result.checked) }));
 
   /*
    * ==========================================================================
@@ -1169,6 +1181,7 @@ export async function applyAssistantDraft(
    * trail instead of the record simply never mentioning it.
    */
   const fields = fieldsForVariant(document, loaded.instance.variantKey);
+  holdUnclearOfferPay(loaded.instance.templateKey, result);
   const refused = refuseUnverifiedPolicyValues(fields, result.values, provenance);
   /*
    * THE VERSION'S REQUIRED CLOSINGS, AT THE WRITE — after every guard, which
@@ -1178,7 +1191,7 @@ export async function applyAssistantDraft(
    */
   const guarded = {
     ...refused,
-    values: applyRequiredClosings(document, loaded.instance.variantKey, refused.values, { terminationTicked: terminationTicked(loaded, draft.checked) }),
+    values: withOfferPayLine(loaded.instance.templateKey, applyRequiredClosings(document, loaded.instance.variantKey, refused.values, { terminationTicked: terminationTicked(loaded, draft.checked) })),
   };
 
   await writeValues(
@@ -1231,11 +1244,12 @@ export async function applyAssistantRevision(
   const result = enforceResponsibilities(document, loaded.instance.variantKey, draft);
   result.values = scrubMsbCaDraft(document, loaded.instance.variantKey, result.values);
   const fields = fieldsForVariant(document, loaded.instance.variantKey);
+  holdUnclearOfferPay(loaded.instance.templateKey, result);
   const refused = refuseUnverifiedPolicyValues(fields, result.values, {});
   // A redraft keeps the version's required closings, exactly as a first draft does.
   const guarded = {
     ...refused,
-    values: applyRequiredClosings(document, loaded.instance.variantKey, refused.values, { terminationTicked: terminationTicked(loaded, draft.checked) }),
+    values: withOfferPayLine(loaded.instance.templateKey, applyRequiredClosings(document, loaded.instance.variantKey, refused.values, { terminationTicked: terminationTicked(loaded, draft.checked) })),
   };
 
   const writable = new Set([
