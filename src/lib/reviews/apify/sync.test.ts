@@ -247,6 +247,89 @@ describe("the recurring run's date cutoff", () => {
   });
 });
 
+/*
+ * GOOGLE_REVIEWS_RECHECK_RECENT_MONTHS_ENABLED (two District Managers and a Regional Director, 10 Dec 2026: "the Ask
+ * Sunny screenshot showed all salons at 10+ November Google reviews, but several finished below the minimum"). A daily
+ * run's cutoff followed the newest live review forward, so the 19 Nov burst Google removed was never re-read until a
+ * run on 5 Dec happened to cover it. With the flag on, the run sends a cutoff no later than 00:00 Central on the 1st of
+ * the previous month and the recheck limit; off, exactly what it sent before.
+ */
+describe("the recent-months recheck (10 Dec 2026)", () => {
+  const FLAG = "GOOGLE_REVIEWS_RECHECK_RECENT_MONTHS_ENABLED";
+
+  /** The claim RPC and the live-review read (`readNewestLivePublished`): salon 306's newest live review is 2 Dec. */
+  function admin(claims: { p_since: string | null; p_limit: number }[]) {
+    const rpc = vi.fn(async (name: string, args: unknown) => {
+      if (name === "google_review_apify_claim_run") {
+        claims.push(args as { p_since: string | null; p_limit: number });
+        return { data: { status: "claimed", runId: RUN_ID }, error: null };
+      }
+      return { data: null, error: null };
+    });
+    const from = vi.fn(() => ({
+      select: () => ({
+        eq: () => ({
+          gte: () => ({ limit: async () => ({ data: [{ google_absolute_date: "2026-12-02T15:00:00.000Z", google_estimated_at: null }], error: null }) }),
+          maybeSingle: async () => ({ data: null, error: null }),
+        }),
+      }),
+    }));
+    __setSupabaseAdmin({ rpc, from } as unknown as SupabaseClient);
+  }
+
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-12-03T12:00:00Z")); // 06:00 Central, the daily run
+    startRun.mockResolvedValue({ id: "apifyrun00002", actorId: "compass~google-maps-reviews-scraper", status: "RUNNING", defaultDatasetId: "dataset000002", startedAt: null, finishedAt: null, usageTotalUsd: null });
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+    delete process.env[FLAG];
+  });
+
+  const sync = (kind: "incremental" | "backfill" = "incremental") =>
+    startApifySync({ kind, requestedBy: "cron", baseUrl: "https://example.test", webhookSecret: null });
+
+  it("off: the cutoff follows the newest live review, and the limit is the incremental one (as before)", async () => {
+    const claims: { p_since: string | null; p_limit: number }[] = [];
+    admin(claims);
+    await sync();
+    expect(claims).toEqual([expect.objectContaining({ p_since: "2026-12-02T09:00:00.000Z", p_limit: 15 })]);
+    const options = startRun.mock.calls[0][1] as { input: { reviewsStartDate?: string; maxReviews: number } };
+    expect(options.input.reviewsStartDate).toBe("2026-12-02T09:00:00.000Z");
+    expect(options.input.maxReviews).toBe(15);
+  });
+
+  it("on: the cutoff is 00:00 Central on 1 Nov, so November is re-read and removalPlan can judge it; the limit is the recheck limit", async () => {
+    process.env[FLAG] = "true";
+    const claims: { p_since: string | null; p_limit: number }[] = [];
+    admin(claims);
+    await sync();
+    expect(claims).toEqual([expect.objectContaining({ p_since: "2026-11-01T05:00:00.000Z", p_limit: 60 })]);
+    const options = startRun.mock.calls[0][1] as { input: { reviewsStartDate?: string; maxReviews: number }; limitPerLocation: number };
+    expect(options.input.reviewsStartDate).toBe("2026-11-01T05:00:00.000Z");
+    expect(options.input.maxReviews).toBe(60);
+    expect(options.limitPerLocation).toBe(60);
+  });
+
+  it("on: a backfill is untouched (no cutoff, its own limit)", async () => {
+    process.env[FLAG] = "true";
+    const claims: { p_since: string | null; p_limit: number }[] = [];
+    admin(claims);
+    await sync("backfill");
+    expect(claims).toEqual([expect.objectContaining({ p_since: null, p_limit: 100 })]);
+  });
+
+  it("on: an incremental limit set above the recheck limit is kept (never fewer than before)", async () => {
+    process.env[FLAG] = "true";
+    process.env.APIFY_REVIEW_INCREMENTAL_LIMIT_PER_LOCATION = "80";
+    const claims: { p_since: string | null; p_limit: number }[] = [];
+    admin(claims);
+    await sync();
+    expect(claims[0]!.p_limit).toBe(80);
+  });
+});
+
 /* --------------------------------------------------------- the guardrails - */
 
 describe("starting a run", () => {

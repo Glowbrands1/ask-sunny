@@ -1,5 +1,6 @@
 import { BRAND, field, type TemplateSeed } from "./catalog";
 import type { FormBlock, FormDocument, FormField } from "./document";
+import { datesInText } from "./form-date-answer";
 
 /**
  * OFFER LETTERS — one template per role.
@@ -37,6 +38,78 @@ export type OfferLetterKey = (typeof OFFER_LETTER_KEYS)[number];
 
 export function isOfferLetterTemplate(key: string | null | undefined): key is OfferLetterKey {
   return key === "asd-offer-letter" || key === "sdit-offer-letter";
+}
+
+/*
+ * Port from Ask Bubbles (HR, 8 Dec 2026: "if you tell Bubbles 16 it doesnt add the $ or per hour"). A pay line that is
+ * only an amount, with or without "$", "an hour", "/hr", "k" or "per year", is written out: hourly to the cent ("$18.00
+ * per hour"), or a yearly salary with comma separators ("$45,000 per year"). A unit the manager typed decides; otherwise
+ * the letter's own pay does (both of this company's letters are hourly) when the amount fits it (hourly under 1,000).
+ * An amount that does not fit is unclear: it is kept as typed, and the chat asks which it is, never guesses. A line
+ * with any other words ("Hourly pay of $16.00.") is the manager's own wording and is kept as typed.
+ */
+const HOURLY_UNIT = /^(?:\/\s*(?:hr|hour)|(?:per|an?)\s+(?:hr|hour)|hourly|hr|hour)$/i;
+const YEARLY_UNIT = /^(?:\/\s*(?:yr|year)|(?:per|an?)\s+(?:yr|year)|annually|annual|yearly|salary|yr|year)$/i;
+const AMOUNT_ONLY = /^\$?\s*(\d{1,3}(?:,\d{3})+|\d+)(\.\d{1,2})?\s*(k)?\s*(.*?)\.?$/i;
+
+export type OfferPayReading =
+  | { kind: "written"; line: string }
+  | { kind: "as_typed" }
+  | { kind: "unclear"; amount: string; ask: string };
+
+export function readOfferPay(value: string, letterPay: "hourly" | "salary"): OfferPayReading {
+  const found = AMOUNT_ONLY.exec(value.trim());
+  if (!found) return { kind: "as_typed" };
+  const unit = (found[4] ?? "").trim();
+  const hourlySaid = HOURLY_UNIT.test(unit);
+  const yearlySaid = YEARLY_UNIT.test(unit);
+  if (unit !== "" && !hourlySaid && !yearlySaid) return { kind: "as_typed" };
+  const amount = Number(`${found[1]!.replace(/,/g, "")}${found[2] ?? ""}`) * (found[3] ? 1000 : 1);
+  if (!Number.isFinite(amount) || amount <= 0) return { kind: "as_typed" };
+  const hourly = `$${amount.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} per hour`;
+  const yearly = `$${Math.round(amount).toLocaleString("en-US")} per year`;
+  if (hourlySaid) return { kind: "written", line: hourly };
+  if (yearlySaid) return { kind: "written", line: yearly };
+  if (letterPay === "hourly" && amount < 1000) return { kind: "written", line: hourly };
+  if (letterPay === "salary" && amount >= 1000) return { kind: "written", line: yearly };
+  const typed = value.trim();
+  return { kind: "unclear", amount: typed, ask: `Is ${typed.startsWith("$") ? typed : `$${typed}`} per hour or per year?` };
+}
+
+/** The pay line as the letter prints it: written out when it reads clearly, else exactly as typed. */
+export function offerPayLine(value: string, letterPay: "hourly" | "salary"): string {
+  const read = readOfferPay(value, letterPay);
+  return read.kind === "written" ? read.line : value;
+}
+
+/** Both of this company's offer letters pay by the hour. */
+const OFFER_LETTER_PAY: Record<OfferLetterKey, "hourly" | "salary"> = { "asd-offer-letter": "hourly", "sdit-offer-letter": "hourly" };
+
+/** An offer letter's values with the pay line written out (`offerPayLine`); any other form's values unchanged. */
+export function withOfferPayLine(templateKey: string, values: Record<string, string>): Record<string, string> {
+  if (!isOfferLetterTemplate(templateKey) || typeof values.pay_line !== "string") return values;
+  const written = offerPayLine(values.pay_line, OFFER_LETTER_PAY[templateKey]);
+  return written === values.pay_line ? values : { ...values, pay_line: written };
+}
+
+/** The question for a pay line the chat wrote that reads neither hourly nor yearly, or null. */
+export function offerPayQuestion(templateKey: string, values: Record<string, string>): string | null {
+  if (!isOfferLetterTemplate(templateKey) || typeof values.pay_line !== "string") return null;
+  const read = readOfferPay(values.pay_line, OFFER_LETTER_PAY[templateKey]);
+  return read.kind === "unclear" ? read.ask : null;
+}
+
+/*
+ * Port from Ask Bubbles (HR, 8 Dec 2026: "when you enter the effective date (for compensation) it uses that date as the
+ * date of the letter"). The letter date is the day the letter is written. Only a date the manager gives the letter
+ * itself ("letter date 12/1", "date the letter 12/1", "date of the letter is 12/1") is the letter date; the start date,
+ * the bonus effective date and every other date belong to those lines.
+ */
+const LETTER_DATE_BEFORE = /\b(?:letter\s+date|date\s+(?:of\s+)?the\s+letter|letter\s+(?:should\s+be\s+|is\s+)?dated)(?:\s+(?:is|as|to|of|should\s+be|will\s+be))?\s*[:=-]?\s*$/i;
+
+export function offerLetterDateFromWords(text: string, today: string): string {
+  const given = datesInText(text, today).filter((found) => LETTER_DATE_BEFORE.test(text.slice(Math.max(0, found.index - 40), found.index)));
+  return given.at(-1)?.iso ?? today;
 }
 
 /**

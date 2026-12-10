@@ -61,3 +61,13 @@ export function saysMustSee(managerWords: string): boolean {
 export function namesMustSee(managerWords: string): boolean {
   return appConfig().policyGuards.saidOnlyOther?.named.test(managerWords) ?? false;
 }
+
+/** The manager's words name the topic whose policy is always the conduct heading (Sunny: MSB / must see behaviors). */
+export function saysConductTopic(managerWords: string): boolean {
+  return appConfig().policyGuards.conductTopic?.said.test(managerWords) ?? false;
+}
+
+/** A policy the model gave names that topic ("Other — Must See Behaviors", "MSB"). */
+export function citesConductTopic(policy: string): boolean {
+  return appConfig().policyGuards.conductTopic?.cited.test(policy) ?? false;
+}

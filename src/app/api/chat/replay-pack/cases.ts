@@ -94,7 +94,7 @@ export interface ReplayContext {
    * week, both qualifying; 4 last week, 3 qualifying; week of Sun 15 Nov 2026). Without it the page's reads go to the
    * fake database, which holds no review.
    */
-  reviewsOnFile?(): void;
+  reviewsOnFile?(data?: ReviewsOnFile): void;
   /** The FORMS ON FILE block the answering model was last given (empty when none): FORMS_ON_FILE_DATE_RANGE, 18 Nov 2026. */
   lastFormRecords?(): string;
   /** The attached files the answering model (the older path) was last given, as content blocks (none: []). Chat attachments, 26 Nov 2026. */
@@ -198,6 +198,17 @@ export interface ReplayContext {
    * (the form-patch guard allows only the route to import the loop in production sources).
    */
   watchLoopEntries?(): { entered(): number; stop(): void };
+}
+
+/**
+ * `t.reviewsOnFile(data)` (10 Dec 2026): the Google Reviews page's day (`today`, Central `yyyy-mm-dd`; the snapshot's
+ * goal and reporting weeks follow it), its month-by-month counted rows, and the counted reviews Google removed (read
+ * only with GOOGLE_REVIEWS_CLOSED_MONTH_CHANGES_ENABLED on). The other figures are the fixed ones.
+ */
+export interface ReviewsOnFile {
+  today: string;
+  counted: readonly { id: string; store_code: string; counted_at: string }[];
+  removed?: readonly { id: string; store_code: string; counted_at: string; removed_from_google_at: string }[];
 }
 
 export interface DirectoryRow {

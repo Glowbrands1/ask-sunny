@@ -50,7 +50,8 @@ import {
   InstanceProtectedError,
   listInstances,
 } from "@/lib/forms/instances";
-import { actorMaySeeInstance, instanceListFilterFor, visibleInstances } from "@/lib/forms/instance-scope";
+import { actorMaySeeInstance, monitoringListFilterFor, visibleInstances } from "@/lib/forms/instance-scope";
+import { coachingOutOfHrView } from "@/lib/forms/hr-coaching-hidden";
 import { privateAwareLimit, privateCreatorsActive } from "@/lib/forms/private-creators";
 import { historySaysDifferentIncident } from "@/lib/forms/draft-actions";
 import { findOpenIncidentDraft, findResentDraft } from "@/lib/forms/draft-reopen";
@@ -60,6 +61,8 @@ import { TERMINATION_OPTION, statesTermination } from "@/lib/forms/termination-s
 import { saysTerminationWord } from "@/lib/forms/termination-word";
 import { EXIT_DETAIL_FIELDS, EXIT_NOTICE_GROUP, EXIT_OPTION, EXIT_TEMPLATE_KEY, EXIT_TYPE_GROUP } from "@/lib/forms/exit-library";
 import { exitReasonOnly } from "@/lib/forms/exit-reason-only";
+import { isOfferLetterTemplate } from "@/lib/forms/offer-letter-library";
+import { OFFER_PAY_BOX_KEYS, offerPayBoxesEnabled, offerPayBoxRefusal, offerPayFromWords } from "@/lib/forms/offer-pay-boxes";
 
 /** The resignation types a loop exit card may carry (never the involuntary box). */
 const LOOP_EXIT_HOW = new Set<string>([EXIT_OPTION.submittedFulfilledNotice, EXIT_OPTION.immediateVoluntary, EXIT_OPTION.noticeNotFulfilled, EXIT_OPTION.noCallNoShow]);
@@ -148,10 +151,13 @@ export async function GET(request: Request) {
      * fails closed if they ever drift.
      */
     // PRIVATE_CREATOR_FORMS: over-read, then trim to the default page of 200; off, as before.
+    // HR's list leaves out other people's coaching forms (HR, 9 Dec 2026; `hr-coaching-hidden.ts`), as the page does.
     const instances = visibleInstances(
       actor,
-      await listInstances(privateCreatorsActive() ? privateAwareLimit(200) : undefined, instanceListFilterFor(actor)),
-    ).slice(0, 200);
+      await listInstances(privateCreatorsActive() ? privateAwareLimit(200) : undefined, monitoringListFilterFor(actor)),
+    )
+      .filter((instance) => !coachingOutOfHrView(actor, instance))
+      .slice(0, 200);
 
     // The sweep's shape is returned alongside so the screen can say "Delete 5
     // demo forms" with a real number rather than counting what it happens to
@@ -467,6 +473,19 @@ export async function POST(request: Request) {
           actor.id,
           WARNING_LEVEL_STATED_KEYS,
         );
+      }
+
+      /*
+       * OFFER_PAY_BOXES_ENABLED (HR, 9 Dec 2026): the pay the manager gave in chat goes into the box their words name, as
+       * their statement ("$45,000 per year" in Annual salary). An amount with no per hour or per year is not written: the
+       * chat asked "Is $45,000 per hour or per year?" (`offer-pay-boxes.ts`). The pinned version must have the boxes.
+       */
+      if (offerPayBoxesEnabled() && isOfferLetterTemplate(card.templateKey) && Array.isArray(card.conversation)) {
+        const managerTurns = (await readingTurns(parseHistory(card.conversation))).filter((turn) => turn.role === "user").map((turn) => String(turn.content));
+        const pay = offerPayFromWords(managerTurns.join("\n"), managerTurns.at(-1) ?? "");
+        if (pay?.kind === "stated" && !offerPayBoxRefusal(pay.key, pay.amount)) {
+          await applyStatedFacts(instanceId, { values: { [pay.key]: pay.amount }, checked: {} }, actor.id, OFFER_PAY_BOX_KEYS);
+        }
       }
 
       /*

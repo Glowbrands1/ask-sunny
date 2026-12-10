@@ -48,6 +48,10 @@ const {
   msbMetricsMonthLabel,
   msbObservedSentence,
   msbObservedSentenceFromValues,
+  msbDateIso,
+  mergePriorMsbCas,
+  priorMsbCaWindow,
+  priorMsbCasFromStored,
   readMsbCaFromManagerWords,
   refreshMsbObserved,
   setObservedSection,
@@ -203,6 +207,43 @@ describe("previous-month coachings", () => {
     expect(previousMonthCoachingDates(TWO_COACHINGS, FORM_DATE)).toEqual(["2026-11-03", "2026-11-18"]);
     expect(previousMonthCoachingDates("Coaching — signed 11/03/2026\nCoaching — signed 12/01/2026", FORM_DATE)).toEqual(["2026-11-03"]);
     expect(previousMonthCoachingDates("Coaching — signed 11/03/2025\nCoaching — signed 11/18/2025", FORM_DATE)).toEqual([]);
+  });
+
+  it("counts coachings, not every date on a line, including two coachings signed the same day", () => {
+    const one = "Coaching on 11/01/2026, signed 11/03/2026";
+    expect(previousMonthCoachingDates(one, FORM_DATE)).toEqual(["2026-11-03"]);
+    const issue = msbCaSubmissionIssue(
+      msbCaDocument(),
+      null,
+      valuesOf({ ...READY, prior_month_coachings: one }),
+      FORM_DATE,
+    );
+    expect(issue?.message).toMatch(/This form has 1/);
+
+    const sameDay = "Coaching — signed 11/03/2026\nCoaching — signed 11/03/2026";
+    expect(previousMonthCoachingDates(sameDay, FORM_DATE)).toEqual(["2026-11-03", "2026-11-03"]);
+    expect(
+      msbCaSubmissionIssue(
+        msbCaDocument(),
+        null,
+        [...valuesOf({ ...READY, prior_month_coachings: sameDay }), { fieldKey: "prior_msb_cas_none", value: null, checked: ["none"] }],
+        FORM_DATE,
+      ),
+    ).toBeNull();
+  });
+
+  it("reads a yearless December coaching on a January CA as the previous year", () => {
+    const january = "2027-01-15";
+    expect(msbDateIso("12/28", january)).toBe("2026-12-28");
+    expect(msbDateIso("Dec 28", january)).toBe("2026-12-28");
+    expect(msbDateIso("1/5", january)).toBe("2027-01-05");
+    expect(msbDateIso("Jan 5", january)).toBe("2027-01-05");
+    expect(msbDateIso("12/28/2027", january)).toBe("2027-12-28");
+    expect(previousMonthCoachingDates("Coaching — signed 12/28\nCoaching — signed Jan 5", january)).toEqual(["2026-12-28"]);
+    expect(previousMonthCoachingDates("Coaching — signed 12/28\nCoaching — signed 12/2", january)).toEqual([
+      "2026-12-28",
+      "2026-12-02",
+    ]);
   });
 });
 
@@ -483,14 +524,33 @@ describe("the chat loop reads the MSB CA from its own template", () => {
   });
 
   it("fills the account and names the score rows, and does not invent numbers", () => {
-    const read = readMsbCaFromManagerWords(msbCaDocument(), SAID, FORM_DATE);
-    expect(read.values.observation).toMatch(/missed spa and PPTA/i);
+    const read = readMsbCaFromManagerWords(msbCaDocument(), SAID, FORM_DATE, "Quinn Harlow");
+    expect(read.values.observation).toBeUndefined();
+    expect(read.values.observation ?? "").not.toMatch(/missed spa|MSB CA for/i);
     expect(read.values.ppta_final).toBeUndefined();
     expect(read.values.spa_pct_final).toBeUndefined();
     expect(read.scores.filter((row) => row.named).map((row) => row.label)).toEqual(["PPTA", "Spa %"]);
     expect(read.stillNeeded.map((row) => row.key)).toEqual(
       expect.arrayContaining(["prior_month_coachings", "prior_msb_cas", "ppta_final", "spa_pct_final"]),
     );
+    expect(read.askExactly).toMatch(/^1\. At least 2 coachings from November 2026/);
+    expect(read.askExactly).toMatch(/2\. Any MSB CAs for this employee in the last 3 months/);
+    expect(read.askExactly).toMatch(/3\. Final and company average for PPTA, LPSVA, UPTA, Spa %, Avg Club and CC %\.$/);
+    const order = read.askExactly ?? "";
+    expect(order.indexOf("coachings")).toBeLessThan(order.indexOf("last 3 months"));
+    expect(order.indexOf("last 3 months")).toBeLessThan(order.indexOf("Final and company average"));
+  });
+
+  it("writes the approved Observed sentence with the employee name, and leaves chat text out", () => {
+    const junk = [
+      "lol random notes from the huddle, please ignore this bit.",
+      "PPTA final 8 co avg 12. LPSVA final 7 co avg 11. UPTA final 9 co avg 14. Spa final 6% company average 14%.",
+    ].join(" ");
+    const read = readMsbCaFromManagerWords(msbCaDocument(), junk, FORM_DATE, "Quinn Harlow");
+    expect(read.values.observation).toBe(
+      "Observed: For November 2026, Quinn Harlow was below the company average on PPTA, LPSVA, UPTA and Spa %.",
+    );
+    expect(read.values.observation).not.toMatch(/huddle|lol|random/i);
   });
 
   it("writes Final and Co. Avg only from numbers the manager typed, and a signed prior CA", () => {
@@ -594,6 +654,57 @@ describe("Observed names the month before the form date and the metrics below av
       { values: { ...below, spa_pct_final: "5", observation: edited } },
     );
     expect(left.values.observation).toBe(edited);
+  });
+});
+
+describe("prior MSB CAs in the last 3 months", () => {
+  const january = "2027-01-15";
+
+  it("keeps that employee's MSB CAs from the last 3 months, with the date signed", () => {
+    expect(priorMsbCaWindow(january)).toEqual({ start: "2026-10-15", end: january });
+    const rows = priorMsbCasFromStored(
+      [
+        { id: "a", employeeName: "Quinn Harlow", formDate: "2026-12-28", status: "finalized", warning: "verbal" },
+        { id: "b", employeeName: "Quinn Harlow", formDate: "2026-10-15", status: "finalized", warning: "written" },
+        { id: "old", employeeName: "Quinn Harlow", formDate: "2026-10-14", status: "finalized", warning: "verbal" },
+        { id: "other", employeeName: "Riley Chen", formDate: "2026-12-01", status: "finalized", warning: "verbal" },
+        { id: "draft", employeeName: "Quinn Harlow", formDate: "2026-11-02", status: "draft", hrApprovalState: null },
+        { id: "waiting", employeeName: "Quinn Harlow", formDate: "2026-11-20", status: "draft", hrApprovalState: "pending" },
+      ],
+      { employeeName: "Quinn Harlow", formDate: january, excludeId: "this-form" },
+    );
+    expect(rows).toEqual([
+      { detail: "Written MSB CA", signed: "2026-10-15" },
+      { detail: "MSB CA", signed: "2026-11-20" },
+      { detail: "Verbal MSB CA", signed: "2026-12-28" },
+    ]);
+  });
+
+  it("fills the list from stored forms, and still lets a manager type one when there are none", () => {
+    const document = msbCaDocument();
+    const onFile = [{ detail: "Verbal MSB CA", signed: "2026-09-04" }];
+    const filled = readMsbCaFromManagerWords(document, "MSB CA for Quinn Harlow", FORM_DATE, "Quinn Harlow", onFile);
+    expect(filled.values.prior_msb_cas).toBe(JSON.stringify(onFile));
+    expect(filled.stillNeeded.map((row) => row.key)).not.toContain("prior_msb_cas");
+    expect(filled.checked.prior_msb_cas_none).toBeUndefined();
+
+    const empty = readMsbCaFromManagerWords(document, "MSB CA for Quinn Harlow", FORM_DATE, "Quinn Harlow", []);
+    expect(empty.values.prior_msb_cas).toBeUndefined();
+    expect(empty.checked.prior_msb_cas_none).toBeUndefined();
+    expect(empty.stillNeeded.map((row) => row.key)).toContain("prior_msb_cas");
+
+    const typed = readMsbCaFromManagerWords(
+      document,
+      "MSB CA for Quinn Harlow\nVerbal MSB CA signed 12/28",
+      "2027-01-15",
+      "Quinn Harlow",
+      [],
+    );
+    expect(typed.values.prior_msb_cas).toContain("2026-12-28");
+    expect(mergePriorMsbCas(onFile, [{ detail: "Written MSB CA", signed: "2026-11-02" }])).toEqual([
+      ...onFile,
+      { detail: "Written MSB CA", signed: "2026-11-02" },
+    ]);
   });
 });
 

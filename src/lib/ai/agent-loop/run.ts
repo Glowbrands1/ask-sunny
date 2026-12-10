@@ -1,4 +1,5 @@
 import { POLICY_MANUAL_SIGNED_KEY, POLICY_MANUAL_SIGNED_LABEL } from "@/lib/forms/prior-actions";
+import { offerPayBoxesEnabled } from "@/lib/forms/offer-pay-boxes";
 import { EXIT_METHOD_LABELS } from "@/lib/forms/exit-details";
 import { cardLines, historyReply, withoutAppNotes, withoutCardLines } from "./card-lines";
 import { withCardOpening } from "./card-opening";
@@ -557,7 +558,7 @@ function buildAgentLoopTools(config: AppConfig, planSteps = false, terminationLe
   },
   {
     name: "find_past_forms",
-    description: "List the forms on file (" + config.formsPageName + ") for one employee, or, with no employee_name, every form of a kind or period (\"who got a CA this month?\": form and date_from/date_to), or every form about a topic (\"any forms about cash handling this month?\", \"who's been written up for dress code?\": about, with form and dates if given). Only when the manager asks about forms on file or history (coaching or corrective-action advice about a named employee asks about theirs); never otherwise." + pagesToolLine(config.readablePages, "find_past_forms"),
+    description: "List the forms on file (" + config.formsPageName + ") for one employee, or, with no employee_name, every form of a kind or period (\"who got a CA this month?\": form and date_from/date_to), or every form about a topic (\"any forms about cash handling this month?\", \"who's been written up for dress code?\": about, with form and dates if given). Only when the manager asks about forms on file or history (coaching or corrective-action advice about a named employee asks about theirs); never otherwise. For HR and administrators, one employee's lookup also returns hr_tracking_sheet: that person's lines on HR's tracking spreadsheet from before the app (CAs, exits, offers, transfers)." + pagesToolLine(config.readablePages, "find_past_forms"),
     input_schema: object({
       employee_name: { type: "string", description: "The employee the manager named. Leave it out for a list of every form of a kind or period." },
       form: { type: "string", description: "The form the manager named (\"coaching\", \"CA\"), if any." },
@@ -688,7 +689,11 @@ function buildAgentLoopTools(config: AppConfig, planSteps = false, terminationLe
   {
     name: "edit_form",
     description:
-      "Change a form. The form's date is a direct field edit, never the reviser: values form_date (MM/DD/YYYY), the date the manager typed for this request. The follow-up date (\"change the follow up to 12/3\", \"move the follow up to next Friday\") is values follow_up_date: it is set from the manager's words, and a follow-up date after today is never refused. Leave values out to have the form's own reviser apply the manager's latest message (details, the policy line); give values (field key to exact text) only for text the manager dictated word for word. A warning level or payroll answer (\"make it a written\", \"yes payroll, $<amount>\") is a targeted edit: values warning_type (verbal/written), payroll_deduct (yes/no), payroll_deduct_amount only. A finalized form is never changed: this opens a new draft revising it and applies the change there.",
+      "Change a form. The form's date is a direct field edit, never the reviser: values form_date (MM/DD/YYYY), the date the manager typed for this request. The follow-up date (\"change the follow up to 12/3\", \"move the follow up to next Friday\") is values follow_up_date: it is set from the manager's words, and a follow-up date after today is never refused. Leave values out to have the form's own reviser apply the manager's latest message (details, the policy line); give values (field key to exact text) only for text the manager dictated word for word. A warning level or payroll answer (\"make it a written\", \"yes payroll, $<amount>\") is a targeted edit: values warning_type (verbal/written), payroll_deduct (yes/no), payroll_deduct_amount only. A finalized form is never changed: this opens a new draft revising it and applies the change there." +
+      /* OFFER_PAY_BOXES_ENABLED (HR, 9 Dec 2026): off, the description is unchanged (the prompt fixtures). */
+      (offerPayBoxesEnabled()
+        ? " An offer letter's pay is the amount only, in values pay_hourly (per hour) or pay_annual (a yearly salary): the box the manager's words name (\"per hour\", \"hourly\", \"per year\", \"salary\", \"annual\"). When they gave an amount and did not say which, ask \"Is $<amount> per hour or per year?\" and write nothing; never decide by the size of the amount."
+        : ""),
     input_schema: object(
       {
         instance_id: { type: "string" },

@@ -187,6 +187,7 @@ export const NOV16_AGENT_LOOP_POLICY_DRESS_CODE_MSB_CASES: ReplayCase[] = [
       t.loopModel!(model);
       await thread.say("Wren Ashdale, verbal");
       const first = proposeResults(model)[0];
+      // Unchanged by HR's 8 Dec ruling: with no MSB said, a policy naming it is still refused (now the conduct topic's guard).
       expect(first?.reason_code, `Other — Must See Behaviors was taken with no MSB said:\n${JSON.stringify(first)}`).toBe("msb_not_said");
       expect(policyOf(thread), "the card cites Must See Behaviors").not.toMatch(/Must See/i);
       expect(policyOf(thread)).toMatch(/^Standards of Conduct/);
@@ -195,7 +196,7 @@ export const NOV16_AGENT_LOOP_POLICY_DRESS_CODE_MSB_CASES: ReplayCase[] = [
   },
   {
     id: "nov16-policy-msb-control-msb-said",
-    title: "Control: \"verbal ca for Wren Ashdale for MSB, she did not meet her numbers in october\" keeps \"Other — Must See Behaviors\" (Pau's ruling)",
+    title: "Control: \"verbal ca for Wren Ashdale for MSB, she did not meet her numbers in october\" cites the Standards of Conduct (HR, 8 Dec 2026; was Other — Must See Behaviors)",
     report: REPORT,
     status: "fixed",
     fixFlags: [FLAG],
@@ -207,7 +208,8 @@ export const NOV16_AGENT_LOOP_POLICY_DRESS_CODE_MSB_CASES: ReplayCase[] = [
       const thread = t.thread();
       await thread.say("verbal ca for Wren Ashdale for MSB, she did not meet her numbers in october");
       expect(proposeResults(model)[0]?.reason_code ?? null).toBeNull();
-      expect(policyOf(thread)).toBe("Other — Must See Behaviors");
+      // Changed on purpose (HR's test, 8 Dec 2026; the business owner, 3 Dec 2026): MSB is the Standards of Conduct, cited with no page and no manual; a policy naming MSB is read as it.
+      expect(policyOf(thread)).toBe("Standards of Conduct");
       expect(lastResult(model.views.at(-1)!, "propose_form")).not.toBeNull();
     },
   },

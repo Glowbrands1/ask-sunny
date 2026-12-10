@@ -12,6 +12,7 @@
     "lint": "eslint",
     "test": "vitest run",
     "export:feedback-replay": "node --experimental-strip-types --no-warnings=ExperimentalWarning scripts/export-feedback-replay.mts",
+    "check:hr-tracking": "node --experimental-strip-types --no-warnings=ExperimentalWarning scripts/check-hr-tracking-sheet.mts",
     "test:watch": "vitest",
     "eval": "vitest run --config vitest.eval.config.mts",
     "variation-report": "VARIATION_APP=ask-sunny vitest run --config vitest.variation.config.mts",

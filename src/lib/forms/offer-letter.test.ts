@@ -269,6 +269,23 @@ describe("offer letter templates", () => {
     expect(letterLocation("Lincoln")).toBe("Lincoln");
   });
 
+  it("prints a short store name with its state", () => {
+    expect(letterLocation("Wornall")).toBe("MO Kansas City Wornall");
+    expect(letterLocation("O Street")).toBe("NE Lincoln O Street");
+    expect(letterLocation("O St")).toBe("NE Lincoln O Street");
+    expect(letterLocation("27th Street")).toBe("NE Lincoln 27th Street");
+    expect(letterLocation("Pine Lake")).toBe("NE Lincoln Pine Lake");
+    expect(letterLocation("Pacific")).toBe("NE Omaha Pacific");
+    expect(letterLocation("Merle Hay")).toBe("IA Des Moines Merle Hay");
+    expect(letterLocation("Shawnee")).toBe("KS Shawnee Mission Pkwy");
+    expect(letterLocation("St Joe")).toBe("MO St Joseph");
+    const asd = assistantSalonDirectorOfferDocument();
+    const text = letterText(asd, { ...FILLED, location: "O St" });
+    expect(text).toContain("at our NE Lincoln O Street location");
+    expect(text).toContain("of the NE Lincoln O Street location");
+    expect(text).not.toContain("at our O St location");
+  });
+
   it("names who the role reports to by that title, and not a person", () => {
     const asd = assistantSalonDirectorOfferDocument();
     const sdit = salonDirectorInTrainingOfferDocument();

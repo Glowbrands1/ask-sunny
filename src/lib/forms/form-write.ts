@@ -1,4 +1,5 @@
 import "server-only";
+import { OFFER_PAY_BOX_KEYS } from "./offer-pay-boxes";
 
 import type { AskResponse } from "@/lib/ai/types";
 import { payrollAmounts } from "@/lib/ai/intent-slots";
@@ -859,6 +860,18 @@ export async function dictatedPlanWrite(instanceId: string, plan: string, actorI
   const result = await saveInstanceValues(instanceId, { values: { action_plan: plan }, checked: {} }, actorId, { via: "chat" });
   /* Batch G2 (QA's live run C20): the dictated plan moves updated_at through saveInstanceValues itself (FORM_EDIT_TOUCHES_UPDATED_AT). */
   return { saved: result.rejected.some((row) => row.key === "action_plan") ? null : (result.values.action_plan ?? plan) };
+}
+
+/**
+ * OFFER_PAY_BOXES_ENABLED (HR, 9 Dec 2026): an offer letter's pay, in the box the manager's words named (the agent
+ * loop's edit_form has checked the amount and the unit against their words, `routeOfferPay`), saved as the manager's own
+ * edit via chat, as the form page saves their typing. Only the two pay boxes; the save refuses anything but an amount.
+ */
+export async function offerPayWrite(instanceId: string, values: Record<string, string>, actorId: string): Promise<{ rejected: { key: string; reason: string }[] }> {
+  const pay = Object.fromEntries(Object.entries(values).filter(([key]) => OFFER_PAY_BOX_KEYS.has(key)));
+  if (Object.keys(pay).length === 0) return { rejected: [] };
+  const result = await saveInstanceValues(instanceId, { values: pay, checked: {} }, actorId, { via: "chat" });
+  return { rejected: result.rejected.filter((row) => OFFER_PAY_BOX_KEYS.has(row.key)) };
 }
 
 /**

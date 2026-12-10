@@ -9,6 +9,7 @@ import {
   WEEK_YEAR_TO_DATE,
   type ReviewFilters,
 } from "@/lib/reviews/filters";
+import { monthEndLabel } from "@/lib/reviews/closed-month-changes";
 import {
   formatProgressMonth,
   type MonthlyProgress,
@@ -58,6 +59,8 @@ export function ReviewsMonthlyTable({
   const byCode = new Map(locations.map((location) => [location.storeCode, location]));
   const rows = monthly.rows.filter((row) => byCode.has(row.storeCode));
   const firstYear = monthly.months[0].slice(0, 4);
+  /* GOOGLE_REVIEWS_CLOSED_MONTH_CHANGES_ENABLED only: the legend line, when a figure on screen carries a removal. */
+  const removedShown = rows.some((row) => row.removedAfterClose?.some((count) => count > 0));
   const totals: { key: "l3" | "l6" | "ytd"; label: string; detail: string; week: string; months: number }[] = [
     {
       key: "l3",
@@ -106,6 +109,13 @@ export function ReviewsMonthlyTable({
               {formatNumber(count)}
             </span>
           )}
+          {/* GOOGLE_REVIEWS_CLOSED_MONTH_CHANGES_ENABLED only: absent with it off. */}
+          {row.removedAfterClose?.[position] ? (
+            <span className="block whitespace-nowrap text-[10px] font-normal text-muted-foreground">
+              · {formatNumber(row.removedAfterClose[position])} removed by Google after{" "}
+              {monthEndLabel(monthly.months[position])}
+            </span>
+          ) : null}
         </td>
       ))}
       {totals.map((total) => (
@@ -143,6 +153,13 @@ export function ReviewsMonthlyTable({
           over target are bold. Underlined months are before the salon started counting:
           they show the 3–5★ reviews Google dates to that month. Select a total to see
           its reviews.
+          {removedShown ? (
+            <>
+              {" "}
+              &ldquo;Removed by Google after&rdquo; counts reviews counted in that month that Google
+              removed after the month ended; the month&rsquo;s figure is after those removals.
+            </>
+          ) : null}
         </p>
       </div>
       <ScrollTable>
@@ -227,5 +244,8 @@ function sumRows(rows: readonly MonthlyProgressRow[], length: number): MonthlyPr
     l3: add((row) => row.l3),
     l6: add((row) => row.l6),
     ytd: add((row) => row.ytd),
+    ...(rows.some((row) => row.removedAfterClose)
+      ? { removedAfterClose: Array.from({ length }, (_, position) => add((row) => row.removedAfterClose?.[position] ?? 0)) }
+      : {}),
   };
 }

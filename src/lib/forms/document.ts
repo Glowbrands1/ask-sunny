@@ -1,5 +1,6 @@
 import { letterLocation } from "./offer-letter-locations";
 import { withPayrollAmountField } from "./payroll-amount-field";
+import { OFFER_PAY_LINE_KEY, offerPayPrinted, withOfferPayBoxes } from "./offer-pay-boxes";
 
 /**
  * THE FORM DOCUMENT MODEL.
@@ -1000,7 +1001,8 @@ export function parseFormDocument(raw: unknown): FormDocument {
     }
   }
 
-  return withPayrollAmountField({ paper: "letter", ...(style ? { style } : {}), blocks: parsed });
+  // OFFER_PAY_BOXES_ENABLED: an offer letter's pay sentence is read as two amount boxes (`offer-pay-boxes.ts`).
+  return withOfferPayBoxes(withPayrollAmountField({ paper: "letter", ...(style ? { style } : {}), blocks: parsed }));
 }
 
 export function parseFormVariants(raw: unknown): FormVariant[] {
@@ -1350,6 +1352,8 @@ export function mergeFieldText(
   if (!base.includes("{{")) return base;
   const byKey = new Map(fields.map((field) => [field.key, field]));
   return base.replace(/\{\{(\w+)\}\}/g, (match, name: string) => {
+    // An offer letter's pay prints from its box ("$16.00 per hour", "$45,000 per year"), else its stored line as before.
+    if (name === OFFER_PAY_LINE_KEY) return offerPayPrinted(values);
     const field = byKey.get(name);
     if (!field) return match;
     const raw = values[name];

@@ -202,6 +202,9 @@ async function fillEveryRequiredLine(id: string) {
 }
 
 const NOW = new Date("2026-11-25T15:00:00Z"); // Wednesday, 9 AM Central
+// Changed on purpose (10 Dec 2026): FOLLOW_UP_DATE_REQUIRED_ENABLED is on in production-flags.json, so the manager
+// enters a follow-up date before Finalize, as HR asked (9 Dec 2026); the date is the form's own day, which HR allows.
+const FINALIZE = { action: "finalize", followUpDate: "2026-11-25", acknowledgeUnverifiedPolicy: true };
 const DUE = "2026-11-26"; // one business day after it was sent (`overdueFrom`)
 const RANGE = { from: "2026-11-01", to: "2026-12-12" };
 
@@ -246,7 +249,7 @@ describe("HR approval, filed to decided, with production's flags", () => {
     await fillEveryRequiredLine(id);
 
     // The manager presses "Finalize and send for approval".
-    const sent = await send("manager", id, "POST", { action: "finalize", acknowledgeUnverifiedPolicy: true });
+    const sent = await send("manager", id, "POST", FINALIZE);
     expect(sent.status, sent.body.error).toBe(200);
     expect(sent.body.sentToHr).toBe(true);
     expect(sent.body.instance).toMatchObject({ status: "draft" });
@@ -313,7 +316,7 @@ describe("HR approval, filed to decided, with production's flags", () => {
     extra.form_hr_approvers!.push({ app_user_id: PEOPLE.admin.subject, revoked_at: null });
     const id = await fileExitForm();
     await fillEveryRequiredLine(id);
-    expect((await send("manager", id, "POST", { action: "finalize", acknowledgeUnverifiedPolicy: true })).status).toBe(200);
+    expect((await send("manager", id, "POST", FINALIZE)).status).toBe(200);
     const entries = await calendarOf("admin");
     expect(entries.map((e) => [e.date, e.href])).toEqual([[DUE, `/forms/hr-approval/${encodeURIComponent(id)}`]]);
     expect(entries[0]!.title).toMatch(/^Approve: /);
@@ -322,7 +325,7 @@ describe("HR approval, filed to decided, with production's flags", () => {
   it("sent back: a note is required; leaves HR's pending count, bell and calendar, shows as 'Changes requested' for the manager, and returns to HR when sent again", async () => {
     const id = await fileExitForm();
     await fillEveryRequiredLine(id);
-    expect((await send("manager", id, "POST", { action: "finalize", acknowledgeUnverifiedPolicy: true })).status).toBe(200);
+    expect((await send("manager", id, "POST", FINALIZE)).status).toBe(200);
 
     expect((await send("hr", id, "POST", { action: "hr_send_back" })).status, "a note is required").toBe(400);
     const back = await send("hr", id, "POST", { action: "hr_send_back", note: "Please add the date the notice was fulfilled." });
@@ -336,7 +339,7 @@ describe("HR approval, filed to decided, with production's flags", () => {
     expect(await stillOnHrCalendar(id), "a form waiting on the manager is still on HR's calendar").toBe(false);
 
     // The manager sends it again: back in HR's queue and on HR's calendar.
-    const again = await send("manager", id, "POST", { action: "finalize", acknowledgeUnverifiedPolicy: true });
+    const again = await send("manager", id, "POST", FINALIZE);
     expect(again.status, again.body.error).toBe(200);
     expect(await hrQueueSummary(actorOf("hr", true), NOW)).toEqual({ pending: 1, overdue: 0 });
     expect((await calendarOf("hr")).map((e) => e.date)).toEqual([DUE]);
@@ -345,7 +348,7 @@ describe("HR approval, filed to decided, with production's flags", () => {
   it("rejected: off HR's pending count, bell and calendar and off the manager's calendar; the manager is told", async () => {
     const id = await fileExitForm();
     await fillEveryRequiredLine(id);
-    expect((await send("manager", id, "POST", { action: "finalize", acknowledgeUnverifiedPolicy: true })).status).toBe(200);
+    expect((await send("manager", id, "POST", FINALIZE)).status).toBe(200);
 
     const rejected = await send("hr", id, "POST", { action: "hr_reject", note: "This employee was transferred, not separated." });
     expect(rejected.status, rejected.body.error).toBe(200);

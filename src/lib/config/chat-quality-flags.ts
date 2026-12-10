@@ -1084,6 +1084,29 @@ export function googleReviewsInChatEnabled(): boolean {
 }
 
 /**
+ * Every daily (incremental) Apify run re-reads the current and the previous
+ * calendar month (Central), so a review Google removed from either is marked
+ * (or a restored one unmarked) on the next run, not only when a run happens to
+ * cover it again (two District Managers and a Regional Director, 10 Dec 2026:
+ * November showed 10+ for salons that finished below 10). See
+ * `lib/reviews/apify/recheck.ts`. Off, the cutoff and the limit are as before.
+ */
+export function googleReviewsRecheckRecentMonthsEnabled(): boolean {
+  return envFlag("GOOGLE_REVIEWS_RECHECK_RECENT_MONTHS_ENABLED");
+}
+
+/**
+ * A closed month's Google review figure also says how many reviews counted in
+ * it Google removed after the month ended (the page, the chat block and the
+ * loop's read_reviews), so a figure that dropped after the 1st is explained,
+ * not silent (10 Dec 2026). See `lib/reviews/closed-month-changes.ts`. Off,
+ * nothing reads the removed reviews and every reader is as before.
+ */
+export function googleReviewsClosedMonthChangesEnabled(): boolean {
+  return envFlag("GOOGLE_REVIEWS_CLOSED_MONTH_CHANGES_ENABLED");
+}
+
+/**
  * A Corrective Action or coaching draft is never filed blank (found in the
  * sibling app's production, 26 Oct 2026: `drafted` with no fields and nothing
  * rejected, from Create clicks fired several at once). The model's tool call
@@ -5590,4 +5613,17 @@ export function separatedCardKeepsDateEnabled(): boolean {
  */
 export function signedDayNotFormDateEnabled(): boolean {
   return envFlag("SIGNED_DAY_NOT_FORM_DATE_ENABLED");
+}
+
+/**
+ * FOLLOW_UP_DATE_REQUIRED_ENABLED (HR meeting, 9 Dec 2026; default off; same flag in both apps): HR (Colene): "the
+ * manager submitting either the corrective action or the exit form they should always be the one to put in the
+ * follow-up date." On: the agent loop sets no automatic follow-up date (today: the form date plus seven days) on any form
+ * it creates (a date the manager stated still wins); a Corrective Action, exit form or offer letter card with no date
+ * asks for one ("Follow-up date: not set — enter <first name>'s next scheduled shift."; an offer letter: "usually within 3
+ * days"); Finalize and "Finalize and send for approval" refuse those forms without one; and the form's follow-up date
+ * control says it is required. See `lib/forms/follow-up-required.ts`. Off, as before.
+ */
+export function followUpDateRequiredEnabled(): boolean {
+  return envFlag("FOLLOW_UP_DATE_REQUIRED_ENABLED");
 }

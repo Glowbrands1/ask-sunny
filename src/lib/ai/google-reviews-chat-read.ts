@@ -5,6 +5,7 @@ import { hasPermission, activePermissionMatrix } from "@/lib/permissions";
 import { reportingScopeOf } from "@/lib/reporting/scope/authorized-salons";
 import { EMPTY_REVIEW_FILTERS } from "@/lib/reviews/filters";
 import { monthlyProgress } from "@/lib/reviews/monthly-progress";
+import { readClosedMonthChanges } from "@/lib/reviews/closed-month-changes-read";
 import { loadMonthlyProgressRows, loadReviewFeed, loadReviewsSnapshot } from "@/lib/reviews/queries";
 import type { AccessScope, Role } from "@/types";
 
@@ -66,12 +67,13 @@ async function readMonthsSection(
 ): Promise<string | null> {
   if (!asksForMonthlyPeriods(question) || locations.length === 0) return null;
   try {
-    const rows = await loadMonthlyProgressRows(today);
+    const [rows, closedMonthChanges] = await Promise.all([loadMonthlyProgressRows(today), readClosedMonthChanges(today)]);
     const progress = monthlyProgress(
       rows.counted,
       locations.map((location) => location.storeCode),
       today,
       { posted: rows.posted, countingFrom: rows.countingFrom },
+      closedMonthChanges,
     );
     return formatReviewMonthsSection({ progress, locations, ownStoreCodes: own });
   } catch {

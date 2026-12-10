@@ -70,8 +70,9 @@ const ALLOW_LIST: readonly Allowed[] = [
     fn: "applyCardFacts",
     writer: "applyStatedFacts",
     // Changed on purpose (QA item 17, 20 Nov 2026): one more, the agent loop's exit card's stated lines (Sunny-only for now).
-    count: 4,
-    reason: "Create: the card's answers stated at creation, written once onto a new, empty form (design: create is step 6); and the agent loop's exit card's stated lines (payroll, an involuntary separation and its reason), written the same way.",
+    // Changed on purpose (HR, 9 Dec 2026; OFFER_PAY_BOXES_ENABLED): one more, an offer letter's pay in the box the manager named.
+    count: 5,
+    reason: "Create: the card's answers stated at creation, written once onto a new, empty form (design: create is step 6); the agent loop's exit card's stated lines (payroll, an involuntary separation and its reason), written the same way; and an offer letter's pay, in the box the manager's words name.",
   },
   {
     file: "src/lib/forms/chat-revision.ts",

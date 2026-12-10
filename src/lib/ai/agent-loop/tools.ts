@@ -26,7 +26,7 @@ import { AFFIRMATIVE, displayName, editDistance, matchEmployeeName, nameConfirma
 import { offRosterTyped } from "@/lib/forms/roster-only-names";
 import { detectTemplateIntent } from "@/lib/forms/template-intent";
 import { offerLetterTurn } from "./offer-letter-card";
-import { MSB_CA_POLICY, MSB_CA_TEMPLATE_KEY, msbCaDocument, readMsbCaFromManagerWords, templateKeyForRequest } from "@/lib/forms/msb-ca";
+import { MSB_CA_POLICY, MSB_CA_TEMPLATE_KEY, msbCaDocument, readMsbCaFromManagerWords, templateKeyForRequest, type PriorMsbCaRow } from "@/lib/forms/msb-ca";
 import { checkboxGroupsForVariant, parseFormDocument } from "@/lib/forms/document";
 import { draftableCheckboxGroups, draftableFields } from "@/lib/forms/responsibility";
 import { readSalonMentions, rosterSalonName } from "@/lib/forms/salon-mention";
@@ -64,7 +64,9 @@ import {
   separatedCardKeepsDateEnabled,
   signedDayNotFormDateEnabled,
   parallelReadsEnabled,
+  followUpDateRequiredEnabled,
 } from "@/lib/config/chat-quality-flags";
+import { followUpAskLine, followUpRequiredKind } from "@/lib/forms/follow-up-required";
 import { correctedText } from "@/lib/forms/typo-match";
 import { typedEmployeeName } from "@/lib/forms/typed-employee-name";
 import { isTerminationLetter } from "@/lib/forms/termination-letter";
@@ -74,7 +76,7 @@ import { sectionWording } from "@/lib/forms/policy-citation";
 import { buildProposal, extractEmployeeNames, extractJobTitle, isJobTitlePhrase, JOB_TITLES, managerContext, samePerson, tidyTypedName } from "@/lib/forms/proposal";
 import { foldName } from "@/lib/forms/fold-name";
 import { cleaningUndonePhrase, namesCareAndCleaning, readCaPolicy } from "@/lib/forms/ca-policy";
-import { citesMustSee, dressCodeFit, namesMustSee, saysMustSee } from "./policy-fit";
+import { citesConductTopic, citesMustSee, dressCodeFit, namesMustSee, saysConductTopic, saysMustSee } from "./policy-fit";
 import { fieldStates, mergeSaved, refusedFields, savedDiff, type SavedChange } from "@/lib/ai/agent-loop/saved-diff";
 import { turnsFromThisPersonsRequest } from "@/lib/forms/this-persons-turns";
 import { closeHeadingReading, closePolicyQuestion, namedPolicies, namesHeading } from "@/lib/forms/named-policy-section";
@@ -2297,9 +2299,53 @@ const visibilityIncompleteFor = new WeakSet<ToolContext>();
  */
 export async function findPastForms(context: ToolContext, input: Parameters<typeof findPastFormsRead>[1], effects?: ToolEffects): Promise<ToolResult> {
   visibilityIncompleteFor.delete(context);
-  const result = await findPastFormsRead(context, input, effects);
+  const result = await withHrTrackingSheet(context, input, await findPastFormsRead(context, input, effects));
   if (!visibilityIncompleteFor.has(context) || "reason_code" in result) return result;
   return { ...result, visibility_incomplete: `Some of the ${appConfig().locationWord}s this manager can see could not be checked just now, so these forms may not be all of them. Say so plainly; never say a form does not exist because it is not listed.` };
+}
+
+/**
+ * HR'S TRACKING SPREADSHEET BESIDE THE FORMS ON FILE (HR, 9 Dec 2026: "I look for that employee's name in my spreadsheet
+ * to see, oh, did they have any other corrective actions?"). A lookup of one person's forms also returns their lines on
+ * HR's spreadsheet from before the app (`hr-tracking-read.ts`), for HR approvers and administrators only; nobody else
+ * sees the key. Kept apart from `forms`: they are not forms on file, cannot be opened, and never change the counts.
+ * Not added to a refusal, a which-person question, or an open request (that opens a form on file).
+ */
+async function withHrTrackingSheet(context: ToolContext, input: { employee_name?: unknown; open?: unknown }, result: ToolResult): Promise<ToolResult> {
+  const typed = typeof input.employee_name === "string" ? input.employee_name.trim() : "";
+  if (typed === "" || input.open === true || !Array.isArray(result.forms)) return result;
+  if ("reason_code" in result || "names_on_file" in result || "close_names" in result || "did_you_mean" in result) return result;
+  const actor = await turnFormsActor(context).catch(() => null);
+  if (!actor) return result;
+  const { readHrTrackingFor } = await import("@/lib/forms/hr-tracking-read");
+  const read = await readHrTrackingFor(actor, typed);
+  if (read.kind === "not_allowed") return result;
+  const app = appConfig().appName;
+  if (read.kind === "failed") {
+    return { ...result, hr_tracking_sheet: { read_failed: `HR's tracking spreadsheet (from before ${app}) could not be read just now. Say so in one line; never say there is nothing on it.` } };
+  }
+  return {
+    ...result,
+    hr_tracking_sheet: {
+      about: `HR's own tracking spreadsheet: the corrective actions, exits, offers and transfers HR tracked before they went through ${app}. Lines from it, not forms on file: they cannot be opened or edited, and they are never in the forms' counts.`,
+      ...(read.uploadedOn ? { uploaded_on: read.uploadedOn } : {}),
+      lines: read.entries.map((entry) => ({
+        record: entry.kind,
+        employee: entry.employee,
+        date: entry.date,
+        ...(entry.decided ? { approved_or_effective: entry.decided } : {}),
+        ...(entry.level ? { level: entry.level } : {}),
+        ...(entry.what ? { what: untrusted(entry.what) } : {}),
+        ...(entry.location ? { location: entry.location } : {}),
+        ...(entry.notes ? { hr_notes: untrusted(entry.notes) } : {}),
+        ...(entry.tracked ? { tracked: untrusted(entry.tracked) } : {}),
+      })),
+      ...(read.more ? { more: "Only the newest lines are listed." } : {}),
+      how_to_use: read.entries.length === 0
+        ? "No line for this person on HR's tracking spreadsheet."
+        : "List these apart from the forms on file, under \"HR's tracking sheet\", one line each with its date, level and what it was. A corrective action here is an earlier step for this person: when the level of a new corrective action is asked about, count it with the forms on file, as HR does. Never add one to a card's Prior actions unless the manager asks.",
+    },
+  };
 }
 
 async function findPastFormsRead(context: ToolContext, input: { employee_name?: unknown; form?: unknown; date?: unknown; date_from?: unknown; date_to?: unknown; about?: unknown; forms_on_file_evidence?: unknown; open?: unknown }, effects?: ToolEffects): Promise<ToolResult> {
@@ -4426,6 +4472,7 @@ export async function proposeForm(
       text: context.question,
       scope: context.actor.scope,
       today: context.today,
+      payWords: { words: managerTurns(context), latest: context.question },
     });
     if (offer?.kind === "ask-role") {
       return { reason_code: "offer_role", ask_exactly: offer.ask_exactly, templates: offer.templates, card: null };
@@ -4450,6 +4497,16 @@ export async function proposeForm(
         },
         still_needed: offer.still_needed,
         note: offer.note,
+        /* OFFER_PAY_BOXES_ENABLED: an amount without per hour or per year is asked about in these words, never guessed. */
+        ...(offer.payAsk ? { ask_exactly: offer.payAsk } : {}),
+        ...(offer.payStated ? { pay: offer.payStated } : {}),
+        /* FOLLOW_UP_DATE_REQUIRED_ENABLED (HR, 9 Dec 2026: "I would say 3 days"): the letter's follow-up date is the manager's to enter. */
+        ...(followUpDateRequiredEnabled()
+          ? (() => {
+              const followUp = followUpForCard({ corrective: false, formDate: offer.card.formDate ?? context.today, managerWords: context.question, today: context.today, managerSetsDate: { required: "offer", employeeName: offer.card.employeeName } });
+              return followUp?.date ? { follow_up_on_create: { date: followUp.date, say_exactly: followUp.line } } : { follow_up_not_set: { say_exactly: followUp?.line ?? followUpAskLine("offer", offer.card.employeeName) } };
+            })()
+          : {}),
       };
     }
   }
@@ -5182,7 +5239,18 @@ export async function proposeForm(
    * manager names keeps that section; a cleaning duty beside another offense cites both.
    */
   const manual = await turnManual(context);
-  const askedPolicyWhole = typeof input.policy === "string" ? input.policy.trim() : "";
+  /*
+   * MSB IS THE STANDARDS OF CONDUCT (HR's test, 8 Dec 2026; the business owner, 3 Dec 2026: "policy violated is always
+   * standards of conduct, no reference to policy manual"). When the manager's words name the conduct topic (MSB, must see
+   * behaviors), a policy citing the topic itself ("Other — Must See Behaviors", "MSB") is the conduct heading.
+   */
+  const conductTopicSaid = saysConductTopic(requestWords);
+  const conductRoleHeading = appConfig().policyGuards.headings.conduct;
+  const askedPolicyWhole = ((raw: string) => {
+    if (!conductTopicSaid || !conductRoleHeading || !citesConductTopic(raw)) return raw;
+    const parts = raw.split(";").map((part) => part.trim()).filter(Boolean).map((part) => (citesConductTopic(part) ? conductRoleHeading : part));
+    return [...new Set(parts)].join("; ");
+  })(typeof input.policy === "string" ? input.policy.trim() : "");
   /* A heading beside Other ("Late Opening; Other — beds not cleaned"): the heading is checked, Other is the model's topic. */
   const askedOther = /(?:^|;\s*)(other\b.*)$/i.exec(askedPolicyWhole)?.[1]?.trim() ?? "";
   /*
@@ -5259,6 +5327,17 @@ export async function proposeForm(
       const performance = /\bunder[- ]?perform(?:ance|ing)\b|\bperform[a-z]*\b|\bnumbers\b|\bgoals?\b|\bsales\b/i.test(requestWords) || new RegExp(accountMetric().source, "i").test(requestWords);
       const fits = topicHeadings(requestWords) ?? (performance && conduct ? [conduct] : null);
       return { reason_code: "msb_not_said", error: `"Other — ${saidOnlyOther.label}" is cited only when the manager says ${saidOnlyOther.saidAs}, and these words do not.${fits ? ` Propose the card again with policy "${fits[0]}"${performance ? ` (sales or performance below target is the ${conductRole})` : ""}.` : " Propose the card again with the heading that fits what happened."}`, ...(fits ? { fits_headings: fits } : {}) };
+    }
+    /*
+     * The same guard for the conduct topic (HR, 8 Dec 2026): a policy naming Must See Behaviors when the manager never said
+     * it is refused, with the heading that fits; said, it was already read as the conduct heading above.
+     */
+    const conductTopic = appConfig().policyGuards.conductTopic;
+    if (conductTopic && !conductTopicSaid && citesConductTopic(askedPolicyWhole)) {
+      const conduct = conductRole ? manual.headings.find((heading) => headingKey(heading) === headingKey(conductRole)) : undefined;
+      const performance = /\bunder[- ]?perform(?:ance|ing)\b|\bperform[a-z]*\b|\bnumbers\b|\bgoals?\b|\bsales\b/i.test(requestWords) || new RegExp(accountMetric().source, "i").test(requestWords);
+      const fits = topicHeadings(requestWords) ?? (performance && conduct ? [conduct] : null);
+      return { reason_code: "msb_not_said", error: `"${conductTopic.label}" is cited only when the manager says it, and these words do not.${fits ? ` Propose the card again with policy "${fits[0]}"${performance ? ` (sales or performance below target is the ${conductRole})` : ""}.` : " Propose the card again with the heading that fits what happened."}`, ...(fits ? { fits_headings: fits } : {}) };
     }
   }
   /*
@@ -5377,6 +5456,8 @@ export async function proposeForm(
   const policyNotForThisCard = template.key !== appConfig().formKeys.corrective && policyHeading !== null && copiedFromAnotherForm && !managerNamed && !(topicFits ?? []).some((heading) => headingKey(heading) === headingKey(policyHeading!)) && !ownAccountFits(policyHeading);
   /* The heading is left off; an "Other — <topic>" beside it (after "; ") stays, as #1068's rules decide it. */
   if (policyNotForThisCard) policyLine = policyLine && policyLine.includes("; ") ? policyLine.split("; ").slice(1).join("; ") : null;
+  /* An MSB corrective action cites the conduct heading alone: no page, no policy manual (HR, 8 Dec 2026). */
+  if (conductTopicSaid && conductRoleHeading && policyHeading && headingKey(policyHeading) === headingKey(conductRoleHeading) && !secondHeading) policyLine = policyHeading;
   const otherPart = askedOther || (/^other\b/i.test(askedPolicy) ? askedPolicy : "");
   if (otherPart) {
     /* Port from the sibling app (its QA's live re-run, 23 Nov 2026, A1): a bare "Other" is never given a sentence of the account as its topic; it stays "Other". */
@@ -6200,7 +6281,7 @@ export async function proposeForm(
   /* No account yet: the card shows, and Create waits for what happened (as WHAT_HAPPENED_NO_CREATE does today). */
   const awaiting = whatHappened === "" && ACCOUNT_FORMS.has(template.key);
   /* NO_ACCOUNT_NO_APP_POLICY as a fact (batch B, code-check #21; r3 639: an MSB or topic request counts as naming it). */
-  const policyNamedByManager = namedPolicies(requestWords).length > 0 || typedHeading !== null || topicFits !== null || namesMustSee(requestWords);
+  const policyNamedByManager = namedPolicies(requestWords).length > 0 || typedHeading !== null || topicFits !== null || namesMustSee(requestWords) || conductTopicSaid;
   /*
    * Act and state the assumption (Pau, 14 Nov 2026): no date in the manager's words, so the card is dated today, and
    * the reply says so in one line the manager can correct.
@@ -6268,17 +6349,36 @@ export async function proposeForm(
    * The document's fields decide what can be written. Numbers land only when the manager wrote them.
    * Coachings, prior MSB CAs and the scores table stay listed until they are complete.
    */
+  let priorMsbOnFile: PriorMsbCaRow[] = [];
+  if (template.key === MSB_CA_TEMPLATE_KEY && card.employeeName) {
+    try {
+      const { readPriorMsbCasOnFile } = await import("@/lib/forms/msb-ca-priors");
+      priorMsbOnFile = await readPriorMsbCasOnFile({
+        actor: context.actor,
+        employeeName: card.employeeName,
+        formDate: card.formDate ?? today,
+        locationId: card.locationId,
+      });
+    } catch {
+      priorMsbOnFile = [];
+    }
+  }
   const fromTemplate = template.key === MSB_CA_TEMPLATE_KEY
     ? readMsbCaFromManagerWords(
         template.currentVersion?.document ? parseFormDocument(template.currentVersion.document) : msbCaDocument(),
         `${requestWords}\n${whatHappened}`,
         card.formDate ?? today,
+        card.employeeName,
+        priorMsbOnFile,
       )
     : null;
   if (fromTemplate) {
     card.templateFieldValues = fromTemplate.values;
     if (Object.keys(fromTemplate.checked).length > 0) card.templateChecked = fromTemplate.checked;
-    if (!card.issue && fromTemplate.values.observation) card.issue = fromTemplate.values.observation;
+    if (fromTemplate.values.observation) {
+      card.issue = fromTemplate.values.observation;
+      whatHappened = fromTemplate.values.observation;
+    }
     card.policyLine = MSB_CA_POLICY;
   }
   /*
@@ -6770,8 +6870,17 @@ export async function proposeForm(
      * said on the card so the reply never denies a follow-up the saved form will have.
      */
     ...((() => {
-      const followUp = followUpForCard({ corrective, formDate: card.formDate ?? today, managerWords, today });
-      return followUp ? { follow_up_on_create: { date: followUp.date, say_exactly: followUp.line } } : {};
+      /*
+       * FOLLOW_UP_DATE_REQUIRED_ENABLED (HR, 9 Dec 2026): Create sets no default date. A date the manager stated is
+       * follow_up_on_create as before; a Corrective Action or exit card with none asks for the employee's next shift
+       * (follow_up_not_set), since Finalize refuses it without one.
+       */
+      const managerSetsDate = followUpDateRequiredEnabled()
+        ? { required: followUpRequiredKind({ templateKey: template.key }), employeeName: card.employeeName ?? employee.name }
+        : undefined;
+      const followUp = followUpForCard({ corrective, formDate: card.formDate ?? today, managerWords, today, ...(managerSetsDate ? { managerSetsDate } : {}) });
+      if (!followUp) return {};
+      return followUp.date ? { follow_up_on_create: { date: followUp.date, say_exactly: followUp.line } } : { follow_up_not_set: { say_exactly: followUp.line } };
     })()),
     ...(offRosterName ? await (async () => {
       const former = await formerEmployeeMatch(context.actor.scope, employee.name);
@@ -6921,7 +7030,10 @@ export async function proposeForm(
               filled: Object.entries(fromTemplate.values).map(([key, value]) => ({ key, value })),
               still_needed: fromTemplate.stillNeeded,
               scores: fromTemplate.scores,
-              note: "These are this form's own fields. Ask for every still_needed row (previous-month coachings with the date signed, a prior MSB CA with the date signed or None, and Final and Co. Avg for each score). Observation of Offense Observed is exactly: Observed: For <Month YYYY>, <employee> was below the company average on <metrics where Final is below Co. Avg>, joined with a comma and \"and\" before the last. The month is the month before the form date. Expectation and Going Forward stay as they are. The manager can edit the Observed line. Policy Violated is Standards of Conduct. Do not cite a policy manual.",
+              ask_exactly: fromTemplate.askExactly,
+              note: fromTemplate.askExactly
+                ? "Ask ask_exactly, exactly, and no other question. It is already in order: previous-month coachings (each with the date signed), then MSB CAs in the last 3 months with the date signed or none, then Final and company average for the scores still blank, including Avg Club and CC %. Do not put the manager's request or any other chat text into Observed. The form writes Observed: For <Month YYYY>, <employee name> was below the company average on <metrics>. The month is the month before the form date. A date with no year is read against that month, so December on a January form is the previous year. Expectation and Going Forward stay. Policy Violated is Standards of Conduct. Do not cite a policy manual."
+                : "Nothing else is blank. Do not ask another question. Observed is Observed: For <Month YYYY>, <employee name> was below the company average on <metrics>. Do not put chat text into Observed. Policy Violated is Standards of Conduct. Do not cite a policy manual.",
             },
           }
         : {}),
@@ -7550,6 +7662,46 @@ export async function editForm(
      * "details" on a Coaching Form were refused as unknown fields until the step limit): a name for the account is the
      * form's own account field (Observation on a CA, Details of Coaching on a coaching form).
      */
+    /*
+     * OFFER_PAY_BOXES_ENABLED (HR, 9 Dec 2026): "Do they have to be specific to say it's $45,000 per year?" An offer
+     * letter's pay is written into the box the manager's words name, the amount only, as their own edit (via chat); the
+     * other box is cleared. An amount they did not say is refused, and one without per hour or per year is asked about
+     * ("Is $45,000 per hour or per year?"), never guessed (`offer-pay-boxes.ts`).
+     */
+    {
+      const payBoxes = await import("@/lib/forms/offer-pay-boxes");
+      const payKeys = [payBoxes.OFFER_PAY_HOURLY_KEY, payBoxes.OFFER_PAY_ANNUAL_KEY, payBoxes.OFFER_PAY_LINE_KEY];
+      if (payKeys.some((key) => key in values) && payBoxes.hasOfferPayBoxes(parseFormDocument(loaded.version.document))) {
+        const routed = payBoxes.routeOfferPay(values, managerTurns(context), context.question);
+        if (routed.refused.length > 0) {
+          const refusal = routed.refused.map((entry) => entry.reason).join(" ");
+          if (routed.ask) return { reason_code: "pay_unit_unclear", error: refusal, ask_exactly: routed.ask };
+          return { reason_code: "pay_not_stated", error: refusal };
+        }
+        const pay = Object.fromEntries(Object.entries(routed.values).filter(([key]) => payBoxes.OFFER_PAY_BOX_KEYS.has(key)));
+        // The one writer's own entry (FORM_EDIT_SINGLE_WRITER_ENABLED, on in production); off, the manager's save as before.
+        const saved = formEditSingleWriterEnabled()
+          ? await (await import("@/lib/forms/form-write")).offerPayWrite(id, pay, context.actor.subject)
+          : { rejected: (await (await import("@/lib/forms/instances")).saveInstanceValues(id, { values: pay, checked: {} }, context.actor.subject, { via: "chat" })).rejected.filter((entry) => payBoxes.OFFER_PAY_BOX_KEYS.has(entry.key)) };
+        if (saved.rejected.length > 0) return { reason_code: "pay_refused", error: `${saved.rejected.map((entry) => entry.reason).join(" ")} Nothing was written to the pay.` };
+        for (const key of payKeys) delete values[key];
+        const before = (key: string) => loaded.values.find((row) => row.fieldKey === key)?.value ?? "";
+        const changes = Object.entries(pay)
+          .filter(([key, value]) => !saved.rejected.some((entry) => entry.key === key) && before(key) !== value)
+          .map(([key, value]) => ({ field: key, before: before(key), after: value }));
+        const merged = mergeSaved(effects.formUpdate, id, changes);
+        effects.formUpdate = { instanceId: id, updated: merged.saved.map((row) => row.field), saved: merged.saved, putBack: merged.putBack };
+        const printed = payBoxes.offerPayPrinted(pay);
+        if (Object.keys(values).length === 0) {
+          return {
+            updated: changes.map((change) => change.field),
+            saved: changes,
+            refused: [],
+            note: `Saved: the letter's pay now reads "${printed}". Tell the manager that, and claim nothing else.`,
+          };
+        }
+      }
+    }
     const fieldKeys = documentFieldKeys(loaded.version.document);
     const accountField = ["observation", "coaching_details"].find((key) => fieldKeys.has(key)) ?? null;
     /* Batch B (code-check #27): no field is renamed for the model; an unknown one is refused with the form's own keys. */

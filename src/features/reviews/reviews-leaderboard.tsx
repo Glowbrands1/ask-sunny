@@ -23,6 +23,7 @@ import {
   leaderboardPeriodWeek,
 } from "@/lib/reviews/leaderboard-period";
 import { formatProgressMonth, type MonthlyProgress } from "@/lib/reviews/monthly-progress";
+import { monthEndLabel } from "@/lib/reviews/closed-month-changes";
 import type { LocationRollup } from "@/lib/reviews/types";
 import { cn } from "@/lib/utils/cn";
 import { formatNumber } from "@/lib/utils/format";
@@ -426,6 +427,13 @@ export function ReviewsLeaderboard({
                       —<span className="text-[16px]"> / {goal.target}</span>
                     </span>
                   )}
+                  {/* GOOGLE_REVIEWS_CLOSED_MONTH_CHANGES_ENABLED only: absent with it off. */}
+                  {counting && singleMonth && view.removedAfterClose?.[location.storeCode] ? (
+                    <span className="block text-[10.5px] text-muted-foreground">
+                      · {view.removedAfterClose[location.storeCode]} removed by Google after{" "}
+                      {monthEndLabel(period)}
+                    </span>
+                  ) : null}
                 </div>
 
                 <div className="min-w-0 [grid-area:bar]">
@@ -466,6 +474,9 @@ export function ReviewsLeaderboard({
           across the salons that are counting.
           {view.beforeCounting
             ? ` For a salon that had not started counting for all of ${periodSpan}, the figure is the 3–5★ reviews Google dates to that month.`
+            : ""}
+          {view.removedAfterClose && Object.values(view.removedAfterClose).some((count) => count > 0)
+            ? ` “Removed by Google after” counts reviews counted in ${periodSpan} that Google removed after the month ended; the figure is after those removals.`
             : ""}
         </p>
       </section>
