@@ -120,6 +120,8 @@ const state = vi.hoisted(() => ({
   lastSystem: "",
   /** `t.reviewsOnFile()`: the Google Reviews page holds the fixed figures below, this case only. */
   reviewsOnFile: false,
+  /** `t.reviewsOnFile({ today, counted, removed })` (10 Dec 2026): the page's day and month-by-month rows, this case only (unset: the fixed ones). */
+  reviewsOnFileData: null as null | { today: string; counted: { id: string; store_code: string; counted_at: string }[]; removed: { id: string; store_code: string; counted_at: string; removed_from_google_at: string }[] },
   /** What the slot model (record_intent_slots) reads this turn, when a case sets it — as a production trace shows. */
   slotsRead: {} as Record<string, unknown>,
   /** The employee the AI reader quotes this turn, when a case sets it (it is checked against the roster as in production). */
@@ -624,6 +626,8 @@ vi.mock("@/lib/reporting/read/report-briefing", () => ({ loadReportBriefing: asy
 vi.mock("@/lib/reviews/queries", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/reviews/queries")>();
   const { goalContext } = await import("@/lib/reviews/goal");
+  const { currentWeekStart } = await import("@/lib/reviews/reporting-week");
+  const { shiftDays } = await import("@/lib/business-date");
   const { GOOGLE_REVIEW_LOCATIONS } = await import("@/lib/reviews/store-codes");
   return {
     ...actual,
@@ -632,9 +636,9 @@ vi.mock("@/lib/reviews/queries", async (importOriginal) => {
         ? ({
             empty: false,
             lastSyncAt: new Date().toISOString(),
-            goal: goalContext("2026-11-18", 10),
-            currentWeek: "2026-11-15",
-            previousWeek: "2026-11-08",
+            goal: goalContext(state.reviewsOnFileData?.today ?? "2026-11-18", 10),
+            currentWeek: state.reviewsOnFileData ? currentWeekStart(state.reviewsOnFileData.today) : "2026-11-15",
+            previousWeek: state.reviewsOnFileData ? shiftDays(currentWeekStart(state.reviewsOnFileData.today), -7) : "2026-11-08",
             locations: GOOGLE_REVIEW_LOCATIONS.map((listing) => ({
               storeCode: listing.storeCode,
               locationName: listing.googleLabel,
@@ -662,7 +666,7 @@ vi.mock("@/lib/reviews/queries", async (importOriginal) => {
     loadMonthlyProgressRows: async (...args: Parameters<typeof actual.loadMonthlyProgressRows>) =>
       state.reviewsOnFile
         ? {
-            counted: GOOGLE_REVIEW_LOCATIONS.flatMap((listing) =>
+            counted: state.reviewsOnFileData?.counted ?? GOOGLE_REVIEW_LOCATIONS.flatMap((listing) =>
               ["2026-08-12", "2026-08-20", "2026-09-04", "2026-09-18", "2026-10-06", "2026-10-22", "2026-11-03"].map((day, index) => ({
                 id: `${listing.storeCode}-${index}`,
                 store_code: listing.storeCode,
@@ -673,6 +677,9 @@ vi.mock("@/lib/reviews/queries", async (importOriginal) => {
             countingFrom: new Map<string, string | null>(),
           }
         : actual.loadMonthlyProgressRows(...args),
+    /* GOOGLE_REVIEWS_CLOSED_MONTH_CHANGES_ENABLED (10 Dec 2026): the case's removed reviews (none unless it gives them). */
+    loadRemovedAfterCloseRows: async (...args: Parameters<typeof actual.loadRemovedAfterCloseRows>) =>
+      state.reviewsOnFile ? (state.reviewsOnFileData?.removed ?? []) : actual.loadRemovedAfterCloseRows(...args),
   };
 });
 vi.mock("@/lib/reporting/read/employee-facts", () => ({
@@ -1025,6 +1032,7 @@ beforeEach(async () => {
   state.lastReportData = "";
   state.lastSystem = "";
   state.reviewsOnFile = false;
+  state.reviewsOnFileData = null;
   state.readerEmployee = null;
   state.slotsOnlyIfSaid = false;
   state.remapObservation = null;
@@ -1222,8 +1230,9 @@ function context(): ReplayContext {
     lastAttachments: () => state.lastAttachments,
     lastReportData: () => state.lastReportData,
     lastSystem: () => state.lastSystem,
-    reviewsOnFile: () => {
+    reviewsOnFile: (data) => {
       state.reviewsOnFile = true;
+      state.reviewsOnFileData = data ? { today: data.today, counted: [...data.counted], removed: [...(data.removed ?? [])] } : null;
     },
     manualAlsoHas: (chunks, options = {}) => {
       state.manualExtra = [...chunks];

@@ -28,6 +28,8 @@ import {
 } from "./discovery";
 import { normaliseApifyDataset, readPlaceFacts } from "./normalise";
 import { applyRemovalPlan, readHeldReviews, removalPlan } from "./removed";
+import { recheckRecentMonthsCutoff } from "./recheck";
+import { googleReviewsRecheckRecentMonthsEnabled } from "@/lib/config/chat-quality-flags";
 import type { ApifyLocationMapping, ApifyRunKind, ApifyTriggerResult } from "./types";
 
 /**
@@ -519,6 +521,14 @@ export async function startApifySync(options: StartSyncOptions): Promise<ApifyTr
   }
 
   /*
+   * THE RECENT MONTHS ARE RE-READ (GOOGLE_REVIEWS_RECHECK_RECENT_MONTHS_ENABLED, 10 Dec 2026; `recheck.ts`). Only a
+   * daily (incremental) run: its cutoff is never later than 00:00 Central on the 1st of the previous month, and its
+   * per-salon limit is the recheck limit, so `removalPlan` can judge every review of this month and last. Off, both
+   * are as before.
+   */
+  const recheck = options.kind === "incremental" && googleReviewsRecheckRecentMonthsEnabled();
+
+  /*
    * ONE REVIEW PER LISTING IS ALL A VERIFICATION NEEDS. The place facts —
    * Google's own title and address — ride along on the review record, so the
    * cheapest possible run answers the question.
@@ -529,7 +539,9 @@ export async function startApifySync(options: StartSyncOptions): Promise<ApifyTr
       ? 1
       : options.kind === "backfill"
         ? config.backfillLimitPerLocation
-        : config.incrementalLimitPerLocation;
+        : recheck
+          ? Math.max(config.incrementalLimitPerLocation, config.recheckLimitPerLocation)
+          : config.incrementalLimitPerLocation;
 
   /*
    * A BACKFILL DELIBERATELY SENDS NO CUTOFF. Its whole purpose is to reach back
@@ -546,7 +558,7 @@ export async function startApifySync(options: StartSyncOptions): Promise<ApifyTr
             console.warn(JSON.stringify({ event: "reviews.apify.live_cutoff_unread", error: error instanceof Error ? error.message : String(error) }));
             return null;
           },
-        )
+        ).then((cutoff) => (recheck ? recheckRecentMonthsCutoff(cutoff, Date.now()) : cutoff))
       : null;
 
   const claim = await claimRun(

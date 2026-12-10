@@ -750,6 +750,9 @@ const NEW_FLAGS = [
   "OPEN_FORMS_IN_CHAT_ENABLED",
   // Silent-failure scan (2 Dec 2026; default off): SIGNED_DAY_NOT_FORM_DATE.
   "SIGNED_DAY_NOT_FORM_DATE_ENABLED",
+  // Google review figures changed after November closed (two District Managers and a Regional Director, 10 Dec 2026; default off).
+  "GOOGLE_REVIEWS_RECHECK_RECENT_MONTHS_ENABLED",
+  "GOOGLE_REVIEWS_CLOSED_MONTH_CHANGES_ENABLED",
 ] as const;
 
 const PROTECTED = [
