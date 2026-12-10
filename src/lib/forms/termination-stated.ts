@@ -1,4 +1,4 @@
-import { terminationRequestIsCaEnabled, terminationStatedTicksEnabled } from "@/lib/config/chat-quality-flags";
+import { terminationFinalizeSendsToHrWordingEnabled, terminationRequestIsCaEnabled, terminationStatedTicksEnabled } from "@/lib/config/chat-quality-flags";
 
 import { TERMINATION_PLAN_CLOSING } from "./required-closing";
 
@@ -120,6 +120,19 @@ export const TERMINATION_OPTION = "termination";
 
 /** The one line the card adds (Pau's ruling, verbatim). */
 export const TERMINATION_APPROVAL_LINE = "Termination needs your DM/HR approval before you finalize.";
+
+/**
+ * TERMINATION_FINALIZE_SENDS_TO_HR_WORDING_ENABLED (Pau, 7 Dec 2026; default off; awaiting Pau's decision on the wording).
+ * Two termination Corrective Actions a district manager made were downloaded several times and never sent to HR: the line
+ * above read as "get approval outside the app, then finalize", while in the app "Finalize and send for approval" IS how HR
+ * approval is requested. On, the card says so.
+ */
+export const TERMINATION_SEND_TO_HR_LINE = "Termination needs HR approval. When the form is ready, press **Finalize and send for approval** on the form: that sends it to HR. Downloading or printing it does not.";
+
+/** The termination approval line the card says: Pau's line, or with the flag on, the one that names the button. */
+export function terminationApprovalLine(): string {
+  return terminationFinalizeSendsToHrWordingEnabled() ? TERMINATION_SEND_TO_HR_LINE : TERMINATION_APPROVAL_LINE;
+}
 
 /** The Action Plan's closing on a termination (Pau's ruling, verbatim). */
 // One constant (Gate-Bubbles, R798): the plan builders' TERMINATION_PLAN_CLOSING (`required-closing.ts`, Pau's approval).

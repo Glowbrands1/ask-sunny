@@ -13,6 +13,14 @@
 export const ADDRESS_LABEL =
   /\b(?:(?:permanent|home|mailing|current)\s+address(?:\s+is|\s*[:=\-–—])?|address\s*(?:is|[:=\-–—]))\s*/gi;
 export const ADDRESS_THROUGH_ZIP = /^\d{1,6}[A-Za-z]?\s+[^\n]{2,100}?\b\d{5}(?:-\d{4})?\b/;
+/*
+ * EXIT_ADDRESS_BARE_LABEL_ENABLED (a district manager's report, 7 Dec 2026): "address 12 Elm St" and "lives at 12 Elm
+ * St" (the word "address", or "lives at", straight before a house number). Read only by the exit form's Permanent
+ * Address reader, and only when what follows reads as a street (`STREET_SHAPE`), so "address 2 complaints" is no address.
+ */
+export const BARE_ADDRESS_LABEL = /\b(?:address|(?:lives|living|resides)\s+at)\s+(?=\d)/gi;
+export const STREET_SHAPE =
+  /\b(?:st|street|ave|avenue|rd|road|dr|drive|ln|lane|blvd|boulevard|ct|court|way|pl|place|cir|circle|pkwy|parkway|hwy|highway|ter|terrace|trl|trail|apt|unit|suite)\b\.?|\b\d{5}(?:-\d{4})?\b/i;
 export const ADDRESS_TO_END = /^\d{1,6}[A-Za-z]?\s+[^\n.;!?]{2,100}?(?=\s*(?:[.;!?\n]|,\s*(?:she|he|they|her|his|last|and)\b|$))/i;
 
 /**

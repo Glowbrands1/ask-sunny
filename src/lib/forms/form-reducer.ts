@@ -339,6 +339,21 @@ export function copiesMessage(value: string, message: string): boolean {
   return ` ${wordsOf(value).join(" ")} `.includes(` ${said.join(" ")} `);
 }
 
+/*
+ * FORM_EDIT_NOOP_GUARD_ENABLED (Pau, 8 Dec 2026, from the 7 Dec replay run with the guard on): `copies_message` is for
+ * the request written into a field ("Can you do the same thing for … but switch it to a written"). A message that is
+ * the fact itself ("she also left 20 minutes early", "oswin marked a lotion order as picked up but the client hadn't
+ * come in yet") is the manager's own words, and adding it is the edit she asked for.
+ */
+const ASKS_SOMEONE = /\b(?:can|could|would|will)\s+(?:you|u)\b|\bplease\b|\bpls\b|\bi\s+(?:need|want)\s+(?:you|it|this|that)\b|\bdo\s+the\s+same\b/i;
+const IMPERATIVE_START = /^(?:ok(?:ay)?[,\s]+|so[,\s]+|and[,\s]+|now[,\s]+)?(?:change|switch|make|put|add|write|update|edit|fix|set|remove|delete|replace|redo|create|start|use|include|type|list|say|mark|tick|check|uncheck|move|copy|fill)\b/i;
+
+/** The message asks for something (an instruction to the assistant), not only a fact about what happened. */
+export function readsAsRequest(message: string): boolean {
+  if (ASKS_SOMEONE.test(message)) return true;
+  return message.split(/(?<=[.!?;])\s+|\n+/).some((sentence) => IMPERATIVE_START.test(sentence.trim()));
+}
+
 /** Strong enough evidence: MIN_EVIDENCE_WORDS words, or one whole manager turn that is shorter. */
 function strongEvidence(evidence: string, rules: PatchRules): boolean {
   if (wordsOf(evidence).length >= MIN_EVIDENCE_WORDS) return true;
@@ -1007,7 +1022,7 @@ export function applyPatch(draft: FormDraft, patch: FormPatch, rules: PatchRules
   };
   /* FORM_EDIT_NOOP_GUARD_ENABLED: an op that copies the message, or changes nothing, is refused. */
   const guarded = (key: string, value: FieldValue | null, written: Written): Written => {
-    if (rules.copiesMessage !== undefined && value !== null && copiesMessage(typeof value === "string" ? value : asList(value).join("\n"), rules.copiesMessage)) {
+    if (rules.copiesMessage !== undefined && value !== null && readsAsRequest(rules.copiesMessage) && copiesMessage(typeof value === "string" ? value : asList(value).join("\n"), rules.copiesMessage)) {
       return refuse(key, "copies_message");
     }
     // FORM_PATCH_READER_FIXES_ENABLED: what the field already says, written again.

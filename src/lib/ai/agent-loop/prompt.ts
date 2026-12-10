@@ -1,6 +1,6 @@
 import { generalAdviceRuleLine, type RestrictedTopic } from "@/lib/ai/general-advice";
 import { weekdayOf } from "@/lib/business-date";
-import { formDateIsTodayEnabled, formsGuideEnabled, latestIncidentDateEnabled, terminationIntakeEnabled } from "@/lib/config/chat-quality-flags";
+import { blankTemplatePreviewEnabled, formDateIsTodayEnabled, formsGuideEnabled, latestIncidentDateEnabled, terminationIntakeEnabled } from "@/lib/config/chat-quality-flags";
 import { MANAGER_RESOURCES_ENABLED } from "@/config/manager-resources";
 
 import { appConfig, type AppConfig } from "./app-config";
@@ -21,7 +21,9 @@ const built = new WeakMap<AppConfig, Map<string, string>>();
 /** The static system prompt for an app config (cached per config and flag setting). */
 export function agentLoopRules(config: AppConfig = appConfig()): string {
   const formsGuide = formsGuideEnabled();
-  const key = `${formsGuide}|${terminationIntakeEnabled()}|${formDateIsTodayEnabled()}|${latestIncidentDateEnabled()}`;
+  /* BLANK_TEMPLATE_PREVIEW_ENABLED: read_forms_guide's line also names a blank form (on only; off, the text is as before). */
+  const blankForm = blankTemplatePreviewEnabled();
+  const key = `${formsGuide}|${terminationIntakeEnabled()}|${formDateIsTodayEnabled()}|${latestIncidentDateEnabled()}|${blankForm}`;
   let byFlag = built.get(config);
   if (!byFlag) {
     byFlag = new Map();
@@ -46,7 +48,7 @@ You have tools. Use them; never guess what a tool would tell you.
 - find_past_forms / read_form: forms on file, only when the manager asks about them (read_form of the form open on screen is always fine).
 - open_form: puts a form on file on the manager's screen, when they ask to open, edit or see it.
 - app_help: this app's own help.
-${formsGuide ? `- read_forms_guide: the forms library explained from its own templates: what a form is for and records, how two forms differ, which form fits a situation, and which forms this manager may create ("what is a CA?", "difference between coaching and a CA", "which forms can I create here?"). Never describe a form from memory or search_knowledge.\n` : ""}- coach_team: a Coaching Form for the whole team (the team card), or one draft each from an open Coaching draft.
+${formsGuide ? `- read_forms_guide: the forms library explained from its own templates: what a form is for and records, how two forms differ, which form fits a situation, and which forms this manager may create ("what is a CA?", "difference between coaching and a CA", "which forms can I create here?"). Never describe a form from memory or search_knowledge.${blankForm ? ' A blank form ("show me a blank policy review", "the exit form template"): blank true, for nobody.' : ""}\n` : ""}- coach_team: a Coaching Form for the whole team (the team card), or one draft each from an open Coaching draft.
 - read_reviews: the Google Reviews page's figures for the manager's ${places} (a global admin: every ${place}): month to date against the goal, this week and last, and L3 (last 3 full months), L6 (last 6 full months), YTD and each month, per ${place}.
 ${statsLine}- read_form_deletions: administrators only: who deleted a form, when and how, from the permanent deletion record.
 - read_ai_assignments: the AI assignment tracker (AI Training > Assignments), for the people it was set up for only: who has done, is due, missed or has more time on their twice-monthly AI assignments.

@@ -39,6 +39,11 @@ export interface RosterEmployee {
   readonly preferredFirstName?: string | null;
   /** Ask Sunny salon ids (`loc-NNNN`) the employee is actively assigned to. */
   readonly salonIds: readonly string[];
+  /**
+   * NON_SALON_EMPLOYEE_NO_LOCATION_ENABLED: Woven places this person at no salon (their primary location was reviewed as
+   * a non-salon location, such as Corporate). Set only with the flag on (`employee-roster.ts`); absent, as before.
+   */
+  readonly nonLocation?: true;
 }
 
 export type NameMatch =

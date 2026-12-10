@@ -219,6 +219,8 @@ export interface DirectoryRow {
   employmentStatus: string;
   salonIds: string[];
   positionName: string | null;
+  /** NON_SALON_EMPLOYEE_NO_LOCATION_ENABLED: Woven places this person at no salon (Corporate), as the staff list marks them. */
+  nonLocation?: boolean;
 }
 
 export interface ReplayCase {

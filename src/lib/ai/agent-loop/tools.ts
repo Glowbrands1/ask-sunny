@@ -25,6 +25,7 @@ import { answeredNameQuestions, answerNamesSomeoneElse, everKeptOrUsedTyped, isC
 import { AFFIRMATIVE, displayName, editDistance, matchEmployeeName, nameConfirmationQuestion, possessiveRead, readNameConfirmation, rosterSpellingOf, type RosterEmployee } from "@/lib/forms/employee-match";
 import { offRosterTyped } from "@/lib/forms/roster-only-names";
 import { detectTemplateIntent } from "@/lib/forms/template-intent";
+import { blankFormPhrase } from "@/lib/forms/forms-guide";
 import { offerLetterTurn } from "./offer-letter-card";
 import { MSB_CA_POLICY, MSB_CA_TEMPLATE_KEY, msbCaDocument, readMsbCaFromManagerWords, templateKeyForRequest, type PriorMsbCaRow } from "@/lib/forms/msb-ca";
 import { checkboxGroupsForVariant, parseFormDocument } from "@/lib/forms/document";
@@ -38,6 +39,7 @@ import { AuthError } from "@/lib/auth/types";
 import { authorizeInstance, InstanceNotVisibleError, instanceListFilterFor, visibleInstances } from "@/lib/forms/instance-scope";
 import { applyAssistantRevision, deleteInstance, listInstances } from "@/lib/forms/instances";
 import { countFormsOnFile } from "@/lib/forms/forms-on-file-counts";
+import { asksToRemoveOnFile, onFileAskShort, priorActionsNowLine } from "./prior-on-file-choice";
 import {
   cardPersonThisRequestEnabled,
   formDateIsTodayEnabled,
@@ -54,9 +56,12 @@ import {
   retrievalRecallEnabled,
   priorFormsUpToTodayEnabled,
   priorOnFileOnCardEnabled,
-  priorActionsOnlyStatedEnabled,
+  priorStatedOnlyEnabled,
+  onFileRemoveClearsEnabled,
   typedEmployeeEveryCardEnabled,
   adminCardAsksSalonEnabled,
+  blankTemplatePreviewEnabled,
+  nonSalonEmployeeNoLocationEnabled,
   loopCardCitesConductLineEnabled,
   oneCardPerIncidentEnabled,
   formNameCloseSpellingEnabled,
@@ -64,6 +69,8 @@ import {
   separatedCardKeepsDateEnabled,
   signedDayNotFormDateEnabled,
   parallelReadsEnabled,
+  exitRequestNameIsSubjectEnabled,
+  exitTermShorthandAsksEnabled,
   followUpDateRequiredEnabled,
 } from "@/lib/config/chat-quality-flags";
 import { followUpAskLine, followUpRequiredKind } from "@/lib/forms/follow-up-required";
@@ -3207,8 +3214,18 @@ export function quoteNamesOption(quote: string, label: string): boolean {
     while (shared < a.length && shared < b.length && a[shared] === b[shared]) shared += 1;
     return shared >= 6;
   };
+  /*
+   * EXIT_TERM_SHORTHAND_ASKS_ENABLED (a district manager's report, 7 Dec 2026): "involuntary" is the opposite of the label's
+   * "Voluntary", not a close spelling of it; a typed word that is the label word with in- / non- / un- / im- before it
+   * never names it.
+   */
+  const negates = (typed: string, word: string) => {
+    if (!exitTermShorthandAsksEnabled()) return false;
+    const bare = /^(?:in|non|un|im)-?(.+)$/.exec(typed)?.[1];
+    return Boolean(bare && !word.startsWith(typed.slice(0, typed.length - bare.length)) && (bare === word || stem(bare, word) || (bare.length >= 5 && editDistance(bare, word) <= 1)));
+  };
   const named = labelWords.filter((word) =>
-    quoted.some((typed) => typed === word || (typed.length >= 3 && word.startsWith(typed)) || (word.length >= 4 && typed.startsWith(word)) || stem(typed, word) || (typed.length >= 5 && word.length >= 5 && editDistance(typed, word) <= 2)),
+    quoted.some((typed) => !negates(typed, word) && (typed === word || (typed.length >= 3 && word.startsWith(typed)) || (word.length >= 4 && typed.startsWith(word)) || stem(typed, word) || (typed.length >= 5 && word.length >= 5 && editDistance(typed, word) <= 2))),
   );
   return named.length >= Math.max(1, Math.ceil(labelWords.length / 2)) && (labelWords.length < 2 || named.length >= 2);
 }
@@ -4356,6 +4373,20 @@ export function holdsWeekday(name: string): boolean {
   return name.toLowerCase().split(/[^\p{L}]+/u).some((word) => CALENDAR_WEEKDAYS.has(word) || (word.endsWith("s") && CALENDAR_WEEKDAYS.has(word.slice(0, -1))));
 }
 
+/**
+ * BLANK_TEMPLATE_PREVIEW_ENABLED: the request asks to see a blank form or a form's template ("show me a blank policy
+ * review", "can I see a blank coaching form", "the exit form template") and names nobody: no employee from the model and
+ * no "for <someone>" in the words.
+ */
+export function blankTemplateAsked(question: string, input: { employee_id?: unknown; employee_name?: unknown }): boolean {
+  const named = [input.employee_id, input.employee_name].some((value) => typeof value === "string" && value.trim() !== "");
+  if (named) return false;
+  if (blankFormPhrase(question) === null) return false;
+  /* "blank" / "empty" asks for the form itself; "template" alone only with a word that asks to see it ("show me the CA template"). */
+  if (!/\b(?:blank|empty|unfilled)\b/i.test(question) && !/\b(?:show|see|view|preview|pull up|bring up|look at|look like|display)\b/i.test(question)) return false;
+  return !/\bfor\s+(?!(?:a|an|the|me|us|my|our|reference|now|later|review|training)\b)[a-z]/i.test(question);
+}
+
 export async function proposeForm(
   context: ToolContext,
   effects: ToolEffects,
@@ -4367,7 +4398,6 @@ export async function proposeForm(
     job_title_evidence?: unknown;
     template_key?: unknown;
     form_asked_evidence?: unknown;
-    prior_actions_only_evidence?: unknown;
     instead_of_asked?: unknown;
     employee_id?: unknown;
     employee_name?: unknown;
@@ -4400,6 +4430,7 @@ export async function proposeForm(
     attendance?: unknown;
     attendance_evidence?: unknown;
     incident_time?: unknown;
+    no_salon_evidence?: unknown;
     salon?: unknown;
   },
 ): Promise<ToolResult> {
@@ -4447,6 +4478,45 @@ export async function proposeForm(
   if (!effects.proposal && !context.cardOnScreen && !context.openFormId && adviceNotForm(context.question, context.history)) {
     return {
       reason_code: "advice_not_form", error: "The manager asked for advice, not a form: answer it now in your reply (practical steps, a short checklist, a sample script or role-play where it helps, citing the manual where a policy applies). Propose no card and never ask who a form is for. You may offer the form in one closing line; propose it only when the manager asks for it.",
+    };
+  }
+  /*
+   * READ_VERB_NOT_CREATE_ENABLED (Pau, 7 Dec 2026; a district manager's report): "look for the exit form for <P>" and
+   * "recall <P>'s forms" ask for forms on file, never a new card. A message that asks with a read verb for forms and has
+   * no word that asks to make one (`forms/read-not-create.ts`) is refused here, before any card, unless new_form_evidence
+   * quotes this turn's words that do ask to make one. Off, as before.
+   */
+  {
+    const { readVerbNotCreateEnabled } = await import("@/lib/config/chat-quality-flags");
+    const { asksToReadNotCreate, asksToCreate } = await import("@/lib/forms/read-not-create");
+    if (readVerbNotCreateEnabled() && asksToReadNotCreate(withoutMessageIdTags(context.question))) {
+      const thisTurn = identifiedTurns(context.history as ChatMessage[], context.question, context.questionMessageId);
+      const quoted = readEvidence(input.new_form_evidence)?.quote ?? "";
+      const createAsked = verifyEvidence(input.new_form_evidence, thisTurn, { thisTurnOnly: true }).ok && asksToCreate(quoted);
+      if (!createAsked) {
+        let who = typeof input.employee_name === "string" ? input.employee_name.trim() : "";
+        if (who === "" && typeof input.employee_id === "string") {
+          const read = await rosterFor(context.actor.scope);
+          const row = read.kind === "read" ? read.roster.find((candidate) => candidate.id === input.employee_id) : undefined;
+          if (row) who = displayName(row);
+        }
+        const formKey = typeof input.template_key === "string" ? input.template_key.trim() : "";
+        /* No card is left from this turn: the manager asked to see what is on file. */
+        if (effects.proposal && (!who || samePerson(effects.proposal.employeeName ?? "", who))) effects.proposal = null;
+        return {
+          reason_code: "read_requested", error: `The manager asked to find forms already on file${who ? ` for ${who}` : ""}, not to make one. No card was made. Call find_past_forms with employee_name${who ? ` "${who}"` : " (the person they named)"}${formKey ? ` and form "${formKey}"` : " (and the form if they named one)"}, with forms_on_file_evidence quoting their words, and list what is on file. If nothing is on file, say so in one line and offer to start one; propose it only when they say yes.`,
+        };
+      }
+    }
+  }
+  /*
+   * BLANK_TEMPLATE_PREVIEW_ENABLED (Pau, 7 Dec 2026): "show me a blank policy review" was answered "Who is this Policy
+   * Review for?". A request to see a blank form or a form's template, naming nobody, is no card: read_forms_guide with
+   * blank true shows the form, and this never asks who it is for.
+   */
+  if (blankTemplatePreviewEnabled() && !effects.proposal && blankTemplateAsked(context.question, input)) {
+    return {
+      reason_code: "blank_template_asked", error: "The manager asked to see a blank form (or its template), for nobody. Propose no card and never ask who the form is for: call read_forms_guide with blank true and form, and show the form's sections and lines it returns.",
     };
   }
   const key = templateKeyForRequest(context.question, typeof input.template_key === "string" ? input.template_key.trim() : "");
@@ -4727,6 +4797,29 @@ export async function proposeForm(
     /* C3: every check above reads the name as typed; the card's name reads "<Last>, <First>" as "<First> <Last>". */
     offRosterName = shownAsTyped(lastCommaFirst(offRosterName));
     employee = { ...employee, name: offRosterName };
+  }
+  /*
+   * EXIT_REQUEST_NAME_IS_SUBJECT_ENABLED (a district manager's report, owner Pau, 7 Dec 2026): "create exit for <A>. She
+   * told her salon manager <B> she quits …" — the exit form's person is the one this message asks it for
+   * (`exitRequestName`), never another person in the story; and a person the manager's words name only after a title
+   * ("salon manager <B>") is never the person leaving, unless the request names them.
+   */
+  if (exitRequestNameIsSubjectEnabled() && template.key === appConfig().formKeys.exit) {
+    const subject = await import("@/lib/forms/exit-request-subject");
+    const row = employee.id && read.kind === "read" ? read.roster.find((candidate) => candidate.id === employee.id) : undefined;
+    const names = [employee.name, ...(row ? [...fullNamesOf(row), row.firstName, row.preferredFirstName ?? ""] : [])].map((name) => name.trim()).filter(Boolean);
+    const asked = subject.exitRequestName(withoutMessageIdTags(context.question), read.kind === "read" ? read.roster.map(displayName) : []);
+    if (asked && !names.some((name) => subject.sameRequestedPerson(asked, name))) {
+      return {
+        reason_code: "exit_subject_is_request_name", request_name: asked, error: `The manager asked for the ${template.name} for ${asked} ("exit … for ${asked}"); ${employee.name} is someone else in their story. No card was made. Propose the ${template.name} for ${asked} (employee_name "${asked}", or their employee_id from find_staff), never for ${employee.name}.`,
+      };
+    }
+    if (!asked && subject.onlyAfterATitle(names, managerTurns(context))) {
+      const who = await askWhoFor(context, template, effects);
+      return {
+        reason_code: "exit_subject_is_a_title_mention", ask_exactly: who.ask_exactly, error: `${employee.name} is named in the manager's words only after a title (a manager in the story), never as the person leaving. No card was made. Propose the ${template.name} for the person who is leaving; if that is unclear, end your reply with ask_exactly, exactly, once.`,
+      };
+    }
   }
   /*
    * HARD GUARD: the draft on screen keeps the manager's turns (OPEN_DRAFT_KEEPS_TURNS; a report of lost typing). With a
@@ -5847,6 +5940,10 @@ export async function proposeForm(
   /* The forms on file could not be read (audit, 28 Nov 2026): the card and the reply never treat that as none on file. */
   const priorsUnread = priorsRead?.unavailable === true;
   const onFileLine = priorsOnFile.length > 0 ? priorsOnFileLine(priorsOnFile) : null;
+  /* PRIOR_STATED_ONLY_ENABLED / ON_FILE_REMOVE_CLEARS_ENABLED (Pau, 7 Dec 2026): `prior-on-file-choice.ts`. */
+  const statedOnly = priorStatedOnlyEnabled();
+  const removeClears = onFileRemoveClearsEnabled();
+  const removingOnFile = removeClears && priorsOnFile.length > 0 && asksToRemoveOnFile(context.question);
   /*
    * A PRIOR ACTION IS THE MANAGER'S OWN (QA, 23 Nov 2026, Pau's review of a finalized form; port of Ask Bubbles #1089).
    * Live: "create a ca for <P> she was wearing sandals at work 9/11" (one turn, no earlier step named) was saved with
@@ -5860,7 +5957,8 @@ export async function proposeForm(
   const offeredDates = new Set(offeredCard?.onFileOffered ?? []);
   const onFileDateOf = (prior: PriorOnFile) => (prior.date && /^\d{4}-\d{2}-\d{2}/.test(prior.date) ? prior.date.slice(0, 10) : null);
   const onFileAnswered = priorsOnFile.filter((prior) => { const iso = onFileDateOf(prior); return iso !== null && offeredDates.has(iso); });
-  const onFileAcceptedLine = onFileAnswered.length > 0 ? priorsOnFileLine(onFileAnswered) : null;
+  // A removal takes back a "yes" to the offer too: the forms on file leave the card (ON_FILE_REMOVE_CLEARS_ENABLED).
+  const onFileAcceptedLine = onFileAnswered.length > 0 && !removingOnFile ? priorsOnFileLine(onFileAnswered) : null;
   /*
    * QA's round 2 (22 Nov 2026, U09; port of Ask Bubbles #1015): "JBA Policy Manual 1-1-2026, Verbal CA 11-1-2026. On
    * 11-1-26 <P> violated …" dropped BOTH steps because one carries the incident's date. Each step is checked on its own
@@ -5898,16 +5996,14 @@ export async function proposeForm(
    */
   const listedDates = priorActionsListed ? readDates(priorActionsListed) : [];
   /*
-   * PRIOR_ACTIONS_ONLY_STATED_ENABLED (port of Ask Bubbles d1840b1; HR's own chats there, 17 and 20 Nov 2026, audited 8 Dec
-   * 2026): "under prior coaching remove all and only list JBA Policy Manual 9-1-25" left the forms on file on the card,
-   * added back above. When the manager's message says the list is replaced (prior_actions_only_evidence, a quote of THIS
-   * message, checked by code), Prior actions are exactly the steps given: no form on file is added back. The model reads
-   * the meaning; code checks only that the words are the manager's, this turn.
+   * PRIOR_STATED_ONLY_ENABLED (Pau, 7 Dec 2026, decided): the manager typed prior actions, so only those are on the card;
+   * the forms on file are asked about once (below), never added on top. ON_FILE_REMOVE_CLEARS_ENABLED: on a removal, none
+   * is added. With either on, a form on file this card already offered (or the manager removed) is never added unasked.
    */
-  const priorActionsOnlyStated = priorActionsOnlyStatedEnabled() && Boolean(priorActionsListed) &&
-    verifyEvidence(input.prior_actions_only_evidence, identifiedTurns(context.history as ChatMessage[], context.question, context.questionMessageId), { thisTurnOnly: true }).ok;
-  const onFileToAdd = !priorOnFileOnCardEnabled() || priorActionsOnlyStated ? [] : priorsOnFile.filter((prior) => {
+  const noOnFileFill = (statedOnly && priorActionsListed !== null) || removingOnFile;
+  const onFileToAdd = !priorOnFileOnCardEnabled() || noOnFileFill ? [] : priorsOnFile.filter((prior) => {
     const iso = onFileDateOf(prior);
+    if ((statedOnly || removeClears) && iso !== null && offeredDates.has(iso)) return false;
     if (iso === null) return true;
     return !listedDates.some((held) => sameDate(held, { month: Number(iso.slice(5, 7)), day: Number(iso.slice(8, 10)), year: Number(iso.slice(0, 4)) }));
   });
@@ -5935,13 +6031,16 @@ export async function proposeForm(
    */
   const heldDates = priorActions ? readDates(priorActions) : [];
   const incidentKnown = onFileBefore !== null || modelAccount !== "" || Boolean(ownCard?.accountKey);
-  const toOffer = !incidentKnown ? [] : priorsOnFile.filter((prior) => {
+  const toOffer = !incidentKnown || removingOnFile ? [] : priorsOnFile.filter((prior) => {
     const iso = onFileDateOf(prior);
     if (iso === null || offeredDates.has(iso)) return false;
     return !heldDates.some((held) => sameDate(held, { month: Number(iso.slice(5, 7)), day: Number(iso.slice(8, 10)), year: Number(iso.slice(0, 4)) }));
   });
-  const onFileOffer = toOffer.length > 0 ? priorsOnFileOffer(employee.name, toOffer) : null;
-  effects.proposalOnFileOffered = [...new Set([...offeredDates, ...toOffer.map(onFileDateOf).filter((iso): iso is string => iso !== null)])];
+  // PRIOR_STATED_ONLY_ENABLED: next to the manager's own steps, the one short question ("There's also … on file — add it?").
+  const onFileOffer = toOffer.length > 0 ? (statedOnly && priorActionsListed !== null ? onFileAskShort(toOffer) : priorsOnFileOffer(employee.name, toOffer)) : null;
+  // A removed form on file counts as offered: never offered again, never added back unasked (ON_FILE_REMOVE_CLEARS_ENABLED).
+  const removedDates = removingOnFile ? priorsOnFile.map(onFileDateOf).filter((iso): iso is string => iso !== null) : [];
+  effects.proposalOnFileOffered = [...new Set([...offeredDates, ...removedDates, ...toOffer.map(onFileDateOf).filter((iso): iso is string => iso !== null)])];
   /*
    * QA's production audit (20 Nov 2026): "I need a verbal CA wrote up for <A>. I need the JBA policy for dress code
    * enclosed. can you also site the coaching that was done on 11/3" put 11/3, the prior coaching's date, on the card as
@@ -6114,6 +6213,22 @@ export async function proposeForm(
         return { date: effective ?? today, dated_today: !effective };
       })()
     : null;
+  /*
+   * EXIT_TERM_SHORTHAND_ASKS_ENABLED (a district manager's report, owner Pau, 7 Dec 2026): "create exit for <A>, involuntary
+   * term", "immediate term for <A> exit form", "exit form for <A> - term". An exit card the model makes as a resignation
+   * (or with no type) while this request's words carry a termination word and no resignation word is not made: one plain
+   * question instead, never a resignation filed silently. Still a lock on the manager's words; the model decides.
+   */
+  if (exitTermShorthandAsksEnabled() && template.key === appConfig().formKeys.exit && input.exit_type !== "termination") {
+    const { saysTerminationWord: termWord, saysResignationWord } = await import("@/lib/forms/termination-word");
+    const said = `${ownRequestWords}\n${withoutMessageIdTags(context.question)}`;
+    if (termWord(said) && !saysResignationWord(said)) {
+      return {
+        reason_code: "exit_type_unclear", missing_input: "exit_type", error: `The manager's words for this exit carry a termination word ("term", "involuntary", "terminate" …) and no resignation word, and the card was proposed as a resignation. No card was made. If their words say it is a termination, propose again with exit_type "termination"; otherwise end your reply with ask_exactly, exactly, once.`,
+        ask_exactly: `Is this a termination or a resignation for ${employee.name}?`,
+      };
+    }
+  }
   /*
    * A real manager's exit form (20 Nov 2026): "Make me an exit form for immideate volunatary termination for <P>" ticked no
    * resignation type (the exit form's reader does not read the misspelling). The MODEL reads how the person left (exit_how)
@@ -6449,6 +6564,33 @@ export async function proposeForm(
       const askedBefore = context.history.some((turn) => turn.role === "assistant" && new RegExp(`which ${locationWord()} is this about`, "i").test(String(turn.content ?? "")));
       whichSalon = !askedBefore && !wovenAndForms;
       if (askedBefore) wovenAndForms = null;
+    }
+  }
+  /*
+   * NON_SALON_EMPLOYEE_NO_LOCATION_ENABLED (Pau, 7 Dec 2026): "A policy review for a non-store employee (corporate office)
+   * must not ask for a store." A global login's card for someone Woven places at no salon (the staff list's nonLocation
+   * marker), or whom the manager says works at the corporate or home office or at no salon (no_salon_evidence, or those
+   * words in this request: `no-location.ts`), with no salon typed or named and none of theirs in scope, is filed with no
+   * salon: ready (Create and the server accept a form with no salon for a global login: `authorizeLocation`), never asked
+   * which salon, and the reply says so once (no_salon). Any other login, or a salon the manager names, is as before.
+   */
+  let noLocationFiled: { say_exactly: string } | null = null;
+  if (nonSalonEmployeeNoLocationEnabled() && context.actor.scope?.level === "global" && card.employeeName && !card.locationId && !typedSalon && turnSalonIds.length === 0 && !globalAsk.salonIdNamedIn(requestWords) && employee.salonIds.length === 0) {
+    const marked = Boolean(employee.id && read.kind === "read" && read.roster.find((row) => row.id === employee.id)?.nonLocation);
+    const stated = answerEvidence(context, input.no_salon_evidence, "request", evidencePerson, { requestTurnIds }).ok || (await import("./no-location")).saysNoLocation(requestWords, locationWord());
+    if (marked || stated) {
+      Object.assign(card, {
+        locationId: null,
+        locationName: null,
+        locationResolution: "not_applicable",
+        status: card.status === "needs_location" ? "ready" : card.status,
+        supportsInlineDraft: card.supportsInlineDraft || supportsInlineDraft(template.key, template.currentVersion?.variants ?? []),
+      });
+      whichSalon = false;
+      wovenAndForms = null;
+      salonFromWoven = null;
+      const first = card.employeeName.split(/\s+/)[0] || card.employeeName;
+      noLocationFiled = { say_exactly: stated ? `Filed with no ${locationWord()}, as you said.` : `Filed with no ${locationWord()}: ${staffSystem()} places ${first} at no ${locationWord()}.` };
     }
   }
   /*
@@ -6856,6 +6998,7 @@ export async function proposeForm(
     ...(statedSteps.length > 0 ? { prior_steps_said: statedSteps } : {}),
     /* QA item 22: the finalized forms on file for this person; the card's level is never chosen from them. */
     /* The forms on file are offered, never added (QA, 23 Nov 2026; port of Ask Bubbles #1089): ask_exactly ends the reply. */
+    ...(removingOnFile ? { on_file_removed: { note: "The manager asked to take the forms on file off Prior actions; they are off this card and are not added back unless the manager asks. Say what Prior actions holds now with say_exactly, on its own line.", say_exactly: priorActionsNowLine(priorActions) } } : {}),
     ...(priorsOnFile.length > 0 ? { prior_on_file: { forms: priorsOnFile, line: onFileLine, on_card: onFileToAdd.length > 0, ...(onFileToAdd.length > 0 ? { used_on_card: true } : {}), ...(onFileOffer ? { ask_exactly: onFileOffer } : {}) } } : {}),
     /* The audit (28 Nov 2026): the forms on file could not be read, so nothing is known about prior actions; said, never "none". */
     ...(priorsUnread ? { forms_on_file_unavailable: { note: FORMS_ON_FILE_UNAVAILABLE, say_exactly: formsOnFileUnavailableLine(replyNameFor(card.employeeName ?? employee.name, read.kind === "read" ? read.roster : [], extractEmployeeNames(managerTurns(context)), employee.id ?? null)) } } : {}),
@@ -6946,7 +7089,8 @@ export async function proposeForm(
     ...(jobTitleInstructed ? { job_title_as_you_said: card.employeeRole } : {}),
     ...(whichSalon ? { which_salon: true } : {}),
     ...(wovenAndForms ? { which_salon_woven_and_forms: wovenAndForms } : {}),
-    ...(terminationStated ? { termination_stated: { approval: stated.TERMINATION_APPROVAL_LINE, plan_closing: stated.TERMINATION_PLAN_SENTENCE } } : {}),
+    ...(noLocationFiled ? { [`no_${locationWord()}`]: noLocationFiled } : {}),
+    ...(terminationStated ? { termination_stated: { approval: stated.terminationApprovalLine(), plan_closing: stated.TERMINATION_PLAN_SENTENCE } } : {}),
     /*
      * Batch G2 (item 3, QA's live run part 2: the hedge line was missing on 5 of 7): the manager's words name a
      * termination but the model chose none for this form, so code informs; the rules book gives the line exactly.
@@ -7976,7 +8120,7 @@ export async function editForm(
       ...rewordFacts,
       ...addFacts,
       ...(rewordAsked ? { reword_paused: true } : {}),
-      ...(checked.warning_type?.[0] === "termination" && updated.includes("warning_type") ? { termination_approval_line: (await import("@/lib/forms/termination-stated")).TERMINATION_APPROVAL_LINE } : {}),
+      ...(checked.warning_type?.[0] === "termination" && updated.includes("warning_type") ? { termination_approval_line: (await import("@/lib/forms/termination-stated")).terminationApprovalLine() } : {}),
       ...(answerAlsoWrote.length > 0 ? { level_or_payroll_answer_also_wrote: answerAlsoWrote } : {}),
       ...(rewordFacts.reword_lost || rewordFacts.reword_touched_fixed_fields || rewordFacts.reword_added_link || addFacts.add_changed_sentences || addFacts.add_not_at_end_of_observed || answerAlsoWrote.length > 0
         ? { note: "Saved. Check these facts against what the manager asked and edit again to put anything back (the rules book's Editing lines)." }

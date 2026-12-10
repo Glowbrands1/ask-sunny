@@ -5,7 +5,7 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import { getSupabaseAdmin } from "@/lib/supabase/server";
 import type { AccessScope } from "@/types";
 
-import { rosterStoreScopedEnabled } from "@/lib/config/chat-quality-flags";
+import { nonSalonEmployeeNoLocationEnabled, rosterStoreScopedEnabled } from "@/lib/config/chat-quality-flags";
 
 import { noteAccountNames } from "./account-names";
 import { isServiceAccountName, type RosterEmployee } from "./employee-match";
@@ -114,6 +114,8 @@ export interface DirectoryRosterRow {
   readonly preferredFirstName: string | null;
   readonly employmentStatus: string | null;
   readonly salonIds: readonly string[];
+  /** NON_SALON_EMPLOYEE_NO_LOCATION_ENABLED: Woven's primary location for this person is no salon (Corporate). */
+  readonly nonLocation?: boolean;
 }
 
 /** Restricts the directory to what this actor may see. Pure. */
@@ -142,6 +144,7 @@ export function scopeRoster(
       lastName: last,
       preferredFirstName: row.preferredFirstName?.trim() || null,
       salonIds,
+      ...(row.nonLocation ? { nonLocation: true as const } : {}),
     });
   }
   return roster;
@@ -243,6 +246,8 @@ export interface DirectoryFact extends RosterEmployee {
   readonly primaryLocationName: string | null;
   /** Ask Sunny salon id for `primary_woven_location_id`, when that salon is in scope. */
   readonly primarySalonId: string | null;
+  /** NON_SALON_EMPLOYEE_NO_LOCATION_ENABLED only: Woven's primary location id, to tell a non-salon one (`withNonSalonPeople`). */
+  readonly primaryWovenLocationId?: string;
 }
 
 /**
@@ -400,6 +405,11 @@ export async function readStoreRoster(scope: AccessScope | null): Promise<Direct
 }
 
 async function readStoreRosterFromStore(scope: AccessScope | null): Promise<DirectoryFact[]> {
+  const facts = await readSalonRosterFromStore(scope);
+  return nonSalonEmployeeNoLocationEnabled() && scope ? withNonSalonPeople(scope, facts) : facts;
+}
+
+async function readSalonRosterFromStore(scope: AccessScope | null): Promise<DirectoryFact[]> {
   if (!scope) return [];
   const wanted = scope.level === "global" ? null : authorizedSalonIds(scope);
   if (wanted && wanted.length === 0) return [];
@@ -502,6 +512,7 @@ async function readStoreRosterFromStore(scope: AccessScope | null): Promise<Dire
       title: text(row.position_name) || null,
       primaryLocationName: text(row.primary_location_name) || null,
       primarySalonId: primary && salonIds.includes(primary) ? primary : null,
+      ...(nonSalonEmployeeNoLocationEnabled() && text(row.primary_woven_location_id) ? { primaryWovenLocationId: text(row.primary_woven_location_id) } : {}),
     });
   }
   return facts.sort((a, b) => a.lastName.localeCompare(b.lastName) || a.firstName.localeCompare(b.firstName) || a.id.localeCompare(b.id));
@@ -515,5 +526,85 @@ function rosterEmployeeOf(fact: DirectoryFact): RosterEmployee {
     lastName: fact.lastName,
     preferredFirstName: fact.preferredFirstName,
     salonIds: fact.salonIds,
+    ...(fact.nonLocation ? { nonLocation: true as const } : {}),
   };
+}
+
+/*
+ * ============================================================================
+ * PEOPLE WOVEN PLACES AT NO SALON (NON_SALON_EMPLOYEE_NO_LOCATION_ENABLED; Pau, 7 Dec 2026)
+ * ============================================================================
+ *
+ * "A policy review for a non-store employee (corporate office) must not ask for a store." The directory already knows:
+ * a Woven location a reviewer marked `ignored` in `woven_location_map` is "a deliberate non-salon location such as
+ * Corporate" (`employees/woven/view-types.ts`). A person whose PRIMARY location is one of those, or is named like one
+ * (Corporate, Home Office, Support Center), is marked `nonLocation` on the staff list, so the agent loop's card files
+ * them with no salon instead of asking which.
+ *
+ * A GLOBAL LOGIN ALSO SEES THE ONES WITH NO SALON AT ALL. The salon roster above only reaches people affiliated with a
+ * mapped salon, so a Corporate-only person was "not on the staff list" even to an account that covers every salon. For
+ * a global scope (which excludes nobody), the active people whose primary location is a non-salon one are added, with
+ * no salons. Any other scope is unchanged: nobody outside its salons is ever added. Shared and service accounts are
+ * left out as above. Reads only; a failed read leaves the roster as it was.
+ */
+const NON_SALON_LOCATION_NAME = /\b(?:corporate|home office|head office|support cent(?:er|re))\b/i;
+
+/** Woven's primary location name reads as a non-salon location (Corporate, Home Office, Support Center). */
+export function namesNonSalonLocation(name: string | null | undefined): boolean {
+  return typeof name === "string" && NON_SALON_LOCATION_NAME.test(name);
+}
+
+async function withNonSalonPeople(scope: AccessScope, facts: DirectoryFact[]): Promise<DirectoryFact[]> {
+  let ignored: Set<string>;
+  try {
+    const supabase = getSupabaseAdmin();
+    const rows = await readAllPages<Row>((from, to) =>
+      supabase.from("woven_location_map").select("woven_location_id").eq("status", "ignored").order("woven_location_id", { ascending: true }).range(from, to));
+    ignored = new Set(rows.map((row) => text(row.woven_location_id)).filter(Boolean));
+  } catch {
+    ignored = new Set();
+  }
+  const extra: DirectoryFact[] = [];
+  if (scope.level === "global" && ignored.size > 0) {
+    try {
+      const supabase = getSupabaseAdmin();
+      const known = new Set(facts.map((fact) => fact.id));
+      for (const wovenIds of chunks([...ignored], IN_CHUNK)) {
+        const people = await readAllPages<Row>((from, to) =>
+          supabase
+            .from("employee_access_directory")
+            .select("id, external_employee_id, first_name, last_name, preferred_first_name, employment_status, position_name, primary_woven_location_id, primary_location_name")
+            .in("primary_woven_location_id", wovenIds)
+            .eq("employment_status", "active")
+            .order("id", { ascending: true })
+            .range(from, to));
+        for (const row of people) {
+          const first = text(row.first_name);
+          const last = text(row.last_name);
+          if (!first || !last || known.has(text(row.id))) continue;
+          if (isServiceAccountName(first, last) || isNonPersonWovenId(text(row.external_employee_id))) continue;
+          known.add(text(row.id));
+          extra.push({
+            id: text(row.id),
+            firstName: first,
+            lastName: last,
+            preferredFirstName: text(row.preferred_first_name) || null,
+            salonIds: [],
+            nonLocation: true,
+            title: text(row.position_name) || null,
+            primaryLocationName: text(row.primary_location_name) || null,
+            primarySalonId: null,
+          });
+        }
+      }
+    } catch {
+      /* The salon roster stands as it was. */
+    }
+  }
+  const marked = facts.map((fact) =>
+    !fact.primarySalonId && (namesNonSalonLocation(fact.primaryLocationName) || (fact.primaryWovenLocationId !== undefined && ignored.has(fact.primaryWovenLocationId)))
+      ? { ...fact, nonLocation: true as const }
+      : fact,
+  );
+  return [...marked, ...extra].sort((a, b) => a.lastName.localeCompare(b.lastName) || a.firstName.localeCompare(b.firstName) || a.id.localeCompare(b.id));
 }

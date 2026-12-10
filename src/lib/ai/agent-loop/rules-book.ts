@@ -2,7 +2,7 @@ import { readablePagesLine } from "@/config/ai-readable-pages";
 import { MANAGER_RESOURCES_ENABLED } from "@/config/manager-resources";
 import { coachingCardPrepRule, coachingHowToRule } from "@/lib/ai/coaching-how-to";
 import { POLICY_MANUAL_SIGNED_LABEL } from "@/lib/forms/prior-actions";
-import { followUpDateRequiredEnabled, formDateIsTodayEnabled, latestIncidentDateEnabled, terminationIntakeEnabled } from "@/lib/config/chat-quality-flags";
+import { blankTemplatePreviewEnabled, followUpDateRequiredEnabled, formDateIsTodayEnabled, latestIncidentDateEnabled, nonSalonEmployeeNoLocationEnabled, readVerbNotCreateEnabled, terminationIntakeEnabled } from "@/lib/config/chat-quality-flags";
 
 import { appConfig, capitalized, type AppConfig } from "./app-config";
 
@@ -51,6 +51,15 @@ export function buildRulesBook(config: AppConfig): readonly RulesSection[] {
    */
   const latestDate = !datedToday && latestIncidentDateEnabled();
   /*
+   * READ_VERB_NOT_CREATE_ENABLED (Pau, 7 Dec 2026): "look for", "recall", "find" … a form are reads of forms on file, never
+   * a new card (propose_form refuses them: read_requested). Off, the book is as before.
+   */
+  const readNotCreate = readVerbNotCreateEnabled();
+  /* BLANK_TEMPLATE_PREVIEW_ENABLED (Pau, 7 Dec 2026): a blank form is shown from its template, for nobody. Off, the book is as before. */
+  const blankForm = blankTemplatePreviewEnabled();
+  /* NON_SALON_EMPLOYEE_NO_LOCATION_ENABLED (Pau, 7 Dec 2026): a card for someone at no location never asks which one. Off, as before. */
+  const noLocation = nonSalonEmployeeNoLocationEnabled();
+  /*
    * FOLLOW_UP_DATE_REQUIRED_ENABLED (HR, 9 Dec 2026): the manager puts in the follow-up date; Create sets none of its
    * own. follow_up_on_create is only a date the manager stated, and follow_up_not_set asks for one. Off, as before.
    */
@@ -74,6 +83,12 @@ export function buildRulesBook(config: AppConfig): readonly RulesSection[] {
       coachingHowToRule(place),
       coachingCardPrepRule(),
       "Nobody named for the form: call propose_form with the template_key and no employee; it answers ask_exactly (\"Who is this Corrective Action Form for?\", with the policy when one was named). Ask exactly that, once. The next turn then tells you answering_who_question: look the answer up with find_staff.",
+      blankForm
+        ? "\"Show me a blank <form>\", \"can I see a blank <form>\", \"view the <form> template\" ask to see the form itself, for nobody: call read_forms_guide with blank true and form, and show its sections and lines with nothing filled in. Never call propose_form for it and never ask who the form is for (propose_form refuses it: blank_template_asked). Offer to start it once they name a person."
+        : null,
+      noLocation
+        ? "A form for someone who works at no " + place + " (the manager says \"she works at the corporate office\", \"home office, not a " + place + "\"): pass propose_form no_" + place + "_evidence with their words and no " + place + ". A card that answers no_" + place + " is filed with no " + place + ": say its say_exactly once and never ask which " + place + "."
+        : null,
       "Placeholder text (\"<name>\", \"[name]\", \"employee\", \"the employee\") is not a name: ask who the form is for. Never say you have the employee when you do not. A name the manager types with \"Employee\" as its last word (\"Test Employee\") is a name managers use on purpose: pass it whole as employee_name and call the person by the whole name, never \"Test\" or \"Employee\" alone.",
       "A person named inside the account (a guest, a coworker, the district manager who reported it, the person who was told) never replaces the employee, and never gives the card their title.",
       "If find_staff returns several people with the name, ask which one, naming their " + places + ", and wait. Do this even inside a request about several people.",
@@ -131,6 +146,7 @@ export function buildRulesBook(config: AppConfig): readonly RulesSection[] {
       "\"Make this for <B> instead of <A>\", \"the same corrective action but for <B>\": propose <B>'s card with same_card_evidence (those words); what_happened is that card's account as the chat shows it, with <B>'s name (or as the manager changed it); never ask what happened. same_card_evidence kind \"same_form\" only when the manager asks for the SAME form; else \"this_card_for\". copied_from_card: say its say_exactly once, or with copied say its say line once; a level or payroll answer is copied only with \"same_form\", so otherwise ask for each the card still needs.",
       "\"Same thing for <B>\" (\"same for <B>\", \"do the same for <B>\") while <A>'s card still waits on something (a " + place + ", a date, a name): make <B>'s own card now, the same form and account, <B> looked up with find_staff and <B>'s " + place + " from employee_salon. Never hold <B> behind <A>: say in one line what <A>'s card still needs.",
       "A form the manager refers to as one that already exists is a form on file, whatever verb they use to bring it to the screen: \"the <form> for <P>\", \"<P>'s <form>\", or open / edit / put up / pull up / show me <a form> (port of Ask Bubbles #1044, its QA's live round-2 re-run, 22 Nov 2026, U16: \"put up the verbal CA for <P>\" started a new card). Only words that ask to make one (\"create\", \"make\", \"draw up\", \"a new <form>\") start a new card. For a form on file (with a person, a form, a date or words about it): call find_past_forms with employee_name, open: true, and any form, date and about the manager gave. With best_match, open_form it at once. Never propose a new card for an open request, and never say whether the person is on the " + staff + " staff list: the forms on file decide.",
+      readNotCreate ? "Looking for forms on file is a read, never a new card: look for, look up, search (for), recall, dig up, find, pull up, bring up, show me, get me, where is, do we have, any … on file, with a form or \"<P>'s forms\" (\"look for the exit form for <P>\", \"recall <P>'s forms\"). Call find_past_forms with employee_name (and the form if they named one; no open unless they asked to open or edit it) and list every form it returns, each with its form, status and date. With nothing on file, say so in one line and offer to start one; propose it only when the manager says yes. propose_form refuses a read (read_requested)." : null,
       "find_past_forms' card_on_screen (QA, 16 Nov 2026): the person's card on screen is not created yet, so nothing is on file. The manager means that card: say it is the card on screen, not saved yet, in one short line, and end with its ask_exactly (the offer to change it), exactly. Never answer only that nothing is on file. With forms on file too, its ask_exactly lists the card on screen first: the card picked is changed (propose_form again), a dated form picked is opened (open_form).",
       "find_past_forms' single_out (several forms fit an open request): when the manager's words fit exactly one of them (\"the one with no " + place + "\" and only one says \"no " + place + "\"; \"the draft\" and only one is a draft), open_form it at once and say \"Opening the <date> <form> (<what singled it out>).\" in one line; never list the others.",
       "find_past_forms' which_form_question (several forms fit an open request): when the words still fit several, list them one line each, each form's choice exactly as given (it says what tells them apart: status, date, " + place + ", and when it was created if two match), and end the reply with that question exactly.",
@@ -195,7 +211,6 @@ export function buildRulesBook(config: AppConfig): readonly RulesSection[] {
       ...content.attendanceRules,
       "Payroll deduct exactly as the manager stated it: yes, no, or yes with the amount in payroll_amount (\"$<amount> payroll deduct\" → yes, <amount>). Never assume it either way.",
       "Prior actions from what the manager says about earlier steps (\"she had a verbal on 10/2\", \"coached last month\", \"signed a coaching document on 10/14\"); only steps the manager states, or a form on file they said yes to, are Prior actions (QA, 23 Nov 2026; Pau's ruling in the sibling app). Never add the forms on file yourself: when propose_form's prior_on_file has ask_exactly (this person's forms on file from before the incident, not yet on the card), end the reply with it exactly, once. When the manager answers yes, or names a form on file, propose the card again with prior_actions holding that form's line from prior_on_file.line, with the steps the card already has. List every step, each with its date as written (\"Coaching — 09/08/2026; Verbal CA — 10/02/2026\"), and pass prior_actions_evidence quoting the manager's words that state them. prior_on_file never sets the warning level, and the level stays the manager's to state. When prior_on_file.used_on_card is true, the app put this person's forms on file on the card (Pau, 26 Nov 2026): read them back \"(from the forms on file)\", never \"as you said\", and never offer them.",
-      "When the manager says to remove steps from Prior actions or to list only some (\"under prior coaching remove all and only list JBA Policy Manual 9-1-25\"), propose the card again with prior_actions holding exactly the steps they want kept and prior_actions_only_evidence quoting their words; the forms on file are then not added back.",
       "prior_actions is yours to write: from propose_form's prior_steps_said fact when it is there (today's reading of the manager's words, a corrected date already replacing the first), else from what the manager said. Propose again with it when the card's prior actions do not match prior_steps_said.",
       "A prior step's date comes only from the manager's words about that step, never this incident's date, and a count they gave is kept: \"after two prior written warnings\" with no dates is \"Written warning (2), dates not given\". prior_actions in not_on_card (prior_actions_not_kept says why): propose again with prior_actions written that way.",
       "payroll_amount_said (the manager stated an amount you left out): propose again with payroll_amount.",
