@@ -44,7 +44,7 @@ export const NOV16_AGENT_LOOP_MSB_OTHER_CASES: ReplayCase[] = [
     ["spelled-out", "CA for Remy Calder, she didn't do her must see behaviors on 11/14", "She didn't do her must see behaviors on 11/14."],
   ] as const).map(([tag, words, account]): ReplayCase => ({
     id: `nov16-msb-is-other-must-see-behaviors-${tag}`,
-    title: `Pau's MSB ruling: "${words}" cites Other — Must See Behaviors on the card (never the Standards of Conduct), and the rules book says so`,
+    title: `MSB: "${words}" cites the Standards of Conduct on the card, with no page and no manual, and the rules book says so (HR, 8 Dec 2026; was Pau's 16 Nov "Other — Must See Behaviors")`,
     report: REPORT,
     status: "fixed",
     fixFlags: [FLAG],
@@ -55,9 +55,9 @@ export const NOV16_AGENT_LOOP_MSB_OTHER_CASES: ReplayCase[] = [
       t.loopModel!(standIn);
       const thread = t.thread();
       const reply = await thread.say(words);
-      expect(standIn.views[0]?.system, "the rules book still sends MSB to the Standards of Conduct").toMatch(/must see behaviors[^.]*is not the Standards of Conduct[^.]*Other — Must See Behaviors/i);
-      expect((thread.proposal as { policyLine?: string | null } | undefined)?.policyLine, `MSB was not Other — Must See Behaviors:\n${reply.content}`).toBe("Other — Must See Behaviors");
-      expect((thread.proposal as { policyLine?: string | null } | undefined)?.policyLine ?? "").not.toMatch(/Standards of Conduct/i);
+      // Changed on purpose (HR's test, 8 Dec 2026; the business owner, 3 Dec 2026): MSB is the Standards of Conduct, cited with no page and no manual; a policy naming MSB is read as it. The stand-in still cites "Other — Must See Behaviors", as the old rules book taught.
+      expect(standIn.views[0]?.system, "the rules book still sends MSB to Other").toMatch(/must see behaviors[^.]*is the Standards of Conduct/i);
+      expect((thread.proposal as { policyLine?: string | null } | undefined)?.policyLine, `MSB was not the Standards of Conduct:\n${reply.content}`).toBe("Standards of Conduct");
     },
   })),
   {

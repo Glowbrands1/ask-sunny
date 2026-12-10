@@ -17,7 +17,7 @@ import type { AgentLoopContent, AppConfig, LoopWords, PolicyGuards } from "@/lib
 export function sunnyLoopContent({ place, staff }: LoopWords): AgentLoopContent {
   return {
     notPeopleExamples: "\"Under Performance\", \"Club Close\", \"MSB\" (must see behaviors) and other metrics",
-    otherTopics: "Must See Behaviors, a cleaning duty left undone",
+    otherTopics: "a cleaning duty left undone",
     statsReports: "Daily Stats, Sales Totals, Comp, Bed Usage, Spa Wellness and Spa Engagement",
     terminationApproval: "DM/HR approval",
     timeZone: { label: "US Central time", short: "Central", abbrev: "CT" },
@@ -30,7 +30,7 @@ export function sunnyLoopContent({ place, staff }: LoopWords): AgentLoopContent 
       "Clocking out early or leaving before the end of the scheduled shift is Attendance (knowing the work schedule and being on time; Pau, 17 Nov 2026). The " + place + " closed early or closing duties done before close are part of that same offense, so it is still Attendance alone, with the closing detail kept in the account.",
       "Staying after hours, or clocking out more than fifteen minutes after the end of the scheduled shift without a manager's approval, is the manual's Time Records section (Timekeeping & Payroll; Pau, 17 Nov 2026), never Attendance.",
       "Late FOR a shift (\"late for her opening shift\", the employee arrived late) is Attendance; \"late to open\", the " + place + " opening late (doors opened late, failure to open) is Late Opening.",
-      "A guest or customer complaint about the employee's conduct is the Standards of Conduct. \"MSB\" / \"must see behaviors\" (abbreviated or spelled out, any case) is not the Standards of Conduct: its policy is \"Other — Must See Behaviors\" (Pau, 16 Nov 2026).",
+      "A guest or customer complaint about the employee's conduct is the Standards of Conduct. \"MSB\" / \"must see behaviors\" (abbreviated or spelled out, any case) is the Standards of Conduct (the business owner, 3 Dec 2026: the only policy that covers sales performance): an MSB corrective action's policy violated is always \"Standards of Conduct\", with no page and no reference to the policy manual. Never \"Other — Must See Behaviors\".",
       "Underperformance against sales or performance targets is the Standards of Conduct. If the manager asked for \"Under Performance\", add in your reply: \"Under Performance isn't on the CA form. Sales performance CAs use the Standards of Conduct.\"",
     ],
     sectionRulings: [
@@ -72,9 +72,8 @@ export function sunnyLoopContent({ place, staff }: LoopWords): AgentLoopContent 
 }
 
 /**
- * The JBA Policy Manual headings Sunny's policy guards check (`tools.ts`, `policy-fit.ts`), and Pau's Must See Behaviors
- * ruling (16 Nov 2026: "Other — Must See Behaviors" only when the manager says MSB or must see behaviors). The patterns
- * are the ones the code used, unchanged.
+ * The JBA Policy Manual headings Sunny's policy guards check (`tools.ts`, `policy-fit.ts`), and Must See Behaviors, whose
+ * policy is always the Standards of Conduct (the business owner, 3 Dec 2026; `conductTopic`).
  */
 /*
  * THE FRONTLINE STAFF'S EVERYDAY WORDS (QA2 for Pau, 21 Nov 2026): "team member", "staff" and "employee" mean the
@@ -86,12 +85,17 @@ export const SUNNY_LOOP_ROLE_WORDS: AppConfig["roleWords"] = /\b(?:team members?
 
 export const SUNNY_POLICY_GUARDS: PolicyGuards = {
   headings: { attendance: "Attendance", lateOpening: "Late Opening", conduct: "Standards of Conduct" },
-  saidOnlyOther: {
+  /*
+   * Pau's 16 Nov 2026 ruling ("Other — Must See Behaviors") is replaced (HR's test, 8 Dec 2026: "policy violated is
+   * standards of conduct" was refused with "MSB corrective actions use Other — Must See Behaviors"). The business owner
+   * (3 Dec 2026): the only policy that covers sales performance is the Standards of Conduct, and on an MSB corrective
+   * action the "policy violated is always standards of conduct, no reference to policy manual".
+   */
+  saidOnlyOther: null,
+  conductTopic: {
     label: "Must See Behaviors",
-    saidAs: "MSB or must see behaviors",
-    cited: /\bmsb\b|must[\s-]*see\s+behaviou?rs?/i,
     said: /\bmsbs?\b|must[\s-]*see\s+behaviou?rs?/i,
-    named: /\bmsb\b|must see behaviou?rs?/i,
+    cited: /\bmsb\b|must[\s-]*see\s+behaviou?rs?/i,
   },
 };
 

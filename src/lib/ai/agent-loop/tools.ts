@@ -72,7 +72,7 @@ import { sectionWording } from "@/lib/forms/policy-citation";
 import { buildProposal, extractEmployeeNames, extractJobTitle, isJobTitlePhrase, JOB_TITLES, managerContext, samePerson, tidyTypedName } from "@/lib/forms/proposal";
 import { foldName } from "@/lib/forms/fold-name";
 import { cleaningUndonePhrase, namesCareAndCleaning, readCaPolicy } from "@/lib/forms/ca-policy";
-import { citesMustSee, dressCodeFit, namesMustSee, saysMustSee } from "./policy-fit";
+import { citesConductTopic, citesMustSee, dressCodeFit, namesMustSee, saysConductTopic, saysMustSee } from "./policy-fit";
 import { fieldStates, mergeSaved, refusedFields, savedDiff, type SavedChange } from "@/lib/ai/agent-loop/saved-diff";
 import { turnsFromThisPersonsRequest } from "@/lib/forms/this-persons-turns";
 import { closeHeadingReading, closePolicyQuestion, namedPolicies, namesHeading } from "@/lib/forms/named-policy-section";
@@ -5162,7 +5162,18 @@ export async function proposeForm(
    * manager names keeps that section; a cleaning duty beside another offense cites both.
    */
   const manual = await turnManual(context);
-  const askedPolicyWhole = typeof input.policy === "string" ? input.policy.trim() : "";
+  /*
+   * MSB IS THE STANDARDS OF CONDUCT (HR's test, 8 Dec 2026; the business owner, 3 Dec 2026: "policy violated is always
+   * standards of conduct, no reference to policy manual"). When the manager's words name the conduct topic (MSB, must see
+   * behaviors), a policy citing the topic itself ("Other — Must See Behaviors", "MSB") is the conduct heading.
+   */
+  const conductTopicSaid = saysConductTopic(requestWords);
+  const conductRoleHeading = appConfig().policyGuards.headings.conduct;
+  const askedPolicyWhole = ((raw: string) => {
+    if (!conductTopicSaid || !conductRoleHeading || !citesConductTopic(raw)) return raw;
+    const parts = raw.split(";").map((part) => part.trim()).filter(Boolean).map((part) => (citesConductTopic(part) ? conductRoleHeading : part));
+    return [...new Set(parts)].join("; ");
+  })(typeof input.policy === "string" ? input.policy.trim() : "");
   /* A heading beside Other ("Late Opening; Other — beds not cleaned"): the heading is checked, Other is the model's topic. */
   const askedOther = /(?:^|;\s*)(other\b.*)$/i.exec(askedPolicyWhole)?.[1]?.trim() ?? "";
   /*
@@ -5239,6 +5250,17 @@ export async function proposeForm(
       const performance = /\bunder[- ]?perform(?:ance|ing)\b|\bperform[a-z]*\b|\bnumbers\b|\bgoals?\b|\bsales\b/i.test(requestWords) || new RegExp(accountMetric().source, "i").test(requestWords);
       const fits = topicHeadings(requestWords) ?? (performance && conduct ? [conduct] : null);
       return { reason_code: "msb_not_said", error: `"Other — ${saidOnlyOther.label}" is cited only when the manager says ${saidOnlyOther.saidAs}, and these words do not.${fits ? ` Propose the card again with policy "${fits[0]}"${performance ? ` (sales or performance below target is the ${conductRole})` : ""}.` : " Propose the card again with the heading that fits what happened."}`, ...(fits ? { fits_headings: fits } : {}) };
+    }
+    /*
+     * The same guard for the conduct topic (HR, 8 Dec 2026): a policy naming Must See Behaviors when the manager never said
+     * it is refused, with the heading that fits; said, it was already read as the conduct heading above.
+     */
+    const conductTopic = appConfig().policyGuards.conductTopic;
+    if (conductTopic && !conductTopicSaid && citesConductTopic(askedPolicyWhole)) {
+      const conduct = conductRole ? manual.headings.find((heading) => headingKey(heading) === headingKey(conductRole)) : undefined;
+      const performance = /\bunder[- ]?perform(?:ance|ing)\b|\bperform[a-z]*\b|\bnumbers\b|\bgoals?\b|\bsales\b/i.test(requestWords) || new RegExp(accountMetric().source, "i").test(requestWords);
+      const fits = topicHeadings(requestWords) ?? (performance && conduct ? [conduct] : null);
+      return { reason_code: "msb_not_said", error: `"${conductTopic.label}" is cited only when the manager says it, and these words do not.${fits ? ` Propose the card again with policy "${fits[0]}"${performance ? ` (sales or performance below target is the ${conductRole})` : ""}.` : " Propose the card again with the heading that fits what happened."}`, ...(fits ? { fits_headings: fits } : {}) };
     }
   }
   /*
@@ -5357,6 +5379,8 @@ export async function proposeForm(
   const policyNotForThisCard = template.key !== appConfig().formKeys.corrective && policyHeading !== null && copiedFromAnotherForm && !managerNamed && !(topicFits ?? []).some((heading) => headingKey(heading) === headingKey(policyHeading!)) && !ownAccountFits(policyHeading);
   /* The heading is left off; an "Other — <topic>" beside it (after "; ") stays, as #1068's rules decide it. */
   if (policyNotForThisCard) policyLine = policyLine && policyLine.includes("; ") ? policyLine.split("; ").slice(1).join("; ") : null;
+  /* An MSB corrective action cites the conduct heading alone: no page, no policy manual (HR, 8 Dec 2026). */
+  if (conductTopicSaid && conductRoleHeading && policyHeading && headingKey(policyHeading) === headingKey(conductRoleHeading) && !secondHeading) policyLine = policyHeading;
   const otherPart = askedOther || (/^other\b/i.test(askedPolicy) ? askedPolicy : "");
   if (otherPart) {
     /* Port from the sibling app (its QA's live re-run, 23 Nov 2026, A1): a bare "Other" is never given a sentence of the account as its topic; it stays "Other". */
@@ -6171,7 +6195,7 @@ export async function proposeForm(
   /* No account yet: the card shows, and Create waits for what happened (as WHAT_HAPPENED_NO_CREATE does today). */
   const awaiting = whatHappened === "" && ACCOUNT_FORMS.has(template.key);
   /* NO_ACCOUNT_NO_APP_POLICY as a fact (batch B, code-check #21; r3 639: an MSB or topic request counts as naming it). */
-  const policyNamedByManager = namedPolicies(requestWords).length > 0 || typedHeading !== null || topicFits !== null || namesMustSee(requestWords);
+  const policyNamedByManager = namedPolicies(requestWords).length > 0 || typedHeading !== null || topicFits !== null || namesMustSee(requestWords) || conductTopicSaid;
   /*
    * Act and state the assumption (Pau, 14 Nov 2026): no date in the manager's words, so the card is dated today, and
    * the reply says so in one line the manager can correct.

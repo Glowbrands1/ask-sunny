@@ -65,7 +65,7 @@ export const NOV17_HOTFIX_FULL_WRITE_UP_CASES: ReplayCase[] = [
   /* ------------------------------------------------------------- the full write-up, also in Other */
   fixed(
     "nov17-full-write-up-other-msb-ca",
-    "An Other — Must See Behaviors loop CA, Create: Other is ticked, Policy Violated names it and the Action Plan names it, not \"the applicable company policy\" (Going Forward follows Pau's answer, in its own PR)",
+    "A Must See Behaviors loop CA, Create: the Standards of Conduct is ticked and named with no page (HR, 8 Dec 2026; was Other — Must See Behaviors), and the Action Plan never says \"the applicable company policy\"",
     async (t) => {
       const saved = await created(
         t,
@@ -75,9 +75,14 @@ export const NOV17_HOTFIX_FULL_WRITE_UP_CASES: ReplayCase[] = [
       );
       expect(saved.values.observation ?? "").toContain("Observed:");
       expect(saved.values.observation ?? "").toContain("Expectation:");
-      expect(saved.checked.offense_type ?? []).toContain("other");
-      expect(saved.values.policy_violated ?? "").toContain("Other — Must See Behaviors");
-      expect(saved.values.action_plan ?? "").toContain("Must See Behaviors");
+      /*
+       * Changed on purpose (HR's test, 8 Dec 2026; the business owner, 3 Dec 2026): MSB is the Standards of Conduct, so
+       * the saved CA ticks the Standards of Conduct and names it, with no policy manual page. The Other path itself is
+       * still covered by the cleaning cases.
+       */
+      expect(saved.checked.offense_type ?? []).toContain("standards_of_conduct");
+      expect(saved.values.policy_violated ?? "").toMatch(/^Standards of Conduct/);
+      expect(saved.values.policy_violated ?? "", "an MSB CA cites no page").not.toMatch(/p\.\s*\d|Policy Manual/i);
       expect(saved.values.action_plan ?? "").not.toContain("applicable company policy");
     },
   ),
