@@ -5583,3 +5583,16 @@ export function separatedCardKeepsDateEnabled(): boolean {
 export function signedDayNotFormDateEnabled(): boolean {
   return envFlag("SIGNED_DAY_NOT_FORM_DATE_ENABLED");
 }
+
+/**
+ * FOLLOW_UP_DATE_REQUIRED_ENABLED (HR meeting, 9 Dec 2026; default off; same flag in both apps): HR (Colene): "the
+ * manager submitting either the corrective action or the exit form they should always be the one to put in the
+ * follow-up date." On: the agent loop sets no automatic follow-up date (today: the form date plus seven days) on any form
+ * it creates (a date the manager stated still wins); a Corrective Action, exit form or offer letter card with no date
+ * asks for one ("Follow-up date: not set — enter <first name>'s next scheduled shift."; an offer letter: "usually within 3
+ * days"); Finalize and "Finalize and send for approval" refuse those forms without one; and the form's follow-up date
+ * control says it is required. See `lib/forms/follow-up-required.ts`. Off, as before.
+ */
+export function followUpDateRequiredEnabled(): boolean {
+  return envFlag("FOLLOW_UP_DATE_REQUIRED_ENABLED");
+}

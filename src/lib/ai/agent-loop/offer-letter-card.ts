@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 
 import { fieldsForVariant, type FormDocument, type FormVariant } from "@/lib/forms/document";
 import { inlineDraftVariantKey, supportsInlineDraft } from "@/lib/forms/inline-draft";
-import { isOfferLetterTemplate, type OfferLetterKey } from "@/lib/forms/offer-letter-library";
+import { isOfferLetterTemplate, offerLetterDateFromWords, type OfferLetterKey } from "@/lib/forms/offer-letter-library";
 import { buildProposal, managerContext } from "@/lib/forms/proposal";
 import { detectTemplateIntent, offerTemplateForRole } from "@/lib/forms/template-intent";
 import type { AccessScope, ChatFormProposal } from "@/types";
@@ -96,7 +96,7 @@ export function offerLetterTurn(input: {
   const chosen = input.templates.find((row) => row.key === decision);
   if (!chosen) return null;
 
-  const card = buildProposal({
+  const built = buildProposal({
     proposalId: randomUUID(),
     templateKey: chosen.key,
     templateName: chosen.name,
@@ -106,6 +106,11 @@ export function offerLetterTurn(input: {
     variantKey: inlineDraftVariantKey(chosen.variants),
     today: input.today,
   });
+  /*
+   * HR, 8 Dec 2026 (found on Ask Bubbles; the same reading here): the letter is dated the day it is written, or the date
+   * the manager gives the letter itself, never the start date or a compensation effective date in their words.
+   */
+  const card = { ...built, formDate: offerLetterDateFromWords(input.text, input.today) };
 
   if (!card.employeeName) {
     return {

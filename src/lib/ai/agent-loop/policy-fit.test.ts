@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { citesMustSee, dressCodeFit, saysMustSee } from "./policy-fit";
+import { citesConductTopic, citesMustSee, dressCodeFit, saysConductTopic } from "./policy-fit";
 
 /* QA (16 Nov 2026, the 266 audit on train 4): c261, c263, c207, word for word; invented names. */
 const HEADINGS = ["Attendance", "Standards of Conduct", "Late Opening", "Dress Code for The Company", "All Locations Dress Code", "Shoes"];
@@ -24,12 +24,17 @@ describe("dressCodeFit", () => {
   });
 });
 
+/*
+ * Changed on purpose (HR's test, 8 Dec 2026; the business owner, 3 Dec 2026): MSB is the Standards of Conduct, so it is
+ * read as the conduct topic, and "Other — Must See Behaviors" is no longer a policy the guards keep.
+ */
 describe("Must See Behaviors", () => {
-  it("is cited only when the manager says it (c207)", () => {
-    expect(citesMustSee("Other — Must See Behaviors")).toBe(true);
-    expect(citesMustSee("Standards of Conduct")).toBe(false);
-    expect(saysMustSee("a performace ca for an employee who did not meet their numbers for the month of october\nWren Ashdale, verbal")).toBe(false);
-    expect(saysMustSee("verbal ca for Wren Ashdale for MSB")).toBe(true);
-    expect(saysMustSee("create a ca for must see behaviors for wren")).toBe(true);
+  it("is the conduct topic when the manager says it (c207's words)", () => {
+    expect(citesMustSee("Other — Must See Behaviors")).toBe(false);
+    expect(citesConductTopic("Other — Must See Behaviors")).toBe(true);
+    expect(citesConductTopic("Standards of Conduct")).toBe(false);
+    expect(saysConductTopic("a performace ca for an employee who did not meet their numbers for the month of october\nWren Ashdale, verbal")).toBe(false);
+    expect(saysConductTopic("verbal ca for Wren Ashdale for MSB")).toBe(true);
+    expect(saysConductTopic("create a ca for must see behaviors for wren")).toBe(true);
   });
 });

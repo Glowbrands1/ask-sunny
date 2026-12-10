@@ -2263,3 +2263,57 @@ describe('"add a pop up that there are missing fields and highlight it"', () => 
     lookups.mockRestore();
   });
 });
+
+/*
+ * THE MANAGER PUTS IN THE FOLLOW-UP DATE (HR meeting, 9 Dec 2026; FOLLOW_UP_DATE_REQUIRED_ENABLED). HR: "we need a prompt
+ * telling the manager that they have to put in the follow-up date." The server sends `followUpRequired` (with the flag
+ * on, on a draft Corrective Action, exit form or offer letter); the control says it is required with HR's guidance, and
+ * a Finalize refused for it names it in the pop-up and outlines the control. Invented person.
+ */
+describe('"we need a prompt telling the manager that they have to put in the follow-up date"', () => {
+  const HINT = "Required: check the schedule and enter Sarah's next scheduled shift. Today is fine if it needs approving today.";
+  const required = () => ({ ...loadedInstance(), followUpRequired: { hint: HINT } });
+
+  it("the follow-up date control says it is required, with the guidance as its hint", async () => {
+    fakeFetch(() => ({ payload: required() }));
+    const { container } = mounted();
+    await screen.findByDisplayValue("Arrived late on three shifts this week.");
+    expect(screen.getByText("Follow-up date (required)")).toBeTruthy();
+    expect(container.querySelector("#follow-up-hint-inst-42")!.textContent).toBe(HINT);
+    expect((container.querySelector("#follow-up-inst-42") as HTMLInputElement).required).toBe(true);
+  });
+
+  it("without it (the flag off, or a coaching form) the control reads as before", async () => {
+    fakeFetch(() => ({ payload: loadedInstance() }));
+    const { container } = mounted();
+    await screen.findByDisplayValue("Arrived late on three shifts this week.");
+    expect(screen.getByText("Follow-up date")).toBeTruthy();
+    expect(container.querySelector("#follow-up-hint-inst-42")!.textContent).toBe("The day the follow-up is scheduled, once you've picked one.");
+  });
+
+  it("a Finalize refused for the follow-up date names it in the pop-up and outlines the control", async () => {
+    fakeFetch((url, init) => {
+      if (url === "/api/forms/instances/inst-42" && init.method === "POST") {
+        return {
+          ok: false,
+          payload: {
+            error: "A follow-up date is required before this form is finalized or sent for approval: check the schedule and enter Sarah's next scheduled shift (today is fine if it needs approving today).",
+            code: "required_fields_blank",
+            fields: ["follow_up_date"],
+            missing: [{ key: "follow_up_date", label: "Follow-up date" }],
+          },
+        };
+      }
+      return { payload: required() };
+    });
+    const { container } = mounted();
+    await screen.findByDisplayValue("Arrived late on three shifts this week.");
+    fireEvent.click(screen.getByRole("button", { name: /finalize/i }));
+    fireEvent.click(await screen.findByRole("button", { name: /yes, finalize/i }));
+    const dialog = await screen.findByTestId("missing-fields-dialog");
+    expect(dialog.textContent).toContain(`Follow-up date — ${HINT}`);
+    expect(container.querySelector('[data-missing-field="follow_up_date"]')).toBeTruthy();
+    fireEvent.change(container.querySelector("#follow-up-inst-42")!, { target: { value: "2026-12-10" } });
+    await waitFor(() => expect(container.querySelector('[data-missing-field="follow_up_date"]')).toBeNull());
+  });
+});

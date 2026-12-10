@@ -826,7 +826,8 @@ export const NOV14_AGENT_LOOP_GUARD_CASES: ReplayCase[] = [
       expect(a.proposal?.issue ?? "").toContain("Club Close %");
       // Changed on purpose (Pau 14 Nov: code may refuse or inform, never rewrite; code-check audit batch A): the line is the model's, from this fact.
       expect(results().at(-1), replyA.content).toMatch(/"under_performance":true/);
-      expect((a.proposal as { policyLine?: string | null } | undefined)?.policyLine ?? "").toMatch(/^Standards of Conduct Policy, JBA Policy Manual p\.12/);
+      // Changed on purpose (HR's test, 8 Dec 2026; the business owner, 3 Dec 2026): an MSB request cites the Standards of Conduct with no page and no policy manual.
+      expect((a.proposal as { policyLine?: string | null } | undefined)?.policyLine ?? "").toBe("Standards of Conduct");
 
       // B: MSB is never a person; "146 tans" kept; the stated verbal kept.
       const b = t.thread();

@@ -77,6 +77,8 @@ const store: FakeStore = {
   calendar_partner_nonces: [],
   // Coaching answers link the closest ready training video (26 Nov 2026, `ai/coaching-video.ts`).
   training_videos: [],
+  // HR's tracking spreadsheet (9 Dec 2026, migration 20261210001000): find_past_forms adds a person's lines for HR.
+  hr_tracking_records: [],
 } as unknown as FakeStore;
 
 // As production builds the role table when the ASD may create forms (NEXT_PUBLIC_, read once at load).
@@ -996,7 +998,8 @@ function joinOverview() {
     const version = store.form_template_versions.find((entry) => entry.id === row.template_version_id);
     // A row a case puts on file directly (no template in the store) keeps the form it names.
     if (!template && row.template_name) continue;
-    Object.assign(row, { template_key: template?.key, template_name: template?.name, layout_family: template?.layout_family, template_version: version?.version });
+    // required_permission: the overview carries the template's permission (migration 20261123001000); it says which forms are coaching forms.
+    Object.assign(row, { template_key: template?.key, template_name: template?.name, layout_family: template?.layout_family, template_version: version?.version, required_permission: template?.required_permission });
   }
   /* The overview's employee_name_folded, as migration 20261120002000 defines it (lower(unaccent(employee_name))): QA's f072. */
   for (const row of store.form_instances ?? []) {

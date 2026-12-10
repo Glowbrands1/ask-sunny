@@ -24,8 +24,10 @@ import { pageCan, requirePagePermission } from "@/lib/auth/page";
 import {
   actorMaySeeInstance,
   instanceListFilterFor,
+  monitoringListFilterFor,
   withoutUnreadable,
 } from "@/lib/forms/instance-scope";
+import { coachingOutOfHrView } from "@/lib/forms/hr-coaching-hidden";
 import { FORMS_VISIBILITY_INCOMPLETE_NOTICE, pageFormsAccess } from "@/lib/forms/page-scope";
 import { mayDeleteFinalizedForm } from "@/lib/forms/finalized-delete";
 import type { Permission } from "@/types";
@@ -36,6 +38,8 @@ import { mayReadHrDecision } from "@/lib/forms/hr-approval-rules";
 import { ACTIVE_BRAND } from "@/lib/brand";
 import { mayUseEmployeeFormSearch, parseEmployeeSearchStatus, searchFormsByEmployee, type EmployeeFormSearch } from "@/lib/forms/employee-form-search";
 import { EmployeeFormSearchBox, EmployeeFormSearchResults } from "@/form-revisions/employee-form-search";
+import { HrTrackingUpload, type HrTrackingUploadStatus } from "@/features/forms/hr-tracking-upload";
+import { hrTrackingStatus } from "@/lib/forms/hr-tracking-import";
 import { noteAppUsage } from "@/lib/analytics/app-usage";
 
 export const metadata: Metadata = { title: "Form Monitoring" };
@@ -164,6 +168,14 @@ export default async function FormMonitoringPage({
     }
   }
 
+  /*
+   * HR'S TRACKING SPREADSHEET (Pau, 10 Dec 2026): HR and administrators upload the latest file here, and the AI reads its
+   * rows (`hr-tracking-import.ts`, `hr-tracking-read.ts`). Shown on the forms list and HR's Pending tab; a failed status
+   * read shows the panel as not uploaded rather than hiding it.
+   */
+  const hrTrackingOffered = mayUseEmployeeFormSearch(access.actor) && access.actor.verified === true && !siblingView && !approvedView && !employeeQuery;
+  const hrTracking: HrTrackingUploadStatus | null = hrTrackingOffered ? await hrTrackingStatus().catch(() => null) : null;
+
   if (!access.noSalon && !employeeQuery) try {
     /*
      * EXIT FORMS ONLY FOR THOSE WHO MAY CREATE THEM. The Resignation/Exit Form
@@ -176,8 +188,13 @@ export default async function FormMonitoringPage({
     // PRIVATE_CREATOR_FORMS: over-read, then trim to the page of 200; one row more than the page either way, so the
     // page can say when it stopped (QA, 24 Nov 2026: a count of loaded rows must say that is what it is).
     const requested = privateCreatorsActive() ? privateAwareLimit(listLimit + 1) : listLimit + 1;
-    const read = await listInstances(requested, instanceListFilterFor(access.actor));
-    const instances = withoutUnreadable(read, holds).filter(mayRead);
+    /*
+     * HR'S LIST LEAVES OUT OTHER PEOPLE'S COACHING FORMS (HR, 9 Dec 2026: "Can those be like removed from my view since I
+     * don't have to track them and they don't need my approval?"; `hr-coaching-hidden.ts`): narrowed in the query and
+     * re-checked here. HR's search by employee above still finds them.
+     */
+    const read = await listInstances(requested, monitoringListFilterFor(access.actor));
+    const instances = withoutUnreadable(read, holds).filter((instance) => mayRead(instance) && !coachingOutOfHrView(access.actor, instance));
     listCapped = read.length >= requested || instances.length > listLimit;
     instances.splice(listLimit);
     const toMonitored = (instance: InstanceRow): MonitoredForm => ({
@@ -277,6 +294,7 @@ export default async function FormMonitoringPage({
           />
         ) : null}
         {!hrView ? <MyFormsWithHr rows={myWithHr} /> : null}
+        {hrTrackingOffered ? <HrTrackingUpload status={hrTracking} assistantName={ACTIVE_BRAND.assistantName} /> : null}
         {/*
          * A LOOKUP BEHIND WHOSE FORMS FAILED (audit, 28 Nov 2026, finding 3): the list may be missing salons this person
          * reads, so it says so instead of passing for every form (`resolveFormsVisibility`'s onIncomplete).
