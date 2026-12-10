@@ -86,6 +86,21 @@ export interface WhatsNewRelease {
 
 export const WHATS_NEW: readonly WhatsNewRelease[] = [
   {
+    // Live in production on 10 Dec 2026 (FOLLOW_UP_DATE_REQUIRED_ENABLED on). HR meeting, 9 Dec 2026; Pau, 10 Dec 2026:
+    // "add to whats new - \"revised as per HR\"".
+    date: "2026-12-10",
+    summary: "You now enter the follow-up date on Corrective Actions, exit forms and offer letters, revised as per HR.",
+    entries: [
+      {
+        tag: "Improved",
+        title: "You enter the follow-up date (revised as per HR)",
+        before: "Sunny filled in a follow-up date for you, a week after the form date.",
+        now: "Revised as per HR: on Corrective Actions, exit forms and offer letters, the follow-up date is left for you to enter. Check the schedule and use the employee's next scheduled shift (the same day is fine if HR needs to approve it that day). For an offer letter, use a date within about 3 days. The form cannot be finalized or sent for approval until the follow-up date is filled in.",
+        howToUse: "When the card says \"Follow-up date: not set\", type the date in the form's Follow-up date box, or add it when you ask Sunny for the form (\"…, follow up 12/14\").",
+      },
+    ],
+  },
+  {
     // Live in production on 28 Nov 2026 (#1393 merged; NEW_HIRE_NOTICES_ENABLED and NEW_HIRE_INVITES_ENABLED on).
     // One release per date: the L10 entry and the three Admin-and-HR Woven entries share 28 Nov.
     date: "2026-11-28",
