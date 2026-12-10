@@ -89,6 +89,9 @@ export default defineConfig({
             "src/**/*.test.ts",
             "src/**/*.test.tsx",
             "extension/**/*.test.mjs",
+            // The course publisher is the file the action runs (plain ESM, no app
+            // install). Its tests import that file so they cannot drift from it.
+            "scripts/courses/**/*.test.mjs",
           ],
           // UNIT_WITHOUT_REPLAY_PACK_E2E=1 (CI's unit shards only; QA, 17 Nov 2026): vitest --shard splits by file, and
           // the replay pack's e2e is one file holding nearly all of the suite's time, so each shard leaves it out here
