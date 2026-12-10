@@ -4452,6 +4452,7 @@ export async function proposeForm(
       text: context.question,
       scope: context.actor.scope,
       today: context.today,
+      payWords: { words: managerTurns(context), latest: context.question },
     });
     if (offer?.kind === "ask-role") {
       return { reason_code: "offer_role", ask_exactly: offer.ask_exactly, templates: offer.templates, card: null };
@@ -4476,6 +4477,9 @@ export async function proposeForm(
         },
         still_needed: offer.still_needed,
         note: offer.note,
+        /* OFFER_PAY_BOXES_ENABLED: an amount without per hour or per year is asked about in these words, never guessed. */
+        ...(offer.payAsk ? { ask_exactly: offer.payAsk } : {}),
+        ...(offer.payStated ? { pay: offer.payStated } : {}),
         /* FOLLOW_UP_DATE_REQUIRED_ENABLED (HR, 9 Dec 2026: "I would say 3 days"): the letter's follow-up date is the manager's to enter. */
         ...(followUpDateRequiredEnabled()
           ? (() => {
@@ -7629,6 +7633,46 @@ export async function editForm(
      * "details" on a Coaching Form were refused as unknown fields until the step limit): a name for the account is the
      * form's own account field (Observation on a CA, Details of Coaching on a coaching form).
      */
+    /*
+     * OFFER_PAY_BOXES_ENABLED (HR, 9 Dec 2026): "Do they have to be specific to say it's $45,000 per year?" An offer
+     * letter's pay is written into the box the manager's words name, the amount only, as their own edit (via chat); the
+     * other box is cleared. An amount they did not say is refused, and one without per hour or per year is asked about
+     * ("Is $45,000 per hour or per year?"), never guessed (`offer-pay-boxes.ts`).
+     */
+    {
+      const payBoxes = await import("@/lib/forms/offer-pay-boxes");
+      const payKeys = [payBoxes.OFFER_PAY_HOURLY_KEY, payBoxes.OFFER_PAY_ANNUAL_KEY, payBoxes.OFFER_PAY_LINE_KEY];
+      if (payKeys.some((key) => key in values) && payBoxes.hasOfferPayBoxes(parseFormDocument(loaded.version.document))) {
+        const routed = payBoxes.routeOfferPay(values, managerTurns(context), context.question);
+        if (routed.refused.length > 0) {
+          const refusal = routed.refused.map((entry) => entry.reason).join(" ");
+          if (routed.ask) return { reason_code: "pay_unit_unclear", error: refusal, ask_exactly: routed.ask };
+          return { reason_code: "pay_not_stated", error: refusal };
+        }
+        const pay = Object.fromEntries(Object.entries(routed.values).filter(([key]) => payBoxes.OFFER_PAY_BOX_KEYS.has(key)));
+        // The one writer's own entry (FORM_EDIT_SINGLE_WRITER_ENABLED, on in production); off, the manager's save as before.
+        const saved = formEditSingleWriterEnabled()
+          ? await (await import("@/lib/forms/form-write")).offerPayWrite(id, pay, context.actor.subject)
+          : { rejected: (await (await import("@/lib/forms/instances")).saveInstanceValues(id, { values: pay, checked: {} }, context.actor.subject, { via: "chat" })).rejected.filter((entry) => payBoxes.OFFER_PAY_BOX_KEYS.has(entry.key)) };
+        if (saved.rejected.length > 0) return { reason_code: "pay_refused", error: `${saved.rejected.map((entry) => entry.reason).join(" ")} Nothing was written to the pay.` };
+        for (const key of payKeys) delete values[key];
+        const before = (key: string) => loaded.values.find((row) => row.fieldKey === key)?.value ?? "";
+        const changes = Object.entries(pay)
+          .filter(([key, value]) => !saved.rejected.some((entry) => entry.key === key) && before(key) !== value)
+          .map(([key, value]) => ({ field: key, before: before(key), after: value }));
+        const merged = mergeSaved(effects.formUpdate, id, changes);
+        effects.formUpdate = { instanceId: id, updated: merged.saved.map((row) => row.field), saved: merged.saved, putBack: merged.putBack };
+        const printed = payBoxes.offerPayPrinted(pay);
+        if (Object.keys(values).length === 0) {
+          return {
+            updated: changes.map((change) => change.field),
+            saved: changes,
+            refused: [],
+            note: `Saved: the letter's pay now reads "${printed}". Tell the manager that, and claim nothing else.`,
+          };
+        }
+      }
+    }
     const fieldKeys = documentFieldKeys(loaded.version.document);
     const accountField = ["observation", "coaching_details"].find((key) => fieldKeys.has(key)) ?? null;
     /* Batch B (code-check #27): no field is renamed for the model; an unknown one is refused with the form's own keys. */
