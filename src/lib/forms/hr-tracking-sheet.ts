@@ -135,10 +135,12 @@ export function foldEmployeeName(name: string): string {
   return name.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/[^a-z' -]+/g, " ").replace(/\s+/g, " ").trim();
 }
 
-/** "piper haitsuka" reads as "Piper Haitsuka"; a name HR typed with capitals keeps them. */
+/** "wren holloway" and "Wren holloway" read as "Wren Holloway"; a word HR typed with a capital ("McRae") keeps it. */
 function displayName(name: string): string {
-  if (name !== name.toLowerCase()) return name;
-  return name.replace(/(^|[\s'-])([a-z])/g, (_all, before: string, letter: string) => before + letter.toUpperCase());
+  return name
+    .split(" ")
+    .map((word) => (word === word.toLowerCase() ? word.replace(/(^|['-])([a-z])/g, (_all, before: string, letter: string) => before + letter.toUpperCase()) : word))
+    .join(" ");
 }
 
 /** The level a CA's text names first ("COACHING not CA" is a coaching; "written due to severity" a written). */
