@@ -18,6 +18,7 @@ import {
   type ReviewsSnapshot,
 } from "@/lib/reviews/queries";
 import { monthlyProgress, type MonthlyProgress } from "@/lib/reviews/monthly-progress";
+import { readClosedMonthChanges } from "@/lib/reviews/closed-month-changes-read";
 import type { ReviewTimeline } from "@/lib/reviews/timeline";
 import type { DashboardReview, RatingDistribution } from "@/lib/reviews/types";
 
@@ -118,7 +119,7 @@ export async function loadReviewsPage(
    * than a round trip — and the leaderboard, the chart and the feed cannot end
    * up describing different moments in time.
    */
-  const [snapshot, feed, timeline, distribution, openReview, canManageAnchors, monthlyRows] =
+  const [snapshot, feed, timeline, distribution, openReview, canManageAnchors, monthlyRows, closedMonthChanges] =
     await Promise.all([
       loadReviewsSnapshot(filters, today),
       loadReviewFeed(filters, today),
@@ -135,6 +136,8 @@ export async function loadReviewsPage(
       pageCan("manage_integrations"),
       /* Its own failure is its own: the rest of the page still renders. */
       loadMonthlyProgressRows(today).catch(() => null),
+      /* GOOGLE_REVIEWS_CLOSED_MONTH_CHANGES_ENABLED only (10 Dec 2026): undefined, and nothing read, with it off. */
+      readClosedMonthChanges(today),
     ]);
 
   const monthly = monthlyRows
@@ -143,6 +146,7 @@ export async function loadReviewsPage(
         snapshot.locations.map((location) => location.storeCode),
         today,
         { posted: monthlyRows.posted, countingFrom: monthlyRows.countingFrom },
+        closedMonthChanges,
       )
     : null;
 

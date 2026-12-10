@@ -1073,6 +1073,29 @@ export function googleReviewsInChatEnabled(): boolean {
 }
 
 /**
+ * Every daily (incremental) Apify run re-reads the current and the previous
+ * calendar month (Central), so a review Google removed from either is marked
+ * (or a restored one unmarked) on the next run, not only when a run happens to
+ * cover it again (two District Managers and a Regional Director, 10 Dec 2026:
+ * November showed 10+ for salons that finished below 10). See
+ * `lib/reviews/apify/recheck.ts`. Off, the cutoff and the limit are as before.
+ */
+export function googleReviewsRecheckRecentMonthsEnabled(): boolean {
+  return envFlag("GOOGLE_REVIEWS_RECHECK_RECENT_MONTHS_ENABLED");
+}
+
+/**
+ * A closed month's Google review figure also says how many reviews counted in
+ * it Google removed after the month ended (the page, the chat block and the
+ * loop's read_reviews), so a figure that dropped after the 1st is explained,
+ * not silent (10 Dec 2026). See `lib/reviews/closed-month-changes.ts`. Off,
+ * nothing reads the removed reviews and every reader is as before.
+ */
+export function googleReviewsClosedMonthChangesEnabled(): boolean {
+  return envFlag("GOOGLE_REVIEWS_CLOSED_MONTH_CHANGES_ENABLED");
+}
+
+/**
  * A Corrective Action or coaching draft is never filed blank (found in the
  * sibling app's production, 26 Oct 2026: `drafted` with no fields and nothing
  * rejected, from Create clicks fired several at once). The model's tool call

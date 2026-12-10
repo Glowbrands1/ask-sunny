@@ -29,6 +29,7 @@ import {
   weekEndOf,
 } from "./reporting-week";
 import { monthlyProgressStart, type PostedReviewRow } from "./monthly-progress";
+import { removedCountedRows, type RemovedCountedRow, type RemovedReviewSource } from "./closed-month-changes";
 import { googleReviewsDayStartUtc, googleReviewsToday } from "./timezone";
 import {
   ratingBounds,
@@ -348,6 +349,32 @@ export async function loadMonthlyProgressRows(
       ),
     ),
   };
+}
+
+/**
+ * GOOGLE_REVIEWS_CLOSED_MONTH_CHANGES_ENABLED only (10 Dec 2026; `closed-month-changes.ts`): the counted, qualifying
+ * reviews Google removed, counting from the first month the month-by-month table shows through today. Read from
+ * `google_reviews` itself, since `google_reviews_enriched` leaves removed reviews out; `counted_at` is the view's rule,
+ * worked out by `removedCountedRows`. Never called with the flag off. Refused rather than returned short, as above.
+ */
+export async function loadRemovedAfterCloseRows(
+  today: string = googleReviewsToday(),
+): Promise<RemovedCountedRow[]> {
+  const supabase = getSupabaseAdmin();
+  const from = googleReviewsDayStartUtc(monthlyProgressStart(today));
+  const to = googleReviewsDayStartUtc(shiftDays(today, 1));
+  const rows = await readAllPages<RemovedReviewSource>((offset, size) =>
+    supabase
+      .from("google_reviews")
+      .select("id,store_code,reporting_period_id,reporting_assignment_status,google_absolute_date,first_seen_at,removed_from_google_at")
+      .not("removed_from_google_at", "is", null)
+      .not("reporting_period_id", "is", null)
+      .eq("eligible_for_weekly_count", true)
+      .order("id", { ascending: true })
+      .range(offset, offset + size - 1),
+  );
+  const [start, end] = [Date.parse(from), Date.parse(to)];
+  return removedCountedRows(rows).filter((row) => Date.parse(row.counted_at) >= start && Date.parse(row.counted_at) < end);
 }
 
 export interface MonthlyProgressRows {
