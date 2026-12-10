@@ -44,7 +44,8 @@ import {
 } from "./prior-actions";
 import { applyRequiredClosings } from "./required-closing";
 import { offeredOffenseKeys } from "./offense-keys";
-import { caSalesPolicyEnabled, allFieldsRequiredEnabled, exitAllFieldsRequiredEnabled, requiredFieldsAtFinalizeEnabled } from "@/lib/config/chat-quality-flags";
+import { caSalesPolicyEnabled, allFieldsRequiredEnabled, exitAllFieldsRequiredEnabled, followUpDateRequiredEnabled, requiredFieldsAtFinalizeEnabled } from "@/lib/config/chat-quality-flags";
+import { missingFollowUpDate } from "./follow-up-required";
 import { collapseToTwoSentences } from "./action-plan-sentences";
 import { isIsoCalendarDate } from "./form-date-answer";
 import { refreshedActionPlan } from "./ca-action-plan";
@@ -1333,6 +1334,11 @@ export interface FinalizeOptions {
   readonly fromHrApproval?: boolean;
   /** With `fromHrApproval`: the HR account that approved, stored on the form's private approval columns only. */
   readonly hrDecidedBy?: string;
+  /**
+   * FOLLOW_UP_DATE_REQUIRED_ENABLED (HR, 9 Dec 2026): the follow-up date this Finalize (or send for approval) would save.
+   * Absent: not checked (HR's approval keeps the date the manager sent).
+   */
+  readonly followUpDate?: string | null;
 }
 
 /**
@@ -1344,6 +1350,25 @@ export function finalizePreflight(
   before: LoadedInstance,
   options: FinalizeOptions = {},
 ): { unverified: string[]; blankPolicy: string[] } {
+  /*
+   * FOLLOW_UP_DATE_REQUIRED_ENABLED (HR, 9 Dec 2026: "the manager submitting either the corrective action or the exit form
+   * they should always be the one to put in the follow-up date"): a Corrective Action, exit form or offer letter with no
+   * follow-up date is refused like a blank required field, before the policy acknowledgement, and in the same refusal
+   * as any blank field. See `follow-up-required.ts`.
+   */
+  const followUpMissing =
+    followUpDateRequiredEnabled() && options.followUpDate !== undefined ? missingFollowUpDate(before.instance, options.followUpDate) : null;
+  if (followUpMissing) {
+    try {
+      finalizePreflight(before, { ...options, followUpDate: undefined });
+    } catch (error) {
+      if (error instanceof RequiredFieldsBlankError) {
+        throw new RequiredFieldsBlankError([...error.fields, followUpMissing.field], `${error.message} ${followUpMissing.message}`);
+      }
+      if (!(error instanceof UnverifiedPolicyError)) throw error;
+    }
+    throw new RequiredFieldsBlankError([followUpMissing.field], followUpMissing.message);
+  }
   // A required field left blank is refused while the record is still a draft the manager can fix.
   /*
    * ALL_FIELDS_REQUIRED_ENABLED (Pau, 25 Nov 2026): every field the creator fills, not only the ones a version marks
@@ -1454,7 +1479,8 @@ export async function finalizeInstance(
     throw new HeldForHrError();
   }
   const checked = options.fromHrApproval === true ? before : await fillNoPriorActionsFound(before, actor);
-  const { unverified, blankPolicy } = finalizePreflight(checked, options);
+  // The follow-up date is checked on the manager's Finalize; HR's approval keeps the one sent with the form.
+  const { unverified, blankPolicy } = finalizePreflight(checked, options.fromHrApproval === true ? options : { ...options, followUpDate });
 
   const supabase = getSupabaseAdmin();
   const { data, error } = await supabase
