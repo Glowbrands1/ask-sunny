@@ -490,8 +490,17 @@ describe("read_follow_ups", () => {
 
 describe("read_whats_new (Pau, 26 Nov 2026)", () => {
   // Rolled out for these cases; hidden for everyone by default (Pau, 27 Nov 2026), see the last case.
-  beforeEach(() => vi.stubEnv("NEXT_PUBLIC_WHATS_NEW_ENABLED", "true"));
-  afterEach(() => vi.unstubAllEnvs());
+  // The releases below are from Nov 2026, and What's New keeps 90 days (a Regional Director of Operations, 1 Dec 2026): the clock is fixed on
+  // 27 Nov 2026 so these cases do not lose them as time passes. The 90 days themselves are the last case.
+  beforeEach(() => {
+    vi.stubEnv("NEXT_PUBLIC_WHATS_NEW_ENABLED", "true");
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-11-27T16:00:00Z"));
+  });
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.useRealTimers();
+  });
   const entry = (title: string, permission?: "manage_integrations" | "view_google_reviews") =>
     ({ tag: "New" as const, title, before: "What it was like before.", now: "What it does now.", howToUse: "Ask Sunny about it.", ...(permission ? { permission, showMe: { href: "/reviews", label: "Google Reviews" } } : {}) });
   const RELEASES = [
@@ -526,6 +535,13 @@ describe("read_whats_new (Pau, 26 Nov 2026)", () => {
     const out = (await readWhatsNew(ctx(ADMIN, "what's new?", "admin"), {}, RELEASES)) as Out;
     expect(out.releases).toBeUndefined();
     expect(out.refused).toContain("do not mention a What's New page");
+  });
+
+  it("A Regional Director of Operations, 1 Dec 2026 (\"we will keep the historical updates visible for 90 days\"): a release older than 90 days is not read, and the model is told the page keeps 90 days", async () => {
+    vi.setSystemTime(new Date("2027-02-21T16:00:00Z")); // 90 days after Nov 23: Nov 26 is in, Nov 20 is out
+    const out = (await readWhatsNew(ctx(ADMIN, "what's new?", "admin"), {}, RELEASES)) as Out & { kept_for?: string };
+    expect(titles(out)).toEqual(["Admin thing", "Everyone thing"]);
+    expect(out.kept_for).toContain("90 days");
   });
 });
 

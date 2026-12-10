@@ -144,9 +144,9 @@ describe("scope normalization fails closed", () => {
     const scope = normalizeScope({
       level: "district",
       primaryAreaId: "dist-patterson-madeline",
-      alsoCoversAreaIds: ["dist-cotton-sarah", 7, null, "dist-dugan-rachael"],
+      alsoCoversAreaIds: ["dist-omaha-ne", 7, null, "dist-ne-central"],
     });
-    expect(scope.alsoCoversAreaIds).toEqual(["dist-cotton-sarah", "dist-dugan-rachael"]);
+    expect(scope.alsoCoversAreaIds).toEqual(["dist-omaha-ne", "dist-ne-central"]);
   });
 
   it("refuses an over-long also-covers list rather than accepting an unbounded array", () => {
@@ -193,13 +193,13 @@ describe("additional locations", () => {
 
   it("refuses a district id on a salon scope, where it would be stored and ignored", () => {
     expect(() =>
-      normalizeScope({ ...salonScope, alsoCoversAreaIds: ["dist-cotton-sarah"] }),
+      normalizeScope({ ...salonScope, alsoCoversAreaIds: ["dist-omaha-ne"] }),
     ).toThrow(DirectoryError);
   });
 
   it("allows a salon beside a district or region primary", () => {
     for (const [level, primaryAreaId] of [
-      ["district", "dist-dugan-rachael"],
+      ["district", "dist-ne-central"],
       ["region", "reg-patterson-madeline"],
     ] as const) {
       expect(

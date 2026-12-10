@@ -578,7 +578,7 @@ describe("H and I. a report context reloads rows and survives the follow-up", ()
     period: "mtd:2026-08-31",
     window: null,
     salons: ["0123"],
-    districts: ["Cotton, Sarah"],
+    districts: ["Omaha NE"],
     metric: "vChain",
     view: null,
   };

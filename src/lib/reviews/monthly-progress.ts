@@ -1,6 +1,7 @@
 import { lastFullMonthsWindow, yearStart } from "./reporting-week";
 import { reviewDateOf } from "./timeline";
 import { googleReviewsToday, GOOGLE_REVIEWS_TIMEZONE } from "./timezone";
+import { removedAfterCloseByStore, type RemovedCountedRow } from "./closed-month-changes";
 
 /**
  * ============================================================================
@@ -48,6 +49,11 @@ export interface MonthlyProgressRow {
   l3: number;
   l6: number;
   ytd: number;
+  /**
+   * GOOGLE_REVIEWS_CLOSED_MONTH_CHANGES_ENABLED only (absent with it off): per month, the reviews counted in it that
+   * Google removed after it ended (`closed-month-changes.ts`). The open month and months before counting are 0.
+   */
+  removedAfterClose?: number[];
 }
 
 export interface MonthlyProgress {
@@ -140,6 +146,8 @@ export function monthlyProgress(
     /** Per store code, when it started counting by posted date (null: not counting). */
     countingFrom: ReadonlyMap<string, string | null>;
   } = { posted: [], countingFrom: new Map() },
+  /** GOOGLE_REVIEWS_CLOSED_MONTH_CHANGES_ENABLED only: counted reviews Google removed. Absent, no row carries `removedAfterClose`. */
+  closedMonthChanges?: { removed: readonly RemovedCountedRow[] },
 ): MonthlyProgress {
   const months = monthsBetween(monthlyProgressStart(today), today);
   const currentMonth = months[months.length - 1];
@@ -182,7 +190,7 @@ export function monthlyProgress(
     if (position !== undefined) perMonth[position] += 1;
   }
 
-  const rowsOut = storeCodes.map((code) => {
+  const rowsOut: MonthlyProgressRow[] = storeCodes.map((code) => {
     const known = before.countingFrom.has(code);
     const firstFull = firstFullCountedMonth(before.countingFrom.get(code) ?? null);
     // Not told when a store started counting: its counted figures stand for every month, as before.
@@ -196,6 +204,24 @@ export function monthlyProgress(
     rowsOut.reduce((total, row) => total + row.months[position], 0),
   );
 
+  const total: MonthlyProgressRow = {
+    ...toRow("all", totalPerMonth),
+    beforeCounting: months.map((_, position) => rowsOut.some((row) => row.beforeCounting[position])),
+  };
+  if (closedMonthChanges) {
+    const removed = removedAfterCloseByStore(
+      closedMonthChanges.removed,
+      storeCodes,
+      months,
+      currentMonth,
+      new Map(rowsOut.map((row) => [row.storeCode, row.beforeCounting])),
+    );
+    for (const row of rowsOut) row.removedAfterClose = removed.get(row.storeCode)!;
+    total.removedAfterClose = months.map((_, position) =>
+      rowsOut.reduce((sum, row) => sum + (row.removedAfterClose?.[position] ?? 0), 0),
+    );
+  }
+
   return {
     months,
     currentMonth,
@@ -203,10 +229,7 @@ export function monthlyProgress(
     l6Months,
     ytdMonths,
     rows: rowsOut,
-    total: {
-      ...toRow("all", totalPerMonth),
-      beforeCounting: months.map((_, position) => rowsOut.some((row) => row.beforeCounting[position])),
-    },
+    total,
   };
 }
 

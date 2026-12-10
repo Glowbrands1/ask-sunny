@@ -2,6 +2,7 @@ import { EXIT_ROLE_LABEL } from "@/lib/forms/exit-facts";
 import { EXIT_DETAIL_FIELDS, EXIT_DETAIL_LABEL, EXIT_YES_NO_QUESTIONS } from "@/lib/forms/exit-library";
 
 import { readDates } from "./dates";
+import { fieldsSaid } from "./field-said";
 
 /**
  * ============================================================================
@@ -76,14 +77,16 @@ interface LabelledLine {
   readonly end: number;
 }
 
-/* B6: a label anywhere in the line ("Noted the reason — **Reason for Resignation:** Second job."), its value up to the next bold label. */
+/*
+ * B6: a label anywhere in the line ("Noted the reason — **Reason for Resignation:** Second job."), its value up to the next
+ * label. HR (4 Dec 2026): however the label is written, bold or not ('Reason for Resignation: "Felt disrespected and
+ * unappreciated," as you said.'; `field-said.ts`).
+ */
 function labelledLines(reply: string): LabelledLine[] {
   const out: LabelledLine[] = [];
   for (const line of reply.split("\n")) {
-    for (const match of line.matchAll(/\*\*([^*]+?)\*\*:?\s*([^*]*)/g)) {
-      const said = flat(match[1]!.replace(/:\s*$/, ""));
-      const label = EXIT_CARD_LABELS.find((known) => flat(known) === said);
-      if (label) out.push({ label: SAME_FIELD.get(label) ?? label, value: match[2]!.trim(), line, start: match.index, end: match.index + match[0].length });
+    for (const said of fieldsSaid(line, EXIT_CARD_LABELS, { bareBold: true })) {
+      out.push({ label: SAME_FIELD.get(said.label) ?? said.label, value: said.value, line, start: said.start, end: said.end });
     }
   }
   return out;

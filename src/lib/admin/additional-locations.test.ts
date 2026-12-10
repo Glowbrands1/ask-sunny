@@ -23,7 +23,7 @@ describe("additional location options", () => {
 
   it("excludes nothing when the primary is an area", () => {
     expect(additionalLocationOptions(null)).toHaveLength(PRODUCTION_SALONS.length);
-    expect(additionalLocationOptions("dist-cotton-sarah")).toHaveLength(PRODUCTION_SALONS.length);
+    expect(additionalLocationOptions("dist-omaha-ne")).toHaveLength(PRODUCTION_SALONS.length);
   });
 });
 
@@ -61,8 +61,8 @@ describe("unknownAdditionalAreaIds", () => {
   });
 
   it("accepts an area only on a scope of that kind", () => {
-    expect(unknownAdditionalAreaIds(["dist-cotton-sarah"], "district")).toEqual([]);
-    expect(unknownAdditionalAreaIds(["dist-cotton-sarah"], "salon")).toEqual(["dist-cotton-sarah"]);
+    expect(unknownAdditionalAreaIds(["dist-omaha-ne"], "district")).toEqual([]);
+    expect(unknownAdditionalAreaIds(["dist-omaha-ne"], "salon")).toEqual(["dist-omaha-ne"]);
     expect(unknownAdditionalAreaIds(["reg-patterson-madeline"], "region")).toEqual([]);
     expect(unknownAdditionalAreaIds(["reg-patterson-madeline"], "district")).toEqual([
       "reg-patterson-madeline",

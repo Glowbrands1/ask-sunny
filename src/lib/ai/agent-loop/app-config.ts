@@ -112,6 +112,19 @@ export interface PolicyGuards {
     readonly said: RegExp;
     readonly named: RegExp;
   } | null;
+  /**
+   * A topic whose policy is always the conduct heading (Sunny: Must See Behaviors, the business owner via HR, 3 Dec
+   * 2026: "policy violated is always standards of conduct, no reference to policy manual"). Said by the manager, the
+   * card cites the conduct heading alone, with no page and no manual; a policy citing the topic itself ("Other — Must
+   * See Behaviors") is read as the conduct heading. Null: none.
+   */
+  readonly conductTopic: {
+    readonly label: string;
+    /** The manager's words name it. */
+    readonly said: RegExp;
+    /** A policy the model gave names it. */
+    readonly cited: RegExp;
+  } | null;
 }
 
 export interface AppConfig {

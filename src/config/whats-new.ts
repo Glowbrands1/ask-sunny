@@ -86,6 +86,21 @@ export interface WhatsNewRelease {
 
 export const WHATS_NEW: readonly WhatsNewRelease[] = [
   {
+    // Live in production on 10 Dec 2026 (FOLLOW_UP_DATE_REQUIRED_ENABLED on). HR meeting, 9 Dec 2026; Pau, 10 Dec 2026:
+    // "add to whats new - \"revised as per HR\"".
+    date: "2026-12-10",
+    summary: "You now enter the follow-up date on Corrective Actions, exit forms and offer letters, revised as per HR.",
+    entries: [
+      {
+        tag: "Improved",
+        title: "You enter the follow-up date (revised as per HR)",
+        before: "Sunny filled in a follow-up date for you, a week after the form date.",
+        now: "Revised as per HR: on Corrective Actions, exit forms and offer letters, the follow-up date is left for you to enter. Check the schedule and use the employee's next scheduled shift (the same day is fine if HR needs to approve it that day). For an offer letter, use a date within about 3 days. The form cannot be finalized or sent for approval until the follow-up date is filled in.",
+        howToUse: "When the card says \"Follow-up date: not set\", type the date in the form's Follow-up date box, or add it when you ask Sunny for the form (\"…, follow up 12/14\").",
+      },
+    ],
+  },
+  {
     // Live in production on 28 Nov 2026 (#1393 merged; NEW_HIRE_NOTICES_ENABLED and NEW_HIRE_INVITES_ENABLED on).
     // One release per date: the L10 entry and the three Admin-and-HR Woven entries share 28 Nov.
     date: "2026-11-28",
@@ -508,16 +523,37 @@ export const WHATS_NEW: readonly WhatsNewRelease[] = [
 ];
 
 /**
+ * How long an update stays on What's New (A Regional Director of Operations, 1 Dec 2026: "we will keep the historical updates visible for 90
+ * days"). A release dated more than this many days before today (Central) is no longer shown on the page, counted for
+ * the sidebar's dot, or read by the AI. Its entry stays in this file.
+ */
+export const WHATS_NEW_VISIBLE_DAYS = 90;
+
+/** Today in Central time, YYYY-MM-DD. */
+export function centralToday(now: Date = new Date()): string {
+  return new Intl.DateTimeFormat("en-CA", { timeZone: "America/Chicago", year: "numeric", month: "2-digit", day: "2-digit" }).format(now);
+}
+
+/** Whether a release dated `date` is still within WHATS_NEW_VISIBLE_DAYS of `today` (both YYYY-MM-DD). */
+export function withinWhatsNewWindow(date: string, today: string): boolean {
+  const days = (Date.parse(`${today}T00:00:00Z`) - Date.parse(`${date}T00:00:00Z`)) / 86_400_000;
+  return days <= WHATS_NEW_VISIBLE_DAYS;
+}
+
+/**
  * The releases a role may see, newest first, each with only the entries it may open (a release left with none is
- * dropped). A null role, the preview with no sign-in enforced: every entry.
+ * dropped), and only those from the last 90 days (`WHATS_NEW_VISIBLE_DAYS`). A null role, the preview with no sign-in
+ * enforced: every entry of those days.
  */
 export function whatsNewFor(
   role: Role | null,
   can: (role: Role, permission: Permission) => boolean,
   releases: readonly WhatsNewRelease[] = WHATS_NEW,
-  viewer: { readonly hr?: boolean } = {},
+  viewer: { readonly hr?: boolean; readonly today?: string } = {},
 ): WhatsNewRelease[] {
+  const today = viewer.today ?? centralToday();
   return [...releases]
+    .filter((release) => withinWhatsNewWindow(release.date, today))
     .sort((a, b) => b.date.localeCompare(a.date))
     .map((release) => ({ ...release, entries: release.entries.filter((entry) => role === null || ((!entry.permission || can(role, entry.permission)) && (!entry.adminConsole || canAccessAdminConsole(role)) && (!entry.roles || entry.roles.includes(role)) && (entry.visibleTo !== "admins_and_hr" || canAccessAdminConsole(role) || viewer.hr === true))) }))
     .filter((release) => release.entries.length > 0);

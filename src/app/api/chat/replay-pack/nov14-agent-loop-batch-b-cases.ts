@@ -224,7 +224,8 @@ export const NOV14_AGENT_LOOP_BATCH_B_CASES: ReplayCase[] = [
       const msb = t.thread();
       await msb.say("create a ca for must see behaviors for tamsin orwell");
       expect(results(model.views, "propose_form").at(-1), "an MSB request does not count as naming the policy").toMatch(/"policy_named_by_manager":true/);
-      expect((msb.proposal as { policyLine?: string | null } | undefined)?.policyLine ?? "", "the MSB card lost its policy").toBe("Other — Must See Behaviors");
+      // Changed on purpose (HR's test, 8 Dec 2026; the business owner, 3 Dec 2026): MSB is the Standards of Conduct, cited with no page and no manual; a policy naming MSB is read as it.
+      expect((msb.proposal as { policyLine?: string | null } | undefined)?.policyLine ?? "", "the MSB card lost its policy").toBe("Standards of Conduct");
 
       const both = t.thread();
       await both.say("ca for tamsin orwell, she was late on 11/12 and didn't clean the beds");

@@ -31,6 +31,7 @@ import {
   type HrApprovalState,
   type HrDecision,
 } from "./hr-approval-rules";
+import { isOfferLetterTemplate } from "./offer-letter-library";
 import {
   fillNoPriorActionsFound,
   finalizeInstance,
@@ -116,12 +117,23 @@ export function formLine(instance: Pick<InstanceRow, "templateName" | "employeeN
 /**
  * Whether this actor's Finalize sends the form to HR instead. Off with the flag, and while no active approver exists;
  * never for the two coaching forms; never for an HR approver's own form (owner:
- * "her own forms skip this step"); never for a preview identity, which no HR
- * account could answer.
+ * "her own forms skip this step"), except an offer letter, which still waits
+ * for HR; never for a preview identity, which no HR account could answer.
  */
+async function approverOwnLetter(instance: InstanceRow): Promise<boolean> {
+  if (isOfferLetterTemplate(instance.templateKey)) return true;
+  if (instance.templateKey) return false;
+  const { data, error } = await getSupabaseAdmin().from("form_templates").select("key").eq("id", instance.templateId).maybeSingle();
+  if (error) throw new Error(`Could not read the form's template: ${error.message}`);
+  const key = (data as { key?: unknown } | null)?.key;
+  return typeof key === "string" && isOfferLetterTemplate(key);
+}
+
 export async function finalizeGoesToHr(actor: FormsActor, instance: InstanceRow): Promise<boolean> {
-  if (!hrApprovalEnabled() || !actor.verified || actor.hrApprover === true) return false;
+  if (!hrApprovalEnabled() || !actor.verified) return false;
   if (instance.status !== "draft") return false;
+  // An approver's own forms skip HR. An offer letter does not: it still waits for HR.
+  if (actor.hrApprover === true && !(await approverOwnLetter(instance))) return false;
   /*
    * NO APPROVER, NO HOLD. With the flag on and nobody on `form_hr_approvers`, a form sent to HR would wait with nobody
    * able to approve it — so Finalize finalizes as before until an approver exists.
@@ -190,7 +202,8 @@ export async function sendForHrApproval(
   // Anyone the route let edit this draft may send it (owner, 23 Nov 2026); they are recorded as its sender.
 
   // ALL_FIELDS_REQUIRED_ENABLED: a blank Corrective Action history box is written "N/A" before the checks.
-  finalizePreflight(await fillNoPriorActionsFound(before, actor.id), options);
+  // FOLLOW_UP_DATE_REQUIRED_ENABLED: the follow-up date sent with the form is checked as Finalize checks it.
+  finalizePreflight(await fillNoPriorActionsFound(before, actor.id), { ...options, followUpDate });
 
   const now = new Date().toISOString();
   const { data, error } = await getSupabaseAdmin()

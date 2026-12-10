@@ -359,7 +359,7 @@ describe("the salon leaderboard", () => {
       store_code: "143",
       salon_number: "0309",
       location_name: "NE Kearney",
-      district: "Dugan, Rachael",
+      district: "NE Central",
       google_location_label: "Sun Tan City - NE Kearney",
       /* Never anchored: everything it holds is history. */
       counted_through_external_review_id: null,
@@ -372,7 +372,7 @@ describe("the salon leaderboard", () => {
       store_code: "409",
       salon_number: "0495",
       location_name: "MO St Joseph",
-      district: "Cotton, Sarah",
+      district: "Omaha NE",
       google_location_label: "Sun Tan City - MO St Joseph",
     }),
   ];

@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 
-import { cardChangePlanRebuildEnabled } from "@/lib/config/chat-quality-flags";
+import { cardChangePlanRebuildEnabled, followUpDateRequiredEnabled } from "@/lib/config/chat-quality-flags";
+import { followUpRequiredHint, followUpRequiredKind } from "@/lib/forms/follow-up-required";
 import { syncCorrectiveActionPlan } from "@/lib/forms/ca-action-plan-sync";
 import { PAYROLL_AMOUNT_KEY } from "@/lib/forms/payroll-amount-field";
 import { errorResponse } from "@/lib/api/respond";
@@ -90,6 +91,7 @@ export async function GET(request: Request, context: { params: Promise<{ id: str
       ...redactLoadedHrApproval(actor, loaded),
       ...(hrApproval ? { hrApproval } : {}),
       ...(finalizeToHr ? { finalizeToHr: true } : {}),
+      ...followUpRequiredView(loaded.instance),
     };
     // CARD_CHANGE_PLAN_REBUILD_ENABLED: the Change something panel offers the Payroll deduction amount.
     return NextResponse.json(cardChangePlanRebuildEnabled() ? { ...withHr, cardChangeAmount: true } : withHr);
@@ -99,6 +101,16 @@ export async function GET(request: Request, context: { params: Promise<{ id: str
     }
     return errorResponse(error, "forms/instance");
   }
+}
+
+/**
+ * FOLLOW_UP_DATE_REQUIRED_ENABLED (HR, 9 Dec 2026): a draft Corrective Action, exit form or offer letter tells its card
+ * that the follow-up date is required, and the hint to show under it. Finalize refuses it without one.
+ */
+function followUpRequiredView(instance: { templateKey: string; layoutFamily?: string | null; employeeName: string; status: string }) {
+  if (!followUpDateRequiredEnabled() || instance.status !== "draft") return {};
+  const kind = followUpRequiredKind(instance);
+  return kind ? { followUpRequired: { hint: followUpRequiredHint(kind, instance.employeeName) } } : {};
 }
 
 export async function PATCH(request: Request, context: { params: Promise<{ id: string }> }) {

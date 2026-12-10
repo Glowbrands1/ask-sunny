@@ -18,7 +18,8 @@ vi.mock("@/lib/auth/server", () => ({
   }),
 }));
 vi.mock("@/lib/ai-training/repository", () => ({
-  getLessonById: async () => ({ id: LESSON_ID, title: "Claude Lesson 4: Build Something", status: "published" }),
+  getLessonById: async () => ({ id: LESSON_ID, trackId: "t-1", slug: "lesson-4", title: "Claude Lesson 4: Build Something", status: "published" }),
+  lessonPageHref: async () => "/ai-training/claude/lesson-4",
   createSubmission: (...args: unknown[]) => createSubmission(...args),
 }));
 vi.mock("@/lib/notifications/repository", () => ({
@@ -47,6 +48,14 @@ describe("submitting lesson work", () => {
         title: "Rowan Pike submitted their work",
         body: "Claude Lesson 4: Build Something",
         href: "/ai-training/manage?tab=submissions",
+      }),
+      // CHANGED ON PURPOSE (Pau, 1 Dec 2026: "have a notification in their notif bar that they have submitted their
+      // work"): the person who submitted is told too, with a link to the lesson.
+      expect.objectContaining({
+        recipientEmail: "rowan.pike@example.com",
+        title: "Your work was submitted",
+        body: "Claude Lesson 4: Build Something · waiting for review",
+        href: "/ai-training/claude/lesson-4",
       }),
     ]);
     expect(createSubmission.mock.invocationCallOrder[0]).toBeLessThan(createNotifications.mock.invocationCallOrder[0]);

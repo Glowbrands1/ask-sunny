@@ -77,6 +77,8 @@ const store: FakeStore = {
   calendar_partner_nonces: [],
   // Coaching answers link the closest ready training video (26 Nov 2026, `ai/coaching-video.ts`).
   training_videos: [],
+  // HR's tracking spreadsheet (9 Dec 2026, migration 20261210001000): find_past_forms adds a person's lines for HR.
+  hr_tracking_records: [],
 } as unknown as FakeStore;
 
 // As production builds the role table when the ASD may create forms (NEXT_PUBLIC_, read once at load).
@@ -120,6 +122,8 @@ const state = vi.hoisted(() => ({
   lastSystem: "",
   /** `t.reviewsOnFile()`: the Google Reviews page holds the fixed figures below, this case only. */
   reviewsOnFile: false,
+  /** `t.reviewsOnFile({ today, counted, removed })` (10 Dec 2026): the page's day and month-by-month rows, this case only (unset: the fixed ones). */
+  reviewsOnFileData: null as null | { today: string; counted: { id: string; store_code: string; counted_at: string }[]; removed: { id: string; store_code: string; counted_at: string; removed_from_google_at: string }[] },
   /** What the slot model (record_intent_slots) reads this turn, when a case sets it — as a production trace shows. */
   slotsRead: {} as Record<string, unknown>,
   /** The employee the AI reader quotes this turn, when a case sets it (it is checked against the roster as in production). */
@@ -624,6 +628,8 @@ vi.mock("@/lib/reporting/read/report-briefing", () => ({ loadReportBriefing: asy
 vi.mock("@/lib/reviews/queries", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/reviews/queries")>();
   const { goalContext } = await import("@/lib/reviews/goal");
+  const { currentWeekStart } = await import("@/lib/reviews/reporting-week");
+  const { shiftDays } = await import("@/lib/business-date");
   const { GOOGLE_REVIEW_LOCATIONS } = await import("@/lib/reviews/store-codes");
   return {
     ...actual,
@@ -632,9 +638,9 @@ vi.mock("@/lib/reviews/queries", async (importOriginal) => {
         ? ({
             empty: false,
             lastSyncAt: new Date().toISOString(),
-            goal: goalContext("2026-11-18", 10),
-            currentWeek: "2026-11-15",
-            previousWeek: "2026-11-08",
+            goal: goalContext(state.reviewsOnFileData?.today ?? "2026-11-18", 10),
+            currentWeek: state.reviewsOnFileData ? currentWeekStart(state.reviewsOnFileData.today) : "2026-11-15",
+            previousWeek: state.reviewsOnFileData ? shiftDays(currentWeekStart(state.reviewsOnFileData.today), -7) : "2026-11-08",
             locations: GOOGLE_REVIEW_LOCATIONS.map((listing) => ({
               storeCode: listing.storeCode,
               locationName: listing.googleLabel,
@@ -662,7 +668,7 @@ vi.mock("@/lib/reviews/queries", async (importOriginal) => {
     loadMonthlyProgressRows: async (...args: Parameters<typeof actual.loadMonthlyProgressRows>) =>
       state.reviewsOnFile
         ? {
-            counted: GOOGLE_REVIEW_LOCATIONS.flatMap((listing) =>
+            counted: state.reviewsOnFileData?.counted ?? GOOGLE_REVIEW_LOCATIONS.flatMap((listing) =>
               ["2026-08-12", "2026-08-20", "2026-09-04", "2026-09-18", "2026-10-06", "2026-10-22", "2026-11-03"].map((day, index) => ({
                 id: `${listing.storeCode}-${index}`,
                 store_code: listing.storeCode,
@@ -673,6 +679,9 @@ vi.mock("@/lib/reviews/queries", async (importOriginal) => {
             countingFrom: new Map<string, string | null>(),
           }
         : actual.loadMonthlyProgressRows(...args),
+    /* GOOGLE_REVIEWS_CLOSED_MONTH_CHANGES_ENABLED (10 Dec 2026): the case's removed reviews (none unless it gives them). */
+    loadRemovedAfterCloseRows: async (...args: Parameters<typeof actual.loadRemovedAfterCloseRows>) =>
+      state.reviewsOnFile ? (state.reviewsOnFileData?.removed ?? []) : actual.loadRemovedAfterCloseRows(...args),
   };
 });
 vi.mock("@/lib/reporting/read/employee-facts", () => ({
@@ -989,7 +998,8 @@ function joinOverview() {
     const version = store.form_template_versions.find((entry) => entry.id === row.template_version_id);
     // A row a case puts on file directly (no template in the store) keeps the form it names.
     if (!template && row.template_name) continue;
-    Object.assign(row, { template_key: template?.key, template_name: template?.name, layout_family: template?.layout_family, template_version: version?.version });
+    // required_permission: the overview carries the template's permission (migration 20261123001000); it says which forms are coaching forms.
+    Object.assign(row, { template_key: template?.key, template_name: template?.name, layout_family: template?.layout_family, template_version: version?.version, required_permission: template?.required_permission });
   }
   /* The overview's employee_name_folded, as migration 20261120002000 defines it (lower(unaccent(employee_name))): QA's f072. */
   for (const row of store.form_instances ?? []) {
@@ -1025,6 +1035,7 @@ beforeEach(async () => {
   state.lastReportData = "";
   state.lastSystem = "";
   state.reviewsOnFile = false;
+  state.reviewsOnFileData = null;
   state.readerEmployee = null;
   state.slotsOnlyIfSaid = false;
   state.remapObservation = null;
@@ -1222,8 +1233,9 @@ function context(): ReplayContext {
     lastAttachments: () => state.lastAttachments,
     lastReportData: () => state.lastReportData,
     lastSystem: () => state.lastSystem,
-    reviewsOnFile: () => {
+    reviewsOnFile: (data) => {
       state.reviewsOnFile = true;
+      state.reviewsOnFileData = data ? { today: data.today, counted: [...data.counted], removed: [...(data.removed ?? [])] } : null;
     },
     manualAlsoHas: (chunks, options = {}) => {
       state.manualExtra = [...chunks];

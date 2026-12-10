@@ -33,7 +33,7 @@ describe("resolveScopeFor with additional locations", () => {
     areaAnswer = ["0313", "0314"];
     const scope: AccessScope = {
       level: "district",
-      primaryAreaId: "dist-cotton-sarah",
+      primaryAreaId: "dist-omaha-ne",
       alsoCoversAreaIds: ["loc-0394"],
     };
     const resolved = await resolveScopeFor(scope);
@@ -45,10 +45,10 @@ describe("resolveScopeFor with additional locations", () => {
     await resolveScopeFor({
       level: "region",
       primaryAreaId: "reg-patterson-madeline",
-      alsoCoversAreaIds: ["loc-0394", "dist-dugan-rachael"],
+      alsoCoversAreaIds: ["loc-0394", "dist-ne-central"],
     });
     expect(asked).toEqual([
-      { level: "region", ids: ["reg-patterson-madeline", "dist-dugan-rachael"] },
+      { level: "region", ids: ["reg-patterson-madeline", "dist-ne-central"] },
     ]);
   });
 
@@ -56,7 +56,7 @@ describe("resolveScopeFor with additional locations", () => {
     areaQueryFails = true;
     const resolved = await resolveScopeFor({
       level: "district",
-      primaryAreaId: "dist-cotton-sarah",
+      primaryAreaId: "dist-omaha-ne",
       alsoCoversAreaIds: ["loc-0394"],
     });
     expect([...resolved.salonNumbers]).toEqual(["0394"]);
@@ -67,7 +67,7 @@ describe("resolveScopeFor with additional locations", () => {
     areaAnswer = ["0313"];
     const resolved = await resolveScopeFor({
       level: "district",
-      primaryAreaId: "dist-cotton-sarah",
+      primaryAreaId: "dist-omaha-ne",
       alsoCoversAreaIds: [],
     });
     expect([...resolved.salonNumbers]).toEqual(["0313"]);

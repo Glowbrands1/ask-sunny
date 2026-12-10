@@ -192,6 +192,10 @@ beforeEach(async () => {
   await ensureTemplateLibrary("system");
 });
 
+// Changed on purpose (10 Dec 2026): FOLLOW_UP_DATE_REQUIRED_ENABLED is on in production-flags.json, so the manager
+// enters a follow-up date before Finalize, as HR asked (9 Dec 2026); the date is the form's own day, which HR allows.
+const FINALIZE = { action: "finalize", followUpDate: "2026-11-25", acknowledgeUnverifiedPolicy: true };
+
 describe("Finalize while the HR approver list cannot be read", () => {
   it("production has the HR approval step on", () => {
     expect(PRODUCTION).toContain("FORMS_HR_APPROVAL_ENABLED");
@@ -200,7 +204,7 @@ describe("Finalize while the HR approver list cannot be read", () => {
   it("a Corrective Action is not finalized and not released from HR: 503 with the card's message, and the form stays a draft", async () => {
     const id = await file("dpoa", "Leocadia Furlong");
     state.approversDown = true;
-    const finalized = await send("manager", id, "POST", { action: "finalize", acknowledgeUnverifiedPolicy: true });
+    const finalized = await send("manager", id, "POST", FINALIZE);
     expect(finalized.status).toBe(503);
     expect(finalized.body.error).toBe(COULD_NOT_CHECK);
     expect(finalized.body.code).toBe("hr_approval_unchecked");
@@ -214,9 +218,9 @@ describe("Finalize while the HR approver list cannot be read", () => {
     const id = await file("stc-exit", "Leocadia Furlong");
     await fillEveryRequiredLine(id);
     state.approversDown = true;
-    expect((await send("manager", id, "POST", { action: "finalize", acknowledgeUnverifiedPolicy: true })).status).toBe(503);
+    expect((await send("manager", id, "POST", FINALIZE)).status).toBe(503);
     state.approversDown = false;
-    const sent = await send("manager", id, "POST", { action: "finalize", acknowledgeUnverifiedPolicy: true });
+    const sent = await send("manager", id, "POST", FINALIZE);
     expect(sent.status, sent.body.error).toBe(200);
     expect(sent.body.sentToHr).toBe(true);
     expect(sent.body.instance).toMatchObject({ status: "draft", hrApprovalState: "pending" });
@@ -226,7 +230,7 @@ describe("Finalize while the HR approver list cannot be read", () => {
     extra.form_hr_approvers = [];
     const id = await file("stc-exit", "Leocadia Furlong");
     await fillEveryRequiredLine(id);
-    const finalized = await send("manager", id, "POST", { action: "finalize", acknowledgeUnverifiedPolicy: true });
+    const finalized = await send("manager", id, "POST", FINALIZE);
     expect(finalized.status, finalized.body.error).toBe(200);
     expect(finalized.body.sentToHr).toBeUndefined();
     expect(finalized.body.instance).toMatchObject({ status: "finalized" });
@@ -237,7 +241,7 @@ describe("a form waiting for HR while the approver list cannot be read", () => {
   async function waitingForHr(): Promise<string> {
     const id = await file("stc-exit", "Leocadia Furlong");
     await fillEveryRequiredLine(id);
-    const sent = await send("manager", id, "POST", { action: "finalize", acknowledgeUnverifiedPolicy: true });
+    const sent = await send("manager", id, "POST", FINALIZE);
     expect(sent.body.sentToHr, sent.body.error).toBe(true);
     return id;
   }
@@ -253,7 +257,7 @@ describe("a form waiting for HR while the approver list cannot be read", () => {
     await expect(finalizeInstance(id, PEOPLE.manager.subject, null, { acknowledgeUnverifiedPolicy: true })).rejects.toBeInstanceOf(HeldForHrError);
     expect((await loadInstance(id))!.instance).toMatchObject({ status: "draft", hrApprovalState: "pending" });
     // The route's Finalize is refused too, with the same message.
-    const finalized = await send("manager", id, "POST", { action: "finalize", acknowledgeUnverifiedPolicy: true });
+    const finalized = await send("manager", id, "POST", FINALIZE);
     expect(finalized.status).toBe(503);
     expect(finalized.body.error).toBe(COULD_NOT_CHECK);
     // HR's panel: still waiting for them, never "released".

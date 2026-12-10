@@ -99,8 +99,9 @@ export const NOV16_AGENT_LOOP_OTHER_POLICY_CASES: ReplayCase[] = [
     async run(t) {
       if (!t.loopOn?.()) return;
       setUp(t);
+      // Changed on purpose (HR's test, 8 Dec 2026; the business owner, 3 Dec 2026): MSB is the Standards of Conduct, cited with no page and no manual; a policy naming MSB is read as it. The cleaning control is unchanged.
       for (const [message, account, policy, expected] of [
-        ["can you create a ca for marnie holloway for must see behaviors, she was below the company average in PPTA and Club Close%", "She was below the company average in PPTA and Club Close%.", "Other — Must See Behaviors", /Other — Must See Behaviors/],
+        ["can you create a ca for marnie holloway for must see behaviors, she was below the company average in PPTA and Club Close%", "She was below the company average in PPTA and Club Close%.", "Other — Must See Behaviors", /^Standards of Conduct$/],
         ["ca for marnie holloway, she did not do the 10 minute sanitation on the beds on 11/12", "She did not do the 10-minute sanitation on the beds on 11/12.", "Other — the 10-minute sanitation", /Other — the 10-minute sanitation/],
       ] as const) {
         const model = oneCard((view) => ({ template_key: "dpoa", employee_name: "marnie holloway", person_evidence: evidenceFrom(view, message.slice(message.indexOf("marnie"), message.indexOf("marnie") + "marnie holloway".length)), what_happened: account, policy }));
@@ -132,7 +133,8 @@ export const NOV16_AGENT_LOOP_OTHER_POLICY_CASES: ReplayCase[] = [
       const msb = await thread.say("the policy would be must see behaviors on woven");
       const msbResult = firstResult(named.views, "propose_form")!;
       expect(factsOf(msbResult).fits_headings, JSON.stringify(msbResult)).toBeUndefined();
-      expect(policyOf(msb), JSON.stringify(msb.formProposal)).toMatch(/Other — Must See Behaviors/);
+      // Changed on purpose (HR's test, 8 Dec 2026; the business owner, 3 Dec 2026): MSB is the Standards of Conduct, cited with no page and no manual; a policy naming MSB is read as it.
+      expect(policyOf(msb), JSON.stringify(msb.formProposal)).toMatch(/^Standards of Conduct$/);
 
       // c241's shape: a CA for not following cleaning procedures stays Other.
       const cleaning = oneCard((view) => ({ template_key: "dpoa", employee_name: "remy calder", person_evidence: evidenceFrom(view, "ca for remy calder"), what_happened: "She did not follow cleaning procedures.", policy: "Other — cleaning procedures" }));

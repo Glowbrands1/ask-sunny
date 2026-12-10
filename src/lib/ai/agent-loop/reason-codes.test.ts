@@ -58,6 +58,9 @@ const KNOWN = new Set([
   "job_title_not_instructed",
   // Added on purpose (port of Ask Bubbles #1077): a re-propose of the card on screen with no account goes back once.
   "card_account_missing",
+  // Added on purpose (HR, 9 Dec 2026; OFFER_PAY_BOXES_ENABLED): an offer letter's pay with no per hour or per year, an
+  // amount the manager did not say, and an amount the pay box refuses.
+  "pay_unit_unclear", "pay_not_stated", "pay_refused",
   // Added on purpose (QA's item 9, 22 Nov 2026; Ask Bubbles' R21): a bare "Yes" that answers no policy question never sets one.
   "yes_sets_no_policy",
   // Added on purpose (audit of silent failures, 28 Nov 2026, finding 5): the same-incident check could not read the forms on file.

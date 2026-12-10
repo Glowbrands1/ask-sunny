@@ -1,14 +1,14 @@
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { canAccessAdminConsole, DEFAULT_PERMISSION_MATRIX, hasPermission, ROLES } from "@/lib/permissions";
 
 import { mayReadHomeAddress } from "@/lib/employees/woven/home-address-access";
 
 import { AI_READABLE_PAGES } from "./ai-readable-pages";
-import { WHATS_NEW, whatsNewEnabled, whatsNewFor } from "./whats-new";
+import { WHATS_NEW, centralToday, whatsNewEnabled, whatsNewFor, withinWhatsNewWindow } from "./whats-new";
 
 /**
  * The What's New list (Pau, 26 Nov 2026; the owner's format of 26 Nov): releases newest first with a summary; each
@@ -21,6 +21,28 @@ const ENTRIES = WHATS_NEW.flatMap((release) => release.entries);
 const CODE_WORDS = /_ENABLED|\b[A-Z]+_[A-Z_]+\b|`/;
 
 describe("What's New", () => {
+  // What's New keeps 90 days (a Regional Director of Operations, 1 Dec 2026). These cases check every entry in the file, so the clock is fixed on a
+  // day that has them all (an entry dated later than it still shows); the 90 days are tested on their own below.
+  beforeAll(() => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-12-02T16:00:00Z"));
+  });
+  afterAll(() => vi.useRealTimers());
+
+  it("A Regional Director of Operations, 1 Dec 2026 (\"we will keep the historical updates visible for 90 days\"): a release shows for 90 days, then drops off the page, the sidebar's dot and the AI", () => {
+    const releases = [
+      { date: "2026-12-01", summary: "The newest release here.", entries: [ENTRIES[0]] },
+      { date: "2026-09-02", summary: "Exactly 90 days before.", entries: [ENTRIES[1]] },
+      { date: "2026-09-01", summary: "91 days before.", entries: [ENTRIES[2]] },
+    ];
+    expect(whatsNewFor(null, can, releases, { today: "2026-12-01" }).map((release) => release.date)).toEqual(["2026-12-01", "2026-09-02"]);
+    expect(whatsNewFor("admin", can, releases, { today: "2026-12-01" }).map((release) => release.date)).not.toContain("2026-09-01");
+    // Without a day given, today is Central time: 1 Dec 2026 at 11 PM Central is still 1 Dec.
+    expect(centralToday(new Date("2026-12-02T05:00:00Z"))).toBe("2026-12-01");
+    expect(withinWhatsNewWindow("2026-09-02", "2026-12-01")).toBe(true);
+    expect(withinWhatsNewWindow("2026-09-01", "2026-12-01")).toBe(false);
+  });
+
   it("releases are newest first, one per date, each with a real date and a one-line summary", () => {
     expect(WHATS_NEW.length).toBeGreaterThan(0);
     const dates = WHATS_NEW.map((release) => release.date);

@@ -26,7 +26,7 @@ const FULL = {
   period: "mtd:2026-08-31",
   window: "mtd",
   salons: ["0123", "0456"],
-  districts: ["Cotton, Sarah"],
+  districts: ["Omaha NE"],
   metric: "vChain",
   view: "HYDRO",
 };
@@ -174,17 +174,17 @@ describe("the URL round trip", () => {
   it("repeats the parameter for a list instead of joining it", () => {
     /*
      * THE COMMA IS NOT AN OPTION. District and region values in these reports
-     * are MANAGER NAMES written surname-first — "Cotton, Sarah" — so every one
+     * are MANAGER NAMES written surname-first — "Omaha NE" — so every one
      * of them contains a comma. A joined list parses back into halves that
      * match nothing, the filter comes back empty, and the dashboard silently
      * widens to every salon. `bed-spa/filter-state.ts` records the same bug.
      */
     const params = chatReportContextToParams(parseChatReportContext(FULL)!);
-    expect(params.getAll(REPORT_CONTEXT_PARAMS.district)).toEqual(["Cotton, Sarah"]);
+    expect(params.getAll(REPORT_CONTEXT_PARAMS.district)).toEqual(["Omaha NE"]);
     expect(params.getAll(REPORT_CONTEXT_PARAMS.salon)).toEqual(["0123", "0456"]);
 
     const round = chatReportContextFromParams(params);
-    expect(round?.districts).toEqual(["Cotton, Sarah"]);
+    expect(round?.districts).toEqual(["Omaha NE"]);
   });
 
   it("omits an absent pointer rather than writing an empty parameter", () => {

@@ -26,6 +26,8 @@ import { asdNoFormMonitoringEnabled } from "@/lib/permissions";
 import { checkboxGroupsForVariant, fieldsForVariant } from "@/lib/forms/document";
 import { yearCheckWarnings } from "@/lib/forms/date-year-check";
 import { blankBeforeSubmission, REQUIRED_FIELDS_BLANK } from "@/lib/forms/required-fields";
+import { OFFER_PAY_BOX_KEYS } from "@/lib/forms/offer-pay-boxes";
+import { FOLLOW_UP_DATE_KEY } from "@/lib/forms/follow-up-required";
 import { planSummary } from "@/lib/forms/plan-summary";
 import { manualStandingNotice } from "@/lib/forms/standing-notices";
 import {
@@ -164,6 +166,11 @@ interface LoadedInstance {
    */
   hrApproval?: HrApprovalPanelView;
   finalizeToHr?: boolean;
+  /**
+   * FOLLOW_UP_DATE_REQUIRED_ENABLED (HR, 9 Dec 2026): this draft cannot be finalized without a follow-up date (a
+   * Corrective Action, exit form or offer letter); `hint` is the guidance shown under the date control.
+   */
+  followUpRequired?: { hint: string };
 }
 
 type SaveState =
@@ -405,6 +412,9 @@ export function InlineForm({
    * record at the same time, in whatever order the requests happen to land.
    */
   const finalized = loaded.instance.status !== "draft";
+  /* FOLLOW_UP_DATE_REQUIRED_ENABLED: the server says this draft needs a follow-up date; a refusal outlines the control until one is typed. */
+  const followUpRequired = finalized ? null : loaded.followUpRequired ?? null;
+  const followUpRefused = !finalized && followUp === "" && refusedBlank.some((part) => part.key === FOLLOW_UP_DATE_KEY);
   const revised = loaded.instance.status === "revised";
   const newerVersion = revised ? newerVersionOf(loaded.events) : null;
   /* Whether the form's own body carries an agreed follow-up timeframe. */
@@ -737,8 +747,14 @@ export function InlineForm({
        * on a form the server then refused.
        */
       setLoad({ kind: "ready", loaded: result });
-      setEdits(splitValues(result.values));
-      setSave({ kind: "saved" });
+      /*
+       * OFFER_PAY_BOXES_ENABLED (HR, 9 Dec 2026): a pay box the server refused (not an amount, or the wrong box) keeps
+       * what the manager typed on screen, and the reason is said; it is not saved and never printed.
+       */
+      const payRefused = ((result as { rejected?: { key: string; reason: string }[] }).rejected ?? []).filter((entry) => OFFER_PAY_BOX_KEYS.has(entry.key));
+      const stored = splitValues(result.values);
+      setEdits(payRefused.length === 0 ? stored : { ...stored, values: { ...stored.values, ...Object.fromEntries(payRefused.map((entry) => [entry.key, edits.values[entry.key] ?? ""])) } });
+      setSave(payRefused.length === 0 ? { kind: "saved" } : { kind: "error", message: payRefused.map((entry) => entry.reason).join(" ") });
       setAction({ kind: "idle" });
     } catch (error) {
       /*
@@ -931,9 +947,18 @@ export function InlineForm({
             moment a manager moved it — which is what "[Follow-Up Date]" in
             Details was already doing.
           */}
-          <div className="flex min-w-0 flex-wrap items-end gap-2">
+          <div
+            className={
+              followUpRefused
+                ? "flex min-w-0 flex-wrap items-end gap-2 rounded-[var(--radius-sm)] outline outline-2 outline-offset-4 outline-status-failed"
+                : "flex min-w-0 flex-wrap items-end gap-2"
+            }
+            {...(followUpRefused ? { "data-missing-field": FOLLOW_UP_DATE_KEY } : {})}
+          >
             <div className="min-w-0 space-y-1">
-              <Label htmlFor={`follow-up-${instanceId}`}>Follow-up date</Label>
+              <Label htmlFor={`follow-up-${instanceId}`}>
+                {followUpRequired ? "Follow-up date (required)" : "Follow-up date"}
+              </Label>
               <Input
                 {...NO_AUTOFILL}
                 id={`follow-up-${instanceId}`}
@@ -943,6 +968,8 @@ export function InlineForm({
                 disabled={finalized || action.kind === "busy"}
                 onChange={(event) => setFollowUp(event.target.value)}
                 aria-describedby={`follow-up-hint-${instanceId}`}
+                {...(followUpRequired ? { required: true } : {})}
+                {...(followUpRefused ? { "aria-invalid": true } : {})}
               />
             </div>
             {!finalized && followUp !== (loaded.instance.followUpDate ?? "") ? (
@@ -984,10 +1011,15 @@ export function InlineForm({
             and this is the booking, and the hint says so instead of the two
             reading as the same field twice.
           */}
-          <p id={`follow-up-hint-${instanceId}`} className="text-xs text-subtle-foreground">
-            {hasTimeframeField
-              ? "The day the follow-up is scheduled, once you've picked one. The agreed timeframe stays in Next Follow-Up above."
-              : "The day the follow-up is scheduled, once you've picked one."}
+          <p
+            id={`follow-up-hint-${instanceId}`}
+            className={followUpRefused ? "text-xs font-medium text-status-failed" : "text-xs text-subtle-foreground"}
+          >
+            {followUpRequired
+              ? followUpRequired.hint
+              : hasTimeframeField
+                ? "The day the follow-up is scheduled, once you've picked one. The agreed timeframe stays in Next Follow-Up above."
+                : "The day the follow-up is scheduled, once you've picked one."}
           </p>
 
           {revised ? (
@@ -1259,7 +1291,11 @@ export function InlineForm({
                 <p className="eyebrow">Still blank ({refusedBlank.length})</p>
                 <ul className="mt-1 list-disc space-y-0.5 pl-5 text-foreground">
                   {refusedBlank.map((part) => (
-                    <li key={part.key}>{part.label}</li>
+                    <li key={part.key}>
+                      {part.label}
+                      {/* FOLLOW_UP_DATE_REQUIRED_ENABLED: what to enter, in HR's guidance. */}
+                      {part.key === FOLLOW_UP_DATE_KEY && loaded.followUpRequired ? ` — ${loaded.followUpRequired.hint}` : null}
+                    </li>
                   ))}
                 </ul>
               </div>

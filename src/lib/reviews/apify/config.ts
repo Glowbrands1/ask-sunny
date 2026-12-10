@@ -50,6 +50,7 @@ export const APIFY_ENABLED_ENV = "APIFY_SYNC_ENABLED";
 export const APIFY_SCHEDULE_ENABLED_ENV = "APIFY_SCHEDULE_ENABLED";
 export const APIFY_BACKFILL_LIMIT_ENV = "APIFY_REVIEW_BACKFILL_LIMIT_PER_LOCATION";
 export const APIFY_INCREMENTAL_LIMIT_ENV = "APIFY_REVIEW_INCREMENTAL_LIMIT_PER_LOCATION";
+export const APIFY_RECHECK_LIMIT_ENV = "APIFY_REVIEW_RECHECK_LIMIT_PER_LOCATION";
 export const APIFY_MAX_RUNS_ENV = "APIFY_MAX_RUNS_PER_DAY";
 export const APIFY_OVERLAP_HOURS_ENV = "APIFY_INCREMENTAL_OVERLAP_HOURS";
 export const APIFY_TIMEOUT_ENV = "APIFY_RUN_TIMEOUT_SECONDS";
@@ -115,6 +116,13 @@ export const DEFAULT_PLACES_ACTOR_ID = "compass~google-maps-extractor";
 const DEFAULTS = {
   backfillLimit: 100,
   incrementalLimit: 15,
+  /**
+   * A daily run's per-salon limit WHILE GOOGLE_REVIEWS_RECHECK_RECENT_MONTHS_ENABLED is on (and only then), when the
+   * run re-reads the current and the previous month: up to ~62 days. 60 is about twice what the busiest salon
+   * receives in two months (well under 15 a month at most salons), so the whole window fits; a salon that still hit
+   * it is judged only after its oldest returned review (`removalPlan`), never wrongly marked. Off, 15 stands.
+   */
+  recheckLimit: 60,
   maxRunsPerDay: 8,
   /**
    * How far back a recurring run's date cutoff reaches BEFORE the last review
@@ -150,6 +158,7 @@ const BOUNDS = {
    */
   backfillLimit: { min: 1, max: 500 },
   incrementalLimit: { min: 1, max: 200 },
+  recheckLimit: { min: 1, max: 200 },
   maxRunsPerDay: { min: 1, max: 48 },
   overlapHours: { min: 0, max: 168 },
   timeoutSeconds: { min: 60, max: 3600 },
@@ -179,6 +188,8 @@ export interface ApifyConfig {
   discoveryCandidatesPerLocation: number;
   backfillLimitPerLocation: number;
   incrementalLimitPerLocation: number;
+  /** The incremental limit while the recent-months recheck is on (see DEFAULTS.recheckLimit). */
+  recheckLimitPerLocation: number;
   maxRunsPerDay: number;
   overlapHours: number;
   timeoutSeconds: number;
@@ -314,6 +325,12 @@ export function readApifyConfig(): ApifyConfig {
       APIFY_INCREMENTAL_LIMIT_ENV,
       DEFAULTS.incrementalLimit,
       BOUNDS.incrementalLimit,
+      problems,
+    ),
+    recheckLimitPerLocation: readBoundedInteger(
+      APIFY_RECHECK_LIMIT_ENV,
+      DEFAULTS.recheckLimit,
+      BOUNDS.recheckLimit,
       problems,
     ),
     maxRunsPerDay: readBoundedInteger(

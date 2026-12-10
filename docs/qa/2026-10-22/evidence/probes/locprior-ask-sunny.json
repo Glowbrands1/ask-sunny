@@ -99,7 +99,7 @@
     "role": "district_manager",
     "scope": {
       "level": "district",
-      "primaryAreaId": "dist-dugan-rachael",
+      "primaryAreaId": "dist-ne-central",
       "alsoCoversAreaIds": []
     },
     "locationId": "loc-0309",
@@ -116,7 +116,7 @@
     "role": "district_manager",
     "scope": {
       "level": "district",
-      "primaryAreaId": "dist-dugan-rachael",
+      "primaryAreaId": "dist-ne-central",
       "alsoCoversAreaIds": []
     },
     "locationId": "loc-0306",
@@ -252,7 +252,7 @@
     "role": "district_manager",
     "scope": {
       "level": "district",
-      "primaryAreaId": "dist-dugan-rachael",
+      "primaryAreaId": "dist-ne-central",
       "alsoCoversAreaIds": []
     },
     "turns": [
@@ -276,7 +276,7 @@
     "role": "district_manager",
     "scope": {
       "level": "district",
-      "primaryAreaId": "dist-dugan-rachael",
+      "primaryAreaId": "dist-ne-central",
       "alsoCoversAreaIds": []
     },
     "turns": [
