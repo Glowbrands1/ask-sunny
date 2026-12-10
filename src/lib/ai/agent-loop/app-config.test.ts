@@ -261,6 +261,8 @@ import { rulesBookText } from "./rules-book";
  * inside are placeholders"): read_manager_resources left the tool list, Manager resources left the readable-pages line,
  * and the videos rule lost its Manager Resources half. Nothing else changed.
  *
+ * Re-taken on purpose on 7 Dec 2026 (MSB CA questions): the MSB CA line now says to ask
+ * from_template.ask_exactly, in order, and not to put chat text into Observed. Nothing else changed.
  * Re-taken on purpose on 8 Dec 2026 (HR's test; the business owner, 3 Dec 2026): MSB / must see behaviors is the
  * Standards of Conduct with no page and no policy manual, never "Other — Must See Behaviors" (the policy ruling line,
  * and Must See Behaviors left the Other topics); the must_see_behaviors note left the outline line; and one rule says

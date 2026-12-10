@@ -1,6 +1,6 @@
 import { detectTemplateIntent } from "./template-intent";
 import { BRAND, field } from "./catalog";
-import { datesInText } from "./form-date-answer";
+import { datesInText, isIsoCalendarDate } from "./form-date-answer";
 import {
   fieldsForVariant,
   type FormBlock,
@@ -32,7 +32,8 @@ import { CA_ACTION_PLAN_CLOSING } from "./required-closing";
  *   Policy Violated is always Standards of Conduct, and it is not editable.
  *   The form does not cite a policy manual, and it has no signed-manual date.
  *   Previous coaching lists coachings from the previous month, each with the
- *   date signed. At least two are required before the form can be submitted.
+ *   date signed. At least two coachings are required. A coaching is one entry
+ *   with its signed date, not every date written on the line.
  *   Prior MSB CAs from the last three months are a list: each row has what the
  *   CA was and the date it was signed, or "None in the last 3 months" is ticked.
  *   Metrics are a labeled section: Total Visits, then each metric's Final and
@@ -107,6 +108,89 @@ export function incompletePriorMsbCaRows(rows: readonly PriorMsbCaRow[]): PriorM
 
 export function completePriorMsbCaRows(rows: readonly PriorMsbCaRow[]): PriorMsbCaRow[] {
   return rows.filter(rowComplete);
+}
+
+/** The day an MSB CA dated `formDate` looks back to: three calendar months. */
+export function priorMsbCaWindow(formDate: string): { start: string; end: string } | null {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(formDate.trim());
+  if (!match) return null;
+  let year = Number(match[1]);
+  let month = Number(match[2]) - 3;
+  const day = Number(match[3]);
+  while (month <= 0) {
+    month += 12;
+    year -= 1;
+  }
+  const dim = new Date(Date.UTC(year, month, 0)).getUTCDate();
+  const startDay = Math.min(day, dim);
+  const start = `${String(year).padStart(4, "0")}-${String(month).padStart(2, "0")}-${String(startDay).padStart(2, "0")}`;
+  return { start, end: match[0] };
+}
+
+export interface StoredMsbCa {
+  readonly id: string;
+  readonly employeeName: string;
+  /** The date on the form, used as the date it was signed. */
+  readonly formDate: string;
+  readonly status: string;
+  readonly hrApprovalState?: string | null;
+  readonly warning?: string | null;
+  readonly revisesInstanceId?: string | null;
+}
+
+const MSB_WARNING_LABEL: Record<string, string> = {
+  verbal: "Verbal MSB CA",
+  written: "Written MSB CA",
+  termination: "Termination MSB CA",
+  demotion: "Demotion MSB CA",
+};
+
+function personKey(name: string): string {
+  return name.toLowerCase().replace(/[^a-z]+/g, " ").trim();
+}
+
+/**
+ * MSB CAs already stored for this employee in the three months before the
+ * form, each with the date signed. A draft that was never sent is not one.
+ * A revision still waiting on a form that was already signed is not a second one.
+ */
+export function priorMsbCasFromStored(
+  rows: readonly StoredMsbCa[],
+  input: { employeeName: string; formDate: string; excludeId?: string },
+): PriorMsbCaRow[] {
+  const who = personKey(input.employeeName);
+  const window = priorMsbCaWindow(input.formDate);
+  if (who === "" || !window) return [];
+  const finalized = new Set(rows.filter((row) => row.status === "finalized").map((row) => row.id));
+  const kept = rows.filter((row) => {
+    if (row.id === input.excludeId) return false;
+    if (personKey(row.employeeName) !== who) return false;
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(row.formDate)) return false;
+    if (row.formDate < window.start || row.formDate > window.end) return false;
+    const sent = row.status === "draft" && (row.hrApprovalState === "pending" || row.hrApprovalState === "changes_requested");
+    if (row.status !== "finalized" && !sent) return false;
+    if (row.status !== "finalized" && row.revisesInstanceId && finalized.has(row.revisesInstanceId)) return false;
+    return true;
+  });
+  kept.sort((a, b) => a.formDate.localeCompare(b.formDate) || a.id.localeCompare(b.id));
+  return kept.map((row) => ({
+    detail: (row.warning && MSB_WARNING_LABEL[row.warning]) || "MSB CA",
+    signed: row.formDate,
+  }));
+}
+
+/** Stored rows first, then a row the manager typed that is not already listed. */
+export function mergePriorMsbCas(onFile: readonly PriorMsbCaRow[], typed: readonly PriorMsbCaRow[]): PriorMsbCaRow[] {
+  const seen = new Set<string>();
+  const merged: PriorMsbCaRow[] = [];
+  for (const row of [...onFile, ...typed]) {
+    if (!rowComplete(row)) continue;
+    const key = `${row.signed}|${row.detail.replace(/\s+/g, " ").trim().toLowerCase()}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    merged.push({ detail: row.detail.replace(/\s+/g, " ").trim(), signed: row.signed });
+  }
+  return merged;
 }
 
 export const TOTAL_VISITS_KEY = "total_visits";
@@ -248,10 +332,6 @@ function isoInMonth(iso: string, year: number, month: number): boolean {
 }
 
 /**
- * Dates in `text` that fall in the previous calendar month. The form's date
- * is `today` for a yearless "11/3", so that date is read in the form's year.
- */
-/**
  * The month the metrics are about. A field labelled as the metrics month, when
  * the form has one and it is filled, is that month. Otherwise it is the
  * calendar month before the form's date (a form dated 2026-12-04 is November
@@ -333,12 +413,14 @@ export function setObservedSection(observation: string, sentence: string): strin
   const parts = text.split(/\n(?=Observed:|Expectation:|Going Forward:|Next step:)/i);
   if (parts.length === 1 && !OBSERVED_HEADING.test(text)) return line;
   let replaced = false;
-  const next = parts.map((part) => {
-    if (/^Observed:/i.test(part.trim())) {
+  const next = parts.flatMap((part) => {
+    const trimmed = part.trim();
+    if (/^Observed:/i.test(trimmed)) {
       replaced = true;
-      return line;
+      return [line];
     }
-    return part.trim();
+    if (/^(?:Expectation:|Going Forward:|Next step:)/i.test(trimmed)) return [trimmed];
+    return [];
   });
   if (!replaced) next.unshift(line);
   return next.filter((part) => part !== "").join("\n\n");
@@ -384,16 +466,145 @@ export function withMsbObservedDraft(
   const merged: Record<string, string> = { ...(context.stored ?? {}), ...values };
   if (context.employeeName && context.employeeName.trim() !== "") merged.employee_name = context.employeeName.trim();
   const line = msbObservedSentenceFromValues(document, variantKey, merged, context.formDate ?? merged.form_date);
+  /*
+   * The approved sentence replaces Observed only once the month, the name and
+   * a metric below Co. Avg are known. Until then the account stays: wiping it
+   * saved a blank Observation (replay nov4-mgr-4, "underperformance in the
+   * month of October").
+   */
   if (!line) return values;
-  const current = values.observation ?? context.stored?.observation ?? "";
-  return { ...values, observation: setObservedSection(current, line) };
+  return { ...values, observation: setObservedSection(values.observation ?? "", line) };
 }
 
-export function previousMonthCoachingDates(text: string, formDate: string): string[] {
+/**
+ * A month and day with no year, read against the CA's month.
+ *
+ * "12/28" and "Jan 5" take the form's year, except a month later in the
+ * calendar than the CA's month, which is the previous year. A December
+ * coaching on a January 2027 CA is 2026. A year the manager typed is kept.
+ */
+export function msbDateIso(raw: string, formDate: string): string | null {
+  const text = raw.trim();
+  if (text === "") return null;
+  const found = datesInText(text, formDate);
+  const first = found[0];
+  if (!first) return null;
+  return yearlessDateForCa(first.iso, text.slice(first.index, first.end), formDate);
+}
+
+function yearlessDateForCa(iso: string, source: string, formDate: string): string {
+  const typed = source.trim();
+  const hasYear = /\d{4}/.test(typed) || /^\d{1,2}[/. -]\d{1,2}[/. -]\d{2,4}$/.test(typed);
+  if (hasYear) return iso;
+  const form = /^(\d{4})-(\d{2})-\d{2}$/.exec(formDate.trim());
+  const month = Number(iso.slice(5, 7));
+  if (!form || !Number.isFinite(month)) return iso;
+  const formYear = Number(form[1]);
+  const formMonth = Number(form[2]);
+  const year = month > formMonth ? formYear - 1 : formYear;
+  const next = `${String(year).padStart(4, "0")}-${iso.slice(5)}`;
+  return isIsoCalendarDate(next) ? next : iso;
+}
+
+/** Every date in `text`, with a yearless month and day read against the CA's month. */
+export function msbDatesInText(text: string, formDate: string): { iso: string; index: number; end: number }[] {
+  return datesInText(text, formDate).map((found) => ({
+    ...found,
+    iso: yearlessDateForCa(found.iso, text.slice(found.index, found.end), formDate),
+  }));
+}
+
+export interface PreviousMonthCoaching {
+  /** The manager's words for this one coaching. */
+  readonly text: string;
+  /** The date it was signed, `YYYY-MM-DD`, in the month before the form. */
+  readonly signed: string;
+}
+
+/**
+ * Coachings in the month before the form, one per coaching.
+ *
+ * A line is one coaching. Two dates on that line (the day it happened, and
+ * the day it was signed) are still one coaching: the date after "signed" is
+ * the signed date, otherwise the last date on the line. A second "coaching"
+ * or a second "signed" on the same line is another coaching.
+ */
+export function previousMonthCoachings(text: string, formDate: string): PreviousMonthCoaching[] {
   const previous = previousCalendarMonth(formDate);
   if (!previous) return [];
-  const found = datesInText(text, formDate);
-  return found.map((date) => date.iso).filter((iso) => isoInMonth(iso, previous.year, previous.month));
+  const counted: PreviousMonthCoaching[] = [];
+  for (const entry of coachingEntries(text)) {
+    const signed = signedDateOf(entry, formDate);
+    if (signed && isoInMonth(signed, previous.year, previous.month)) counted.push({ text: entry, signed });
+  }
+  return counted;
+}
+
+function coachingEntries(text: string): string[] {
+  const lines = text
+    .split(/\n+/)
+    .map((line) => line.trim())
+    .filter((line) => line !== "");
+  const entries: string[] = [];
+  for (const line of lines) {
+    const signedParts = line.split(/(?=\bsigned\b)/i).map((part) => part.trim()).filter((part) => part !== "");
+    const signedClauses = signedParts.filter((part) => /\bsigned\b/i.test(part));
+    if (signedClauses.length > 1) {
+      entries.push(...signedClauses);
+      continue;
+    }
+    const coached = line
+      .split(/(?=\bcoach(?:ing|ed|es)?\b)/i)
+      .map((part) => part.trim())
+      .filter((part) => /\bcoach/i.test(part));
+    entries.push(...(coached.length > 1 ? coached : [line]));
+  }
+  return entries;
+}
+
+function signedDateOf(entry: string, formDate: string): string | null {
+  const cue = /\bsigned\b/i.exec(entry);
+  const window = cue ? entry.slice(cue.index) : entry;
+  const dates = msbDatesInText(window, formDate);
+  if (dates.length > 0) return (cue ? dates[0] : dates[dates.length - 1])!.iso;
+  if (!cue) return null;
+  const earlier = msbDatesInText(entry, formDate);
+  return earlier.length > 0 ? earlier[earlier.length - 1]!.iso : null;
+}
+
+/** Signed dates of the coachings in the previous month, one per coaching. */
+export function previousMonthCoachingDates(text: string, formDate: string): string[] {
+  return previousMonthCoachings(text, formDate).map((coaching) => coaching.signed);
+}
+
+const MONTH_WORD =
+  "january|february|march|april|may|june|july|august|september|october|november|december|jan|feb|mar|apr|jun|jul|aug|sept|sep|oct|nov|dec";
+
+/**
+ * What the reply asks, in order, and only for what is still blank.
+ * Coachings, then prior MSB CAs, then the scores. Null when nothing is blank.
+ */
+export function msbCaAskExactly(
+  stillNeeded: readonly { key: string }[],
+  formDate: string | null | undefined,
+): string | null {
+  const needed = new Set(stillNeeded.map((row) => row.key));
+  const questions: string[] = [];
+  if (needed.has(PRIOR_MONTH_COACHINGS_KEY)) {
+    const previous = previousCalendarMonth(formDate);
+    const when = previous ? previous.label : "the previous month";
+    questions.push(`At least 2 coachings from ${when}, each with the date it was signed.`);
+  }
+  if (needed.has(PRIOR_MSB_CA_ROWS_KEY)) {
+    questions.push("Any MSB CAs for this employee in the last 3 months, with the date signed — or say none.");
+  }
+  const metrics = MSB_CA_METRICS.filter((metric) => needed.has(metricFinalKey(metric.key)));
+  if (metrics.length > 0) {
+    questions.push(`Final and company average for ${joinMetricLabels(metrics.map((metric) => metric.label))}.`);
+  }
+  if (questions.length === 0) return null;
+  if (questions.length === 1) return questions[0]!;
+  return questions.map((question, index) => `${index + 1}. ${question}`).join(" ");
 }
 
 /** Whether this document is the MSB CA (it carries the previous-month coaching list; no other form does). */
@@ -720,14 +931,21 @@ export interface MsbCaFromRequest {
   /** Sections and score rows the template still needs the manager to give. */
   readonly stillNeeded: { key: string; label: string }[];
   readonly scores: MsbScoreRow[];
+  /** The one question to ask, in order, or null when nothing is still blank. */
+  readonly askExactly: string | null;
 }
 
-function toSignedIso(raw: string): string | null {
-  if (/^\d{4}-\d{2}-\d{2}$/.test(raw)) return raw;
-  const us = /^(\d{1,2})\/(\d{1,2})\/(\d{2,4})$/.exec(raw);
-  if (!us) return null;
-  const year = us[3]!.length === 2 ? `20${us[3]}` : us[3]!;
-  return `${year}-${us[1]!.padStart(2, "0")}-${us[2]!.padStart(2, "0")}`;
+function toSignedIso(raw: string, formDate: string | null | undefined): string | null {
+  const anchor = formDate && /^\d{4}-\d{2}-\d{2}$/.test(formDate) ? formDate : null;
+  if (!anchor) {
+    if (/^\d{4}-\d{2}-\d{2}$/.test(raw)) return raw;
+    const us = /^(\d{1,2})\/(\d{1,2})\/(\d{2,4})$/.exec(raw);
+    if (!us) return null;
+    const year = us[3]!.length === 2 ? `20${us[3]}` : us[3]!;
+    const iso = `${year}-${us[1]!.padStart(2, "0")}-${us[2]!.padStart(2, "0")}`;
+    return isIsoCalendarDate(iso) ? iso : null;
+  }
+  return msbDateIso(raw, anchor);
 }
 
 function escapedLabel(label: string): string {
@@ -766,44 +984,50 @@ function nameAfterFor(text: string): string | null {
   return match?.[1]?.trim() ?? null;
 }
 
+const SIGNED_DATE = new RegExp(
+  String.raw`([^.\n]{0,80}?)\bsigned\s+(\d{4}-\d{2}-\d{2}|\d{1,2}\/\d{1,2}(?:\/\d{2,4})?|(?:${MONTH_WORD})\.?\s+\d{1,2}(?:st|nd|rd|th)?(?:,?\s+\d{4})?)`,
+  "gi",
+);
+
 export function readMsbCaFromManagerWords(
   document: FormDocument,
   text: string,
   formDate?: string | null,
   employeeName?: string | null,
+  priorOnFile: readonly PriorMsbCaRow[] = [],
 ): MsbCaFromRequest {
   const fields = fieldsForVariant(document, null);
   const values: Record<string, string> = {};
   const checked: Record<string, string[]> = {};
   const stillNeeded: { key: string; label: string }[] = [];
 
-  const account = text.replace(/^.*?\bmsb\s+(?:c\.?a\.?|corrective\s+actions?)\b(?:\s+for\s+[^,.]{0,80})?[,:]?\s*/i, "").trim();
-  if (account && fields.some((field) => field.key === "observation")) values.observation = account;
-
   const coaching = fields.find((field) => field.key === PRIOR_MONTH_COACHINGS_KEY);
   if (coaching) {
-    const lines = text
+    const coachingText = text
       .split(/\n+/)
-      .map((line) => line.trim())
-      .filter((line) => /\bcoach/i.test(line) && /\d{1,2}\/\d{1,2}/.test(line));
-    const dated = formDate ? previousMonthCoachingDates(lines.join("\n"), formDate) : lines;
-    if (lines.length > 0 && dated.length >= PRIOR_MONTH_COACHINGS_MINIMUM) values[coaching.key] = lines.join("\n");
+      .filter((line) => /\bcoach/i.test(line))
+      .join("\n");
+    const found = formDate ? previousMonthCoachings(coachingText, formDate) : [];
+    if (found.length >= PRIOR_MONTH_COACHINGS_MINIMUM) values[coaching.key] = found.map((entry) => entry.text).join("\n");
     else stillNeeded.push({ key: coaching.key, label: coaching.label });
   }
 
   const prior = fields.find((field) => field.key === PRIOR_MSB_CA_ROWS_KEY);
   if (prior) {
-    if (/\b(?:no|none)\b[^.\n]{0,40}\b(?:last\s+3\s+months|prior\s+msb|msb\s+c\.?a\.?s?)\b/i.test(text) || /\bnone in the last 3 months\b/i.test(text)) {
+    const saidNone = /\b(?:no|none)\b[^.\n]{0,40}\b(?:last\s+3\s+months|prior\s+msb|msb\s+c\.?a\.?s?)\b/i.test(text) || /\bnone in the last 3 months\b/i.test(text);
+    const typed = [...text.matchAll(SIGNED_DATE)]
+      .map((match) => ({
+        detail: (match[1] ?? "").replace(/\s+/g, " ").trim(),
+        signed: toSignedIso(match[2] ?? "", formDate) ?? "",
+      }))
+      .filter((entry) => entry.signed !== "" && /\bmsb\b/i.test(entry.detail));
+    const onFile = priorOnFile.filter((row) => row.detail.trim() !== "" && row.signed.trim() !== "");
+    if (onFile.length === 0 && typed.length === 0 && saidNone) {
       checked[PRIOR_MSB_CA_NONE_KEY] = [PRIOR_MSB_CA_NONE_OPTION];
+    } else if (onFile.length > 0 || typed.length > 0) {
+      values[prior.key] = serializePriorMsbCaRows(mergePriorMsbCas(onFile, typed));
     } else {
-      const row = [...text.matchAll(/([^.\n]{0,80}?)\bsigned\s+(\d{4}-\d{2}-\d{2}|\d{1,2}\/\d{1,2}\/\d{2,4})/gi)]
-        .map((match) => ({ detail: (match[1] ?? "").replace(/\s+/g, " ").trim(), iso: toSignedIso(match[2] ?? "") }))
-        .find((entry) => entry.iso && /\bmsb\b/i.test(entry.detail));
-      if (row?.iso) {
-        values[prior.key] = serializePriorMsbCaRows([{ detail: row.detail, signed: row.iso }]);
-      } else {
-        stillNeeded.push({ key: prior.key, label: "Prior MSB CAs (last 3 months)" });
-      }
+      stillNeeded.push({ key: prior.key, label: "Prior MSB CAs (last 3 months)" });
     }
   }
 
@@ -819,10 +1043,13 @@ export function readMsbCaFromManagerWords(
   });
 
   const name = (employeeName ?? nameAfterFor(text) ?? "").trim();
-  if (name) {
-    const drafted = withMsbObservedDraft(document, null, { ...values, employee_name: name }, { formDate, employeeName: name });
-    if (drafted.observation && drafted.observation !== values.observation) values.observation = drafted.observation;
-  }
+  const drafted = withMsbObservedDraft(
+    document,
+    null,
+    { ...values, ...(name ? { employee_name: name } : {}) },
+    { formDate, employeeName: name },
+  );
+  if (drafted.observation && drafted.observation !== values.observation) values.observation = drafted.observation;
 
-  return { values, checked, stillNeeded, scores };
+  return { values, checked, stillNeeded, scores, askExactly: msbCaAskExactly(stillNeeded, formDate) };
 }
