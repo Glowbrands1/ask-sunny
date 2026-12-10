@@ -61,6 +61,7 @@ import {
   PERMANENT_ADDRESS_INCOMPLETE_MESSAGE,
 } from "./exit-submission-rules";
 import { blankBeforeSubmission, blankBeforeSubmissionMessage, blankRequiredFields, requiredFieldsMessage } from "./required-fields";
+import { OFFER_PAY_BOX_KEYS, offerPayBoxRefusal, offerPaySubmissionIssue } from "./offer-pay-boxes";
 import {
   PRIOR_MSB_CA_NONE_KEY,
   PRIOR_MSB_CA_ROWS_KEY,
@@ -1023,6 +1024,16 @@ export async function saveInstanceValues(
   const document = parseFormDocument(loaded.version.document);
   const result = enforcePersonEdit(document, loaded.instance.variantKey, options.base ? touchedSinceLoad(submitted, options.base) : submitted);
   /*
+   * OFFER_PAY_BOXES_ENABLED (HR, 9 Dec 2026): an offer letter's pay box takes an amount. Anything else, or an amount in
+   * the wrong box ($45,000 per hour), is refused with the reason and never printed. See `offer-pay-boxes.ts`.
+   */
+  for (const key of OFFER_PAY_BOX_KEYS) {
+    const refusal = key in result.values ? offerPayBoxRefusal(key, result.values[key]) : null;
+    if (!refusal) continue;
+    delete result.values[key];
+    result.rejected.push({ key, reason: refusal });
+  }
+  /*
    * A NOTICE DATE TYPED WHILE "SUBMITTED & FULFILLED NOTICE" IS UNTICKED IS REFUSED, and said so (Pau, 25 Nov 2026).
    * The box as it will stand after this save: what was sent, else what is stored.
    */
@@ -1411,6 +1422,9 @@ export function finalizePreflight(
     const msb = msbCaSubmissionIssue(msbDocument, before.instance.variantKey, before.values, formDate);
     if (msb) throw new RequiredFieldsBlankError(msb.fields, msb.message);
   }
+  // An offer letter with the two pay boxes: exactly one, holding an amount (HR, 9 Dec 2026; `offer-pay-boxes.ts`).
+  const offerPay = offerPaySubmissionIssue(parseFormDocument(before.version.document), before.values);
+  if (offerPay) throw new RequiredFieldsBlankError(offerPay.fields, offerPay.message);
   const blankRequired = !requiredFieldsAtFinalizeEnabled() ? [] : blankRequiredFields(parseFormDocument(before.version.document), before.instance.variantKey, before.values);
   if (blankRequired.length > 0) throw new RequiredFieldsBlankError(blankRequired);
 
