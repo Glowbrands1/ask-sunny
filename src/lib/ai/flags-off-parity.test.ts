@@ -750,6 +750,8 @@ const NEW_FLAGS = [
   "OPEN_FORMS_IN_CHAT_ENABLED",
   // Silent-failure scan (2 Dec 2026; default off): SIGNED_DAY_NOT_FORM_DATE.
   "SIGNED_DAY_NOT_FORM_DATE_ENABLED",
+  // HR meeting (9 Dec 2026; default off): the manager puts in the follow-up date (no automatic date; Finalize asks for it).
+  "FOLLOW_UP_DATE_REQUIRED_ENABLED",
 ] as const;
 
 const PROTECTED = [
@@ -1350,6 +1352,9 @@ describe("new flags default off and wrappers are inert", () => {
           // (ALL_FIELDS_REQUIRED_ENABLED or REQUIRED_FIELDS_AT_FINALIZE_ENABLED); otherwise `missing` is empty and every
           // field renders as before.
           ":(exclude)src/features/forms/document/responsive-form.tsx",
+          // THE FOLLOW-UP DATE IS THE MANAGER'S (HR meeting, 9 Dec 2026, both apps; FOLLOW_UP_DATE_REQUIRED_ENABLED): the
+          // card's follow-up date control says "(required)" with HR's guidance, and is outlined when Finalize refused it,
+          // in inline-form.tsx (above). Only when the server sends `followUpRequired`, i.e. with the flag on.
           // "Show address" on the Employee Directory (Pau, 26 Nov 2026: "can we list their address here"; admins only,
           // nothing saved): a Home address column whose button asks Woven for one person's address on click. Admin
           // integrations page only; no chat or form behaviour changes.
@@ -1371,6 +1376,11 @@ describe("new flags default off and wrappers are inert", () => {
           // follow-up date in Form Monitoring's row and on the form (both files excluded above). Shown only on a form with
           // an open follow-up; it reads and writes through its own route, whose checks decide. No chat behaviour changes.
           ":(exclude)src/features/forms/follow-up-owner-picker.tsx",
+          // HR'S TRACKING SPREADSHEET (the owner, 9 Dec 2026, both apps: "is there a way we can sync the spreadsheet to the
+          // web apps so when coleen updates it, sunny or b ubble can reference to it"): an upload panel on Form Monitoring,
+          // rendered only for an HR approver or administrator with a verified account. It replaces the imported rows the AI
+          // reads; no chat or form behaviour changes.
+          ":(exclude)src/features/forms/hr-tracking-upload.tsx",
           // THE FLOATING CALENDAR (the owner, 27 Nov 2026: "can we make the calendar pop up and be resizable so anytime we
           // go in other tabs it stays there"): a launcher button and a window over the app, mounted in the layout, showing
           // the Calendar page's own view. No chat or form behaviour changes.
@@ -1541,6 +1551,9 @@ describe("new flags default off and wrappers are inert", () => {
           // greys the two dates out with a note until that box is ticked. Exit form only (`exit-submission-rules.ts`);
           // every other field renders as before.
           ":(exclude)src/features/forms/document/responsive-form.tsx",
+          // THE FOLLOW-UP DATE IS THE MANAGER'S (HR meeting, 9 Dec 2026, both apps; FOLLOW_UP_DATE_REQUIRED_ENABLED): the
+          // card's follow-up date control says "(required)" with HR's guidance, and is outlined when Finalize refused it,
+          // in inline-form.tsx (above). Only when the server sends `followUpRequired`, i.e. with the flag on.
           // MSB CA (Sun Tan City, December 2026): the paper view shows a fixed policy, a below-average
           // answer, and a prior-CA list instead of the stored JSON. A field with none of those still
           // types and prints its stored value, so every other form renders as before.

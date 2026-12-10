@@ -592,7 +592,13 @@ describe("F4. Form Monitoring is scope-filtered on the server", () => {
       .replace(/\/\*[\s\S]*?\*\//g, "")
       .replace(/(^|[^:])\/\/.*$/gm, "$1");
 
-    expect(route).toContain("instanceListFilterFor(actor)");
+    /*
+     * Changed on purpose (HR, 9 Dec 2026, FORMS_HR_COACHING_HIDDEN_ENABLED): the list reads `monitoringListFilterFor`,
+     * which is `instanceListFilterFor` plus HR's coaching filter, so the query narrowing is the same one.
+     */
+    expect(route).toContain("monitoringListFilterFor(actor)");
+    const scope = readFileSync("src/lib/forms/instance-scope.ts", "utf8");
+    expect(scope).toMatch(/function monitoringListFilterFor\([^)]*\)[^{]*\{\s*const base = instanceListFilterFor\(actor\);/);
   });
 
   it("passes a filter that names the caller's own salons", async () => {

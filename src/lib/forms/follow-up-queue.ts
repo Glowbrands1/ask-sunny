@@ -5,6 +5,7 @@ import type { Permission } from "@/types";
 
 import type { FormsActor } from "./access";
 import { attentionSummary, followUpState, type AttentionSummary } from "./follow-up";
+import { coachingOutOfHrView } from "./hr-coaching-hidden";
 import { actorMaySeeInstance, withoutUnreadable } from "./instance-scope";
 import { listAllOutstandingFollowUps, type InstanceRow } from "./instances";
 import { configuredExcludedNames, isProductionRecord } from "./production-records";
@@ -57,7 +58,14 @@ export function followUpQueueOf(
 ): FollowUpQueue {
   const today = options.today ?? businessToday();
   const holds = (permission: Permission) => permission === "create_exit_form" && options.readsExit;
-  const readable = withoutUnreadable([...outstanding], holds).filter((instance) => actorMaySeeInstance(options.actor, instance));
+  /*
+   * HR'S QUEUE LEAVES OUT OTHER PEOPLE'S COACHING FORMS (HR, 9 Dec 2026: "Can those be like removed from my view since
+   * I don't have to track them"; `hr-coaching-hidden.ts`): before anything is counted, so the banner, the pills, the
+   * Overview, the rail badge, the calendar and read_follow_ups agree, and none of them is called a test record.
+   */
+  const readable = withoutUnreadable([...outstanding], holds).filter(
+    (instance) => actorMaySeeInstance(options.actor, instance) && !coachingOutOfHrView(options.actor, instance),
+  );
   const excludedNames = options.excludedNames ?? configuredExcludedNames();
   const forms = readable.filter((instance) =>
     isProductionRecord(

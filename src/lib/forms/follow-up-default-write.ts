@@ -1,5 +1,6 @@
 import { businessToday } from "@/lib/business-date";
 import { appConfig } from "@/lib/ai/agent-loop/app-config";
+import { followUpDateRequiredEnabled } from "@/lib/config/chat-quality-flags";
 import { FollowUpError, setFollowUpDate } from "@/lib/forms/instances";
 import { followUpDateForNewForm, followUpLine, planPromisesFollowUp } from "@/lib/forms/follow-up-default";
 import { notifyOps } from "@/lib/ops/alerts";
@@ -37,6 +38,8 @@ export async function applyLoopFollowUpDefault(input: {
     followUpDate: input.instance.followUpDate,
     managerWords: input.managerWords,
     today: input.today ?? businessToday(),
+    // FOLLOW_UP_DATE_REQUIRED_ENABLED (HR, 9 Dec 2026): the manager puts in the date; only one they stated is set.
+    managerSetsDate: followUpDateRequiredEnabled(),
   });
   if (!date) return null;
   try {

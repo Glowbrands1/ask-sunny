@@ -2,7 +2,7 @@ import { readablePagesLine } from "@/config/ai-readable-pages";
 import { MANAGER_RESOURCES_ENABLED } from "@/config/manager-resources";
 import { coachingCardPrepRule, coachingHowToRule } from "@/lib/ai/coaching-how-to";
 import { POLICY_MANUAL_SIGNED_LABEL } from "@/lib/forms/prior-actions";
-import { formDateIsTodayEnabled, latestIncidentDateEnabled, terminationIntakeEnabled } from "@/lib/config/chat-quality-flags";
+import { followUpDateRequiredEnabled, formDateIsTodayEnabled, latestIncidentDateEnabled, terminationIntakeEnabled } from "@/lib/config/chat-quality-flags";
 
 import { appConfig, capitalized, type AppConfig } from "./app-config";
 
@@ -50,6 +50,11 @@ export function buildRulesBook(config: AppConfig): readonly RulesSection[] {
    * with the latest and the reply says so once (propose_form's dated_latest). Off, the book is as before.
    */
   const latestDate = !datedToday && latestIncidentDateEnabled();
+  /*
+   * FOLLOW_UP_DATE_REQUIRED_ENABLED (HR, 9 Dec 2026): the manager puts in the follow-up date; Create sets none of its
+   * own. follow_up_on_create is only a date the manager stated, and follow_up_not_set asks for one. Off, as before.
+   */
+  const managerSetsFollowUp = followUpDateRequiredEnabled();
   const sections: readonly { readonly title: string; readonly rules: readonly (string | null)[] }[] = [
   {
     title: "Who the form is for",
@@ -268,7 +273,9 @@ export function buildRulesBook(config: AppConfig): readonly RulesSection[] {
       "stated: read back what the manager stated. Add \", as you said\" only to a field listed in stated_this_turn (this message stated it); a level or payroll stated in an earlier message is read back without it (\"**Type of Warning:** Verbal Warning.\"). warning_level: \"**Type of Warning:** Verbal Warning, as you said.\" (or Written Warning). prior_actions: \"**Prior actions:** <prior_actions>.\", with \", as you said\" only when stated_this_turn lists prior_actions; never \"as you said\" for a form on file the manager said yes to unless this message stated it payroll_deduct: \"**Is payroll deduct applicable?** Yes, as you said.\" (or No), with payroll_amount after it: \" **Payroll deduction amount:** <payroll_amount>.\"",
       "unset with both: \"Payroll deduct and warning level aren't set; tell me if they apply.\" Only payroll_deduct: \"Payroll deduct isn't set; tell me if it applies.\" Only warning_level: \"Warning level isn't set; tell me if it applies.\" payroll_amount_unset: \"The payroll deduction amount isn't set; tell me the figure if there is one.\" edit_form's payroll_amount_missing (payroll deduct saved as Yes, the amount still empty): end the reply with its ask_exactly, one question, never \"as you said\" about an amount. payroll_amount_unknown (the manager doesn't know it): \"Noted — I'll leave the **Payroll deduction amount** blank for you to fill on the form once you know it.\" and never ask for the amount again.",
       "level_not_named (or level_evidence level_not_in_evidence): the manager's words name no option of the form's Type of Warning (Verbal Warning, Written Warning, Termination); nothing was ticked. A bare \"final warning\": say the form has no Final option, then ask level_not_named.ask_exactly exactly. Never tick a level and never say \"as you said\" for it. \"Final written\" names Written: pass warning_level written with level_evidence quoting it.",
-      "follow_up_on_create: the follow-up date Create sets on this form; give its say_exactly on its own line. A follow-up the manager mentioned (\"we will meet again in a week to follow up\") is that date on this form: never say a follow-up isn't part of this form, and never offer a separate Follow-Up Coaching for it.",
+      managerSetsFollowUp
+        ? "follow_up_on_create: the follow-up date the manager stated, which Create sets on this form; give its say_exactly on its own line. follow_up_not_set: the manager enters this form's follow-up date (Finalize needs it); give its say_exactly on its own line, and never pick, suggest or promise a date yourself. A follow-up the manager mentioned is part of this form: never say it isn't, and never offer a separate Follow-Up Coaching for it."
+        : "follow_up_on_create: the follow-up date Create sets on this form; give its say_exactly on its own line. A follow-up the manager mentioned (\"we will meet again in a week to follow up\") is that date on this form: never say a follow-up isn't part of this form, and never offer a separate Follow-Up Coaching for it.",
       "payroll_answer_unclear (the manager answered \"Payroll deduct and warning level aren't set\" with one bare word, such as \"yes\"): nothing was set, neither payroll nor the level. Give no Payroll or Type of Warning line, and end the reply with payroll_answer_unclear.ask_exactly exactly (which it answers, and the payroll amount).",
       datedToday ? null : latestDate ? "dated_latest and dated_chosen: say its say_exactly once, word for word, on its own line; never ask which date goes on the form. dated_today: \"Dated today — tell me if it was another day.\"" : "dates_given: \"You mentioned more than one date (**<a>**, **<b>**). Which date goes on the form?\" (each date in bold, comma-separated). dated_today: \"Dated today — tell me if it was another day.\"",
       "earlier_card (kept true): the earlier card is another person's and stays as it is; say so in one line: \"The earlier card or form stays as it is.\"",

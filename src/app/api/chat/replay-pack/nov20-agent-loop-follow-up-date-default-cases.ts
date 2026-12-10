@@ -15,6 +15,10 @@ import { lastResult, loopStandIn, type LoopDecision, type LoopView, evidenceFrom
  *
  * Through the real chat route, Create and drafting routes, with the loop on. "Test Testy" is the test's own invented
  * person, on no directory.
+ *
+ * HR, 9 Dec 2026, reverses the default behind FOLLOW_UP_DATE_REQUIRED_ENABLED (off in production): the manager puts in
+ * the follow-up date, and Create sets none of its own. These cases pin the default with that flag off; with it on, see
+ * `dec9-follow-up-date-manager-sets-cases.ts`.
  */
 const REPORT = "Pau's live test (20 Nov 2026): the Action Plan promised a follow-up meeting, follow_up_date stayed null";
 const FLAG = "AGENT_LOOP_ENABLED";

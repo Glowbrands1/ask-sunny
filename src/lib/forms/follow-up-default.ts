@@ -1,6 +1,7 @@
 import { shiftDays, weekdayOf } from "@/lib/business-date";
 import { followUpDatesByRules } from "@/lib/ai/edit-date-rules";
 import { datesInText } from "@/lib/forms/form-date-answer";
+import { followUpAskLine, type FollowUpRequiredKind } from "@/lib/forms/follow-up-required";
 
 /**
  * ============================================================================
@@ -24,6 +25,10 @@ import { datesInText } from "@/lib/forms/form-date-answer";
  *
  * Manual creation (the Forms page) sets no default: nothing there promises a
  * follow-up the manager did not choose.
+ *
+ * FOLLOW_UP_DATE_REQUIRED_ENABLED (HR meeting, 9 Dec 2026) takes the default away: "make it required for the managers
+ * to just manually put in the date". With it on, only a date the manager stated is set (`managerSetsDate`), and a
+ * Corrective Action, exit form or offer letter card with none asks for it (`follow-up-required.ts`).
  */
 
 export const FOLLOW_UP_DEFAULT_DAYS = 7;
@@ -117,9 +122,16 @@ export function followUpDateForNewForm(input: {
   followUpDate: string | null;
   managerWords: string;
   today: string;
+  /**
+   * FOLLOW_UP_DATE_REQUIRED_ENABLED (HR, 9 Dec 2026): the manager puts in the follow-up date, so there is no default;
+   * only the date they stated. See `follow-up-required.ts`.
+   */
+  managerSetsDate?: boolean;
 }): string | null {
   if (input.followUpDate) return null;
-  return statedFollowUpDate(input.managerWords, input.today) ?? defaultFollowUpDate(input.formDate, input.today);
+  const stated = statedFollowUpDate(input.managerWords, input.today);
+  if (input.managerSetsDate) return stated;
+  return stated ?? defaultFollowUpDate(input.formDate, input.today);
 }
 
 /**
@@ -133,7 +145,19 @@ export function followUpForCard(input: {
   formDate: string;
   managerWords: string;
   today: string;
-}): { date: string; line: string } | null {
+  /**
+   * FOLLOW_UP_DATE_REQUIRED_ENABLED (HR, 9 Dec 2026): no default date. A date the manager stated is said as before;
+   * with none, a form HR tracks (`required`: a Corrective Action, exit form or offer letter) asks for one in one line
+   * (`date` null), and any other form says nothing.
+   */
+  managerSetsDate?: { required: FollowUpRequiredKind | null; employeeName: string | null };
+}): { date: string | null; line: string } | null {
+  if (input.managerSetsDate) {
+    const required = input.managerSetsDate.required;
+    const stated = required || planPromisesFollowUp(input.managerWords) ? statedFollowUpDate(input.managerWords, input.today) : null;
+    if (stated) return { date: stated, line: `Follow-up: ${shortDay(stated)} (as you said; change it on the form)` };
+    return required ? { date: null, line: followUpAskLine(required, input.managerSetsDate.employeeName) } : null;
+  }
   if (!input.corrective && !planPromisesFollowUp(input.managerWords)) return null;
   const stated = statedFollowUpDate(input.managerWords, input.today);
   const date = stated ?? defaultFollowUpDate(input.formDate, input.today);
@@ -142,6 +166,10 @@ export function followUpForCard(input: {
     : date === shiftDays(input.formDate, FOLLOW_UP_DEFAULT_DAYS)
       ? "a week after the form date"
       : "a week from today";
-  const day = new Date(`${date}T12:00:00Z`).toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric", timeZone: "UTC" });
-  return { date, line: `Follow-up: ${day} (${why}; change it on the form)` };
+  return { date, line: `Follow-up: ${shortDay(date)} (${why}; change it on the form)` };
+}
+
+/** "Thu, Nov 26". */
+function shortDay(iso: string): string {
+  return new Date(`${iso}T12:00:00Z`).toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric", timeZone: "UTC" });
 }
