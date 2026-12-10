@@ -15,7 +15,7 @@ import type { InstanceValueRow, LoadedInstance } from "./instances";
  *
  * Ported from Ask Bubbles (bdabffbe). The reducer's two new rules on their
  * own, the one writer with them on each path the design names (tool, patch,
- * revision, correction) and off, and the "Updated:" reply. The writer runs over a Coaching Form held in memory, the
+ * revision, correction) and off, and the reply from the saved diff ("Changed … to …"). The writer runs over a Coaching Form held in memory, the
  * existing writers stood in for as in `form-write.test.ts`. People invented.
  *
  * The overnight scan's sf-s11, the manager's words: "Can you do the same
@@ -355,7 +355,8 @@ describe("the reply from the saved diff", () => {
     expect(UNCHANGED_FORM_REPLY).toBe("I didn't change anything on the form. Tell me which part to change and what it should say.");
   });
 
-  it("one line per change: the value on one line, a checkbox by its option labels, a clear as (cleared)", () => {
+  it("one line per change: the value on one line, a checkbox by its option labels, a clear as Cleared", () => {
+    // Changed on purpose (Pau, 10 Dec 2026): the guard's reply keeps the "Changed … to …" wording; it was "Updated: <label>: <value>".
     expect(
       updatedLines(
         [
@@ -366,8 +367,8 @@ describe("the reply from the saved diff", () => {
         labels,
         options,
       ),
-    ).toBe("Updated: Other: Late to open twice\nUpdated: Type of Offense: Tardiness, Under Performance\nUpdated: Observation of Offense: (cleared)");
-    expect(updatedLines([{ key: "offense_type", after: [] }], labels, options)).toBe("Updated: Type of Offense: (cleared)");
+    ).toBe('Changed Other to "Late to open twice".\nChanged Type of Offense to "Tardiness, Under Performance".\nCleared Observation of Offense.');
+    expect(updatedLines([{ key: "offense_type", after: [] }], labels, options)).toBe("Cleared Type of Offense.");
   });
 
   it(`a long value is cut at a word, at most ${UPDATED_VALUE_MAX} characters`, () => {
@@ -379,7 +380,9 @@ describe("the reply from the saved diff", () => {
     expect(updatedValue("short")).toBe("short");
   });
 
-  it('never the old "Changed … to" text', () => {
-    expect(updatedLines([{ key: "other_offense", after: "Late" }], labels)).not.toMatch(/^Changed /);
+  it('the "Changed … to" wording managers already see, never "Updated:" (Pau, 10 Dec 2026)', () => {
+    // Changed on purpose (Pau, 10 Dec 2026): this test said the reply never uses the "Changed … to" text.
+    expect(updatedLines([{ key: "other_offense", after: "Late" }], labels)).toBe('Changed Other to "Late".');
+    expect(updatedLines([{ key: "other_offense", after: "Late" }], labels)).not.toMatch(/^Updated:/);
   });
 });

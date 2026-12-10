@@ -391,7 +391,7 @@ describe("FORM_EDIT_NOOP_GUARD_ENABLED: a tool op that changes nothing", () => {
     const reply = await thread.say(CA_CHAIN[5]);
     expect(await lastTrace()).toMatchObject({ handoff: null, applied: ["observation"] });
     expect(values(thread.id).observation).toContain("sanitizing checklist every shift.");
-    expect(reply.content).toMatch(/^Updated: Observation of Offense: /);
+    expect(reply.content).toMatch(/^Changed Observation of Offense to "/);
     expect(reply.formUpdate).toEqual({ instanceId: thread.id, updated: ["observation"] });
   });
 });
@@ -438,13 +438,14 @@ describe(`FORM_EDIT_NOOP_GUARD_ENABLED: the overnight scan's sf-s11, "${SF_S11_R
 });
 
 describe("FORM_EDIT_NOOP_GUARD_ENABLED: the reply after an edit is the saved diff", () => {
-  it(`a tool append ("${CA_CHAIN[5]}"): one "Updated:" line, never the old "Changed … to" text`, async () => {
+  it(`a tool append ("${CA_CHAIN[5]}"): one "Changed … to" line, never "Updated:"`, async () => {
+    // Changed on purpose (Pau, 10 Dec 2026): the guard's reply keeps the "Changed … to …" wording; it was "Updated:".
     const thread = await janeDraft();
     model.next = { text: "I've updated the form.", tool: { ops: [{ op: "append", field: "observation", value: "she Must Practice the sanitizing checklist every shift." }] } };
     const reply = await thread.say(CA_CHAIN[5]);
     expect(values(thread.id).observation).toContain("she Must Practice the sanitizing checklist every shift.");
-    expect(reply.content).toBe("Updated: Observation of Offense: Observed: Jane Doe was late to open on October 20, 2026. Expectation: Jane is…");
-    expect(reply.content).not.toMatch(/^Changed /);
+    expect(reply.content).toBe("Changed Observation of Offense to \"Observed: Jane Doe was late to open on October 20, 2026. Expectation: Jane is…\".");
+    expect(reply.content).not.toMatch(/^Updated:/);
     expect(reply.formUpdate).toEqual({ instanceId: thread.id, updated: ["observation"] });
     expect(model.revisionCalls).toBe(0);
   });
@@ -466,7 +467,7 @@ describe("FORM_EDIT_NOOP_GUARD_ENABLED: the reply after an edit is the saved dif
     const reply = await thread.say("tick Other for the offense and add that she was also late on Tuesday");
     // In the form's order (the saved rows, then new keys).
     expect(reply.content).toBe(
-      "Updated: Observation of Offense: Observed: Jane Doe was late to open on October 20, 2026. Expectation: Jane is…\nUpdated: Type of Offense: Attendance Policy, Other",
+      "Changed Observation of Offense to \"Observed: Jane Doe was late to open on October 20, 2026. Expectation: Jane is…\".\nChanged Type of Offense to \"Attendance Policy, Other\".",
     );
   });
 
@@ -475,7 +476,7 @@ describe("FORM_EDIT_NOOP_GUARD_ENABLED: the reply after an edit is the saved dif
     model.next = { text: "Cleared it.", tool: { ops: [{ op: "clear", field: "observation" }] } };
     const reply = await thread.say("clear the observation of offense");
     expect(values(thread.id).observation ?? "").toBe("");
-    expect(reply.content).toBe("Updated: Observation of Offense: (cleared)");
+    expect(reply.content).toBe("Cleared Observation of Offense.");
   });
 
   it('wording only ("make it sound more professional"): the tool is not called, the revision rewrites, and the reply is the saved diff', async () => {
@@ -485,7 +486,7 @@ describe("FORM_EDIT_NOOP_GUARD_ENABLED: the reply after an edit is the saved dif
     const reply = await thread.say("make it sound more professional");
     expect(model.revisionCalls).toBe(1);
     expect(values(thread.id).observation).toContain("Jane Doe arrived late to open");
-    expect(reply.content).toBe("Updated: Observation of Offense: Observed: Jane Doe arrived late to open on October 20, 2026. Expectation: Jane…");
+    expect(reply.content).toBe("Changed Observation of Offense to \"Observed: Jane Doe arrived late to open on October 20, 2026. Expectation: Jane…\".");
     expect(reply.formUpdate).toEqual({ instanceId: thread.id, updated: ["observation"] });
   });
 
@@ -495,7 +496,7 @@ describe("FORM_EDIT_NOOP_GUARD_ENABLED: the reply after an edit is the saved dif
     model.revision = { values: { observation: OBSERVATION_AFTER[0]!.replace("was late to open", "arrived late to open") } };
     const reply = await thread.say("make it sound more professional");
     expect(model.revisionCalls).toBe(1);
-    expect(reply.content).toMatch(/^Updated: Observation of Offense: Observed: Jane Doe arrived late to open/);
+    expect(reply.content).toMatch(/^Changed Observation of Offense to "Observed: Jane Doe arrived late to open/);
   });
 
   it("the revision writes nothing: exactly the new sentence, not its own wording", async () => {

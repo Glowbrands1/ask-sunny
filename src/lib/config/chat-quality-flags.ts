@@ -3175,7 +3175,7 @@ export function formNameFromRosterEnabled(): boolean {
  * holds the manager's whole latest message of 3 words or more
  * (`copies_message`, the overnight scan's sf-s11); both hand the turn off as
  * any refusal does. On a turn the edit tool was offered, the reply about the
- * form comes only from the saved diff ("Updated: <label>: <value>"), and an
+ * form comes only from the saved diff ("Changed <label> to "<value>"."), and an
  * empty diff says "I didn't change anything on the form. Tell me which part
  * to change and what it should say." See `forms/form-noop-reply.ts`. Needs
  * FORM_EDIT_SINGLE_WRITER_ENABLED: off unless both are on. Off, nothing

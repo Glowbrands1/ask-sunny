@@ -1,4 +1,3 @@
-import { formEditNoopGuardEnabled } from "@/lib/config/chat-quality-flags";
 import { expect } from "vitest";
 
 import { KEARNEY, noClaimWithoutUpdate, replyMatchesDiff, savedForm, type ReplayCase, type ReplayContext } from "./cases";
@@ -111,9 +110,8 @@ export const NOV4_EDIT_TOOL_CASES: readonly ReplayCase[] = [
         expect(reply.formUpdate?.updated).toEqual(["observation"]);
         expect(t.values(id).observation ?? "").toMatch(/she Must Practice the sanitizing checklist every shift\.$/);
         expect(t.values(id).observation ?? "", "the first name was dropped").toMatch(/\bJane Doe\b/);
-        // On purpose (Pau, 8 Dec 2026): with FORM_EDIT_NOOP_GUARD_ENABLED on, the tool's reply is the guard's own
-        // "Updated: <label>: <value>" line per saved change (form-noop-guard.test.ts); off, the diff reply as before.
-        expect(reply.content).toMatch(formEditNoopGuardEnabled() ? /^Updated: Observation of Offense: / : /^Changed Observation of Offense to "/);
+        // Pau, 10 Dec 2026: "Changed … to …" with FORM_EDIT_NOOP_GUARD_ENABLED on or off.
+        expect(reply.content).toMatch(/^Changed Observation of Offense to "/);
         expect(reply.content, "the tool's text was shown").not.toContain("I added that");
         // One model call: the main one; no revision, no draft.
         expect(t.calls().chat - calls.chat).toBe(1);
