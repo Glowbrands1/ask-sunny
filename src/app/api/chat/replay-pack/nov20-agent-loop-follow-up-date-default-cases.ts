@@ -1,5 +1,7 @@
 import { expect, vi } from "vitest";
 
+import { followUpDateRequiredEnabled } from "@/lib/config/chat-quality-flags";
+
 import { KEARNEY, type DirectoryRow, type ReplayCase, type ReplayContext } from "./cases";
 import { lastResult, loopStandIn, type LoopDecision, type LoopView, evidenceFrom } from "./loop-stand-in";
 
@@ -19,7 +21,12 @@ import { lastResult, loopStandIn, type LoopDecision, type LoopView, evidenceFrom
  * HR, 9 Dec 2026, reverses the default behind FOLLOW_UP_DATE_REQUIRED_ENABLED (off in production): the manager puts in
  * the follow-up date, and Create sets none of its own. These cases pin the default with that flag off; with it on, see
  * `dec9-follow-up-date-manager-sets-cases.ts`.
+ *
+ * Changed on purpose (10 Dec 2026): the flag is now on in production (Pau: "add to whats new - 'revised as per HR'"),
+ * so with it on these cases assert HR's rule instead of the week-out default: Create sets no date, the card says the
+ * date is not set, and a date the manager gives afterwards still moves it.
  */
+const MANAGER_SETS = followUpDateRequiredEnabled;
 const REPORT = "Pau's live test (20 Nov 2026): the Action Plan promised a follow-up meeting, follow_up_date stayed null";
 const FLAG = "AGENT_LOOP_ENABLED";
 
@@ -60,7 +67,8 @@ export const NOV20_AGENT_LOOP_FOLLOW_UP_DATE_DEFAULT_CASES: ReplayCase[] = [
       t.loopModel!(loopStandIn((view) => (lastResult(view, "propose_form") ? { text: "Here's the Corrective Action Form for **Test Testy**." } : caCard(view))));
       await thread.say("write up Test Testy for being late to her shift, $20 payroll deduct");
       const id = await thread.create();
-      expect(followUpOf(t, id), "Create left the follow-up date empty").toBe("2026-11-27");
+      if (MANAGER_SETS()) expect(followUpOf(t, id), "Create set a follow-up date of its own (HR: the manager enters it)").toBeNull();
+      else expect(followUpOf(t, id), "Create left the follow-up date empty").toBe("2026-11-27");
 
       const model = loopStandIn((view): LoopDecision => {
         const edit = lastResult(view, "edit_form") as { error?: string; follow_up?: string } | null;
@@ -125,7 +133,9 @@ export const NOV20_AGENT_LOOP_FOLLOW_UP_DATE_DEFAULT_CASES: ReplayCase[] = [
       t.loopModel!(loopStandIn((view) => (lastResult(view, "propose_form") ? { text: "Here's the Coaching Form for **Test Testy**." } : coachingCard())));
       await thread.say("coaching form for Test Testy, she was late to her shift, I'll follow up with her next week");
       const id = await thread.create();
-      expect(followUpOf(t, id), "a follow-up was said and the date stayed empty").toBe("2026-11-27");
+      // With the manager entering the date, "next week" is not a date: Create sets none (the manager types it on the form).
+      if (MANAGER_SETS()) expect(followUpOf(t, id), "Create guessed a follow-up date from \"next week\"").toBeNull();
+      else expect(followUpOf(t, id), "a follow-up was said and the date stayed empty").toBe("2026-11-27");
     },
   },
   {
@@ -161,6 +171,14 @@ export const NOV20_AGENT_LOOP_FOLLOW_UP_DATE_DEFAULT_CASES: ReplayCase[] = [
       t.loopModel!(model);
       await thread.say("ca for Test Testy, late on 11/19, we will meet again in a week to follow up");
       const facts = (model.views.flatMap((view) => view.results).filter((result) => result.tool === "propose_form").at(-1)?.output as { facts?: Record<string, unknown> } | undefined)?.facts ?? {};
+      if (MANAGER_SETS()) {
+        // "in a week" is not a date: the card says it is not set and names the employee's next scheduled shift.
+        expect(facts.follow_up_on_create, "the card promised a follow-up date the manager did not enter").toBeUndefined();
+        expect((facts.follow_up_not_set as { say_exactly?: string } | undefined)?.say_exactly).toMatch(/Follow-up date: not set .*Test's next scheduled shift/);
+        const id = await thread.create();
+        expect(followUpOf(t, id), "Create saved a follow-up date the manager did not enter").toBeNull();
+        return;
+      }
       expect(facts.follow_up_on_create, "the card did not say the follow-up Create sets").toEqual({ date: "2026-11-26", say_exactly: "Follow-up: Thu, Nov 26 (a week after the form date; change it on the form)" });
       const id = await thread.create();
       expect(followUpOf(t, id), "Create saved a different follow-up than the card said").toBe("2026-11-26");
