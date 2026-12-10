@@ -26,6 +26,7 @@ import { asdNoFormMonitoringEnabled } from "@/lib/permissions";
 import { checkboxGroupsForVariant, fieldsForVariant } from "@/lib/forms/document";
 import { yearCheckWarnings } from "@/lib/forms/date-year-check";
 import { blankBeforeSubmission, REQUIRED_FIELDS_BLANK } from "@/lib/forms/required-fields";
+import { OFFER_PAY_BOX_KEYS } from "@/lib/forms/offer-pay-boxes";
 import { FOLLOW_UP_DATE_KEY } from "@/lib/forms/follow-up-required";
 import { planSummary } from "@/lib/forms/plan-summary";
 import { manualStandingNotice } from "@/lib/forms/standing-notices";
@@ -746,8 +747,14 @@ export function InlineForm({
        * on a form the server then refused.
        */
       setLoad({ kind: "ready", loaded: result });
-      setEdits(splitValues(result.values));
-      setSave({ kind: "saved" });
+      /*
+       * OFFER_PAY_BOXES_ENABLED (HR, 9 Dec 2026): a pay box the server refused (not an amount, or the wrong box) keeps
+       * what the manager typed on screen, and the reason is said; it is not saved and never printed.
+       */
+      const payRefused = ((result as { rejected?: { key: string; reason: string }[] }).rejected ?? []).filter((entry) => OFFER_PAY_BOX_KEYS.has(entry.key));
+      const stored = splitValues(result.values);
+      setEdits(payRefused.length === 0 ? stored : { ...stored, values: { ...stored.values, ...Object.fromEntries(payRefused.map((entry) => [entry.key, edits.values[entry.key] ?? ""])) } });
+      setSave(payRefused.length === 0 ? { kind: "saved" } : { kind: "error", message: payRefused.map((entry) => entry.reason).join(" ") });
       setAction({ kind: "idle" });
     } catch (error) {
       /*

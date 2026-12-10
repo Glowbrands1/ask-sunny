@@ -123,6 +123,9 @@ export const NOT_REQUIRED: Readonly<Record<string, string>> = {
   prior_msb_cas_none: "no tick is an answer when a prior MSB CA row is filled",
   // EPPs: the draft-details appendix, "not part of the official form pages"; blank when no manual section applies.
   policy_references: "the appendix's policy line is left blank when no section of the manual applies",
+  // Offer letters (OFFER_PAY_BOXES_ENABLED): exactly one of the two pay boxes is filled; `offer-pay-boxes.ts` checks it.
+  pay_hourly: "one of the two pay boxes: the other is Annual salary, and only one is filled",
+  pay_annual: "one of the two pay boxes: the other is Hourly pay, and only one is filled",
 };
 
 /**

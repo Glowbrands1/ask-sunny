@@ -5,6 +5,7 @@ import { inlineDraftVariantKey, supportsInlineDraft } from "@/lib/forms/inline-d
 import { isOfferLetterTemplate, offerLetterDateFromWords, type OfferLetterKey } from "@/lib/forms/offer-letter-library";
 import { buildProposal, managerContext } from "@/lib/forms/proposal";
 import { detectTemplateIntent, offerTemplateForRole } from "@/lib/forms/template-intent";
+import { OFFER_PAY_STILL_NEEDED_LABEL, hasOfferPayBoxes, offerPayFromWords, offerPayPrinted } from "@/lib/forms/offer-pay-boxes";
 import type { AccessScope, ChatFormProposal } from "@/types";
 
 /**
@@ -65,6 +66,10 @@ export type OfferLetterTurn =
       card: ChatFormProposal;
       still_needed: { key: string; label: string }[];
       note: string;
+      /** OFFER_PAY_BOXES_ENABLED: the manager gave an amount and no unit; the reply asks exactly this. */
+      payAsk?: string;
+      /** OFFER_PAY_BOXES_ENABLED: the pay their words give, as the letter will print it once the form is created. */
+      payStated?: string;
     };
 
 /**
@@ -80,6 +85,8 @@ export function offerLetterTurn(input: {
   text: string;
   scope: AccessScope;
   today: string;
+  /** The manager's messages of this request, and the latest one (the pay may be in an earlier message). Default: `text`. */
+  payWords?: { words: string; latest: string };
 }): OfferLetterTurn | null {
   const decision = offerLetterDecision(input.askedKey, input.text);
   if (!decision) return null;
@@ -120,15 +127,25 @@ export function offerLetterTurn(input: {
     };
   }
 
-  const still = chosen.document
-    ? offerLetterStillNeeded(chosen.document, { name: true, location: Boolean(card.locationId) })
-    : [];
+  /*
+   * OFFER_PAY_BOXES_ENABLED (HR, 9 Dec 2026): the letter's pay is one of two amount boxes. The manager's words decide
+   * which ("per hour", "per year", "salary"); an amount with neither is asked about, never guessed; no amount is asked for.
+   */
+  const pay = chosen.document && hasOfferPayBoxes(chosen.document) ? offerPayFromWords(input.payWords?.words ?? input.text, input.payWords?.latest ?? input.text) : undefined;
+  const still = [
+    ...(chosen.document ? offerLetterStillNeeded(chosen.document, { name: true, location: Boolean(card.locationId) }) : []),
+    ...(pay === null ? [{ key: "pay", label: OFFER_PAY_STILL_NEEDED_LABEL }] : []),
+  ];
+  const payAsk = pay?.kind === "unclear" ? pay.ask : undefined;
+  const payStated = pay?.kind === "stated" ? offerPayPrinted({ [pay.key]: pay.amount }) : undefined;
   const note =
     card.status === "needs_location"
       ? "The card has no location yet. Ask which location, once. Do not ask the other letter fields until it is set."
-      : still.length === 0
-        ? "Every field the form requires is filled from what the manager said or from the form's own starting lines. Ask nothing else."
-        : `Ask only for these blank fields, by their labels, in one question: ${still.map((field) => field.label).join("; ")}. Do not ask which role, and do not ask for a field that is not in this list.`;
+      : payAsk
+        ? `The manager gave the pay without per hour or per year. End your reply with this question exactly: "${payAsk}" Never guess which it is.${still.length > 0 ? ` In the same message, ask only for these blank fields, by their labels: ${still.map((field) => field.label).join("; ")}.` : ""}`
+        : still.length === 0
+          ? "Every field the form requires is filled from what the manager said or from the form's own starting lines. Ask nothing else."
+          : `Ask only for these blank fields, by their labels, in one question: ${still.map((field) => field.label).join("; ")}. Do not ask which role, and do not ask for a field that is not in this list.`;
 
-  return { kind: "card", card, still_needed: still, note };
+  return { kind: "card", card, still_needed: still, note, ...(payAsk ? { payAsk } : {}), ...(payStated ? { payStated } : {}) };
 }
