@@ -1,6 +1,7 @@
 import { expect, vi } from "vitest";
 
 import { hrApprovalEnabled } from "@/lib/forms/hr-approval-rules";
+import { hrCoachingHiddenEnabled } from "@/lib/forms/hr-coaching-hidden";
 
 import { KEARNEY, STAFF, type ReplayCase, type ReplayContext } from "./cases";
 import { lastResult, loopStandIn, type LoopView } from "./loop-stand-in";
@@ -44,7 +45,7 @@ async function fileCoachingForm(t: ReplayContext): Promise<string> {
   return id;
 }
 
-async function followUpAs(t: ReplayContext, role: string, subject: string) {
+async function calendarFollowUpAs(t: ReplayContext, role: string, subject: string) {
   t.as(role, KEARNEY, subject);
   const secret = process.env.HUB_PARTNER_SECRET;
   delete process.env.HUB_PARTNER_SECRET;
@@ -54,12 +55,16 @@ async function followUpAs(t: ReplayContext, role: string, subject: string) {
     await t.thread().say("what's on my calendar next week");
     const output = model.views.flatMap((view) => view.results.filter((result) => result.tool === "read_calendar")).at(-1)?.output as CalendarOutput | undefined;
     expect(output?.error, JSON.stringify(output)).toBeUndefined();
-    const entry = (output?.events ?? []).find((e) => e.what === "form-follow-up" && e.date === "2026-12-03");
-    expect(entry, JSON.stringify(output)).toBeDefined();
-    return entry!;
+    return { entry: (output?.events ?? []).find((e) => e.what === "form-follow-up" && e.date === "2026-12-03"), output };
   } finally {
     if (secret !== undefined) process.env.HUB_PARTNER_SECRET = secret;
   }
+}
+
+async function followUpAs(t: ReplayContext, role: string, subject: string) {
+  const { entry, output } = await calendarFollowUpAs(t, role, subject);
+  expect(entry, JSON.stringify(output)).toBeDefined();
+  return entry!;
 }
 
 export const NOV27_CALENDAR_EMPLOYEE_NAMES_CASES: ReplayCase[] = [
@@ -90,8 +95,18 @@ export const NOV27_CALENDAR_EMPLOYEE_NAMES_CASES: ReplayCase[] = [
 
       if (hrApprovalEnabled()) {
         t.addRows!("form_hr_approvers", [{ app_user_id: HR, revoked_at: null }]);
-        const hr = await followUpAs(t, "salon_director", HR);
-        expect(hr.title).toContain(last);
+        if (hrCoachingHiddenEnabled()) {
+          /*
+           * Changed on purpose (10 Dec 2026): FORMS_HR_COACHING_HIDDEN_ENABLED is on in production. HR, 9 Dec 2026:
+           * "Can those be like removed from my view since I don't have to track them". This form is another manager's
+           * coaching, so HR's calendar no longer lists its follow-up at all (the name question does not arise).
+           */
+          const { entry, output } = await calendarFollowUpAs(t, "salon_director", HR);
+          expect(entry, JSON.stringify(output)).toBeUndefined();
+        } else {
+          const hr = await followUpAs(t, "salon_director", HR);
+          expect(hr.title).toContain(last);
+        }
       }
     },
   },

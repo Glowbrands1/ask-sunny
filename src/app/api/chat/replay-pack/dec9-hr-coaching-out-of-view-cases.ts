@@ -73,7 +73,7 @@ export const DEC9_HR_COACHING_OUT_OF_VIEW_CASES: ReplayCase[] = [
     id: "dec9-hr-coaching-out-of-view-follow-ups",
     title: `HR: "Can those be like removed from my view since I don't have to track them" — HR asks "${FOLLOW_UPS}"; read_follow_ups gives the model 4 overdue (the page's count): no manager's coaching, HR's own and the one handed to HR kept`,
     report: REPORT,
-    status: { open: "FORMS_HR_COACHING_HIDDEN_ENABLED is off in production: HR's follow-up count still holds every manager's coaching form (8 overdue)" },
+    status: "fixed", // Changed on purpose (10 Dec 2026): FORMS_HR_COACHING_HIDDEN_ENABLED is on in Vercel production and in production-flags.json, so this holds with production's flags.
     fixFlags: [FLAG],
     async run(t) {
       if (!t.loopOn?.() || !hrApprovalEnabled()) throw new Error("needs AGENT_LOOP_ENABLED and FORMS_HR_APPROVAL_ENABLED (both on in production)");
