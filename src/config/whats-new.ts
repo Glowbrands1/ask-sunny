@@ -86,6 +86,20 @@ export interface WhatsNewRelease {
 
 export const WHATS_NEW: readonly WhatsNewRelease[] = [
   {
+    // Live in production on 11 Dec 2026 (OFFER_PAY_BOXES_ENABLED on; owner: "switch on", HR meeting 9 Dec).
+    date: "2026-12-11",
+    summary: "Offer letters have two pay boxes, hourly or annual, so the pay always prints correctly.",
+    entries: [
+      {
+        tag: "Improved",
+        title: "Pay boxes on offer letters",
+        before: "An offer letter had one pay line, and an amount like $45,000 could print without saying per hour or per year.",
+        now: "An offer letter has two boxes: \"Hourly pay ($ per hour)\" and \"Annual salary ($ per year)\". Fill in one, with the amount only; the letter prints \"$16.50 per hour\" or \"$45,000 per year\". If you tell Sunny an amount without saying per hour or per year, Sunny asks which before writing it.",
+        howToUse: "On the offer letter, type the amount in the box that applies and leave the other empty, or tell Sunny \"the pay is $16.50 per hour\".",
+      },
+    ],
+  },
+  {
     // Live in production on 10 Dec 2026 (FOLLOW_UP_DATE_REQUIRED_ENABLED on). HR meeting, 9 Dec 2026; Pau, 10 Dec 2026:
     // "add to whats new - \"revised as per HR\"".
     date: "2026-12-10",
