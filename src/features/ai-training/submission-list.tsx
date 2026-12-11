@@ -101,7 +101,6 @@ export function SubmissionBody({ submission }: { submission: TrainingSubmission 
 function EditForm({ submission, onDone }: { submission: TrainingSubmission; onDone: () => void }) {
   const [title, setTitle] = useState(submission.title);
   const [body, setBody] = useState(submission.body);
-  const [link, setLink] = useState(submission.linkUrl ?? "");
   const attachments = useAttachments(submission.files ?? []);
   const [error, setError] = useState<string | null>(null);
   const [pending, start] = useTransition();
@@ -119,7 +118,7 @@ function EditForm({ submission, onDone }: { submission: TrainingSubmission; onDo
             setError(problem instanceof Error ? problem.message : "The files could not be uploaded. Try again.");
             return;
           }
-          const result = await editMySubmission({ id: submission.id, title, body, linkUrl: link, files });
+          const result = await editMySubmission({ id: submission.id, title, body, linkUrl: submission.linkUrl ?? "", files });
           if (result.ok) onDone();
           else setError(result.message);
         });
@@ -132,10 +131,6 @@ function EditForm({ submission, onDone }: { submission: TrainingSubmission; onDo
       <div>
         <Label htmlFor={`b-${submission.id}`}>Your response</Label>
         <Textarea id={`b-${submission.id}`} value={body} onChange={(e) => setBody(e.target.value)} rows={6} maxLength={20000} />
-      </div>
-      <div>
-        <Label htmlFor={`l-${submission.id}`}>Link (optional)</Label>
-        <Input id={`l-${submission.id}`} value={link} onChange={(e) => setLink(e.target.value)} placeholder="https://" />
       </div>
       <AttachmentPicker id={`f-${submission.id}`} items={attachments.items} onChange={attachments.setItems} disabled={pending} />
       {error ? <p className="text-sm text-status-failed" role="alert">{error}</p> : null}

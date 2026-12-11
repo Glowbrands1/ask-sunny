@@ -74,7 +74,7 @@ describe("submitting lesson work", () => {
   it("does not notify anyone when nothing was saved", async () => {
     const result = await submitLessonResponse({ lessonId: LESSON_ID, title: "", body: "", linkUrl: "" });
     // Since 7 Dec 2026 a file is a third way to submit, and the message names it.
-    expect(result).toEqual({ ok: false, message: "Write a response, add a link or attach a file." });
+    expect(result).toEqual({ ok: false, message: "Write a response or attach a file." });
     expect(createSubmission).not.toHaveBeenCalled();
     expect(createNotifications).not.toHaveBeenCalled();
   });

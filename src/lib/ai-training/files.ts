@@ -14,7 +14,7 @@ export const AI_TRAINING_MAX_FILES = 5;
 export const AI_TRAINING_FILE_ACCEPT = ".pdf,.docx,.xlsx,.pptx,.png,.jpg,.jpeg";
 export const AI_TRAINING_FILE_HINT = "PDF, Word, Excel, PowerPoint, PNG or JPG, up to 25 MB each, 5 files at most.";
 export const AI_TRAINING_FILE_TYPE_MESSAGE = "Only PDF, Word (docx), Excel (xlsx), PowerPoint (pptx), PNG and JPG files can be attached.";
-export const NOTHING_TO_SUBMIT = "Write a response, add a link or attach a file.";
+export const NOTHING_TO_SUBMIT = "Write a response or attach a file.";
 
 /** One attached file, as a submission keeps it. */
 export interface SubmissionFile {
