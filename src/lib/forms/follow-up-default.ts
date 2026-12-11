@@ -127,8 +127,11 @@ export function followUpDateForNewForm(input: {
    * only the date they stated. See `follow-up-required.ts`.
    */
   managerSetsDate?: boolean;
+  /** FOLLOW_UP_ANSWER_KEEPS_CREATE_ENABLED: the follow-up date the card carried (the one the manager gave in chat). */
+  onCard?: string | null;
 }): string | null {
   if (input.followUpDate) return null;
+  if (input.onCard) return input.onCard;
   const stated = statedFollowUpDate(input.managerWords, input.today);
   if (input.managerSetsDate) return stated;
   return stated ?? defaultFollowUpDate(input.formDate, input.today);
@@ -151,7 +154,13 @@ export function followUpForCard(input: {
    * (`date` null), and any other form says nothing.
    */
   managerSetsDate?: { required: FollowUpRequiredKind | null; employeeName: string | null };
+  /**
+   * FOLLOW_UP_ANSWER_KEEPS_CREATE_ENABLED: the follow-up date the manager gave, read from the turn (`follow-up-answer.ts`).
+   * It is the date as stated, before any reading of the words here.
+   */
+  answered?: string | null;
 }): { date: string | null; line: string } | null {
+  if (input.answered) return { date: input.answered, line: `Follow-up: ${shortDay(input.answered)} (as you said; change it on the form)` };
   if (input.managerSetsDate) {
     const required = input.managerSetsDate.required;
     const stated = required || planPromisesFollowUp(input.managerWords) ? statedFollowUpDate(input.managerWords, input.today) : null;

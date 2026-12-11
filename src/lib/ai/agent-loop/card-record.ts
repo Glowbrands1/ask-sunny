@@ -95,10 +95,21 @@ export interface CardRecord {
    * does not ask again for that date. A date, never a name. Null when none or for an older record.
    */
   readonly sameIncidentChecked?: string | null;
+  /**
+   * FOLLOW_UP_ANSWER_KEEPS_CREATE_ENABLED (port from the sibling app; a manager's Corrective Action chat, 11 Dec 2026): why
+   * the card showed no Create button (the employee, the salon, the form date or what happened was asked), so a later turn
+   * never sends the manager to the button. A reason, never a value. Null when it offered one, or for an older record.
+   */
+  readonly noCreate?: "employee" | "location" | "form_date" | "account" | null;
+  /**
+   * FOLLOW_UP_ANSWER_KEEPS_CREATE_ENABLED: the follow-up date (ISO) the manager gave for this card's person, so the next
+   * card for them keeps it. A date, never a name. Null when none or for an older record.
+   */
+  readonly followUp?: string | null;
 }
 
 /** What a turn writes into `slots.agent_loop.card`. */
-export type CardSlot = Omit<CardRecord, "messageId" | "asked" | "level" | "policyLine" | "payroll" | "payrollAmount" | "accountKey" | "exitType" | "incidentDate" | "salonId" | "onFileOffered" | "sameIncidentChecked"> & { readonly sameIncidentChecked?: string; readonly onFileOffered?: readonly string[]; readonly asked?: readonly string[]; readonly level?: "verbal" | "written"; readonly policyLine?: string; readonly payroll?: "yes" | "no"; readonly payrollAmount?: string; readonly accountKey?: string; readonly exitType?: string; readonly incidentDate?: string; readonly salonId?: string };
+export type CardSlot = Omit<CardRecord, "messageId" | "asked" | "level" | "policyLine" | "payroll" | "payrollAmount" | "accountKey" | "exitType" | "incidentDate" | "salonId" | "onFileOffered" | "sameIncidentChecked" | "noCreate" | "followUp"> & { readonly followUp?: string; readonly noCreate?: "employee" | "location" | "form_date" | "account"; readonly sameIncidentChecked?: string; readonly onFileOffered?: readonly string[]; readonly asked?: readonly string[]; readonly level?: "verbal" | "written"; readonly policyLine?: string; readonly payroll?: "yes" | "no"; readonly payrollAmount?: string; readonly accountKey?: string; readonly exitType?: string; readonly incidentDate?: string; readonly salonId?: string };
 
 function isCardSlot(value: unknown): value is CardSlot {
   const row = value as Partial<CardSlot> | null;
@@ -282,7 +293,7 @@ export async function readLoopRecords(conversationId: string | undefined, userId
       cards: rows.flatMap((row) => {
         const card = row.slots?.agent_loop?.card;
         return isCardSlot(card)
-          ? [{ proposalId: card.proposalId, employeeKey: card.employeeKey ?? null, nameKey: card.nameKey ?? null, templateKey: card.templateKey, templateName: card.templateName ?? null, messageId: row.message_id, questionKey: questionKeyOf(row), asked: Array.isArray(card.asked) ? card.asked.filter((field): field is string => typeof field === "string") : [], level: card.level === "verbal" || card.level === "written" ? card.level : null, policyLine: typeof card.policyLine === "string" ? card.policyLine : null, payroll: card.payroll === "yes" || card.payroll === "no" ? card.payroll : null, payrollAmount: typeof card.payrollAmount === "string" && /^\d+(?:\.\d+)?$/.test(card.payrollAmount) ? card.payrollAmount : null, accountKey: typeof card.accountKey === "string" && /^[0-9a-f]{16}$/.test(card.accountKey) ? card.accountKey : null, exitType: typeof card.exitType === "string" && /^[a-z_]{3,40}$/.test(card.exitType) ? card.exitType : null, incidentDate: typeof card.incidentDate === "string" && /^\d{4}-\d{2}-\d{2}$/.test(card.incidentDate) ? card.incidentDate : null, ...(Array.isArray(card.onFileOffered) ? { onFileOffered: card.onFileOffered.filter((date): date is string => typeof date === "string" && /^\d{4}-\d{2}-\d{2}$/.test(date)).slice(0, 12) } : {}), teamNeedsLocation: card.teamNeedsLocation === true, teamNoSalon: card.teamNoSalon === true, salonId: typeof card.salonId === "string" && /^loc-[A-Za-z0-9-]{1,16}$/.test(card.salonId) ? card.salonId : null, sameIncidentChecked: typeof card.sameIncidentChecked === "string" && /^\d{4}-\d{2}-\d{2}$/.test(card.sameIncidentChecked) ? card.sameIncidentChecked : null }]
+          ? [{ proposalId: card.proposalId, employeeKey: card.employeeKey ?? null, nameKey: card.nameKey ?? null, templateKey: card.templateKey, templateName: card.templateName ?? null, messageId: row.message_id, questionKey: questionKeyOf(row), asked: Array.isArray(card.asked) ? card.asked.filter((field): field is string => typeof field === "string") : [], level: card.level === "verbal" || card.level === "written" ? card.level : null, policyLine: typeof card.policyLine === "string" ? card.policyLine : null, payroll: card.payroll === "yes" || card.payroll === "no" ? card.payroll : null, payrollAmount: typeof card.payrollAmount === "string" && /^\d+(?:\.\d+)?$/.test(card.payrollAmount) ? card.payrollAmount : null, accountKey: typeof card.accountKey === "string" && /^[0-9a-f]{16}$/.test(card.accountKey) ? card.accountKey : null, exitType: typeof card.exitType === "string" && /^[a-z_]{3,40}$/.test(card.exitType) ? card.exitType : null, incidentDate: typeof card.incidentDate === "string" && /^\d{4}-\d{2}-\d{2}$/.test(card.incidentDate) ? card.incidentDate : null, ...(Array.isArray(card.onFileOffered) ? { onFileOffered: card.onFileOffered.filter((date): date is string => typeof date === "string" && /^\d{4}-\d{2}-\d{2}$/.test(date)).slice(0, 12) } : {}), teamNeedsLocation: card.teamNeedsLocation === true, teamNoSalon: card.teamNoSalon === true, salonId: typeof card.salonId === "string" && /^loc-[A-Za-z0-9-]{1,16}$/.test(card.salonId) ? card.salonId : null, sameIncidentChecked: typeof card.sameIncidentChecked === "string" && /^\d{4}-\d{2}-\d{2}$/.test(card.sameIncidentChecked) ? card.sameIncidentChecked : null , noCreate: card.noCreate === "employee" || card.noCreate === "location" || card.noCreate === "form_date" || card.noCreate === "account" ? card.noCreate : null, followUp: typeof card.followUp === "string" && /^\d{4}-\d{2}-\d{2}$/.test(card.followUp) ? card.followUp : null }]
           : [];
       }),
       nameQuestions: rows.flatMap((row) => {

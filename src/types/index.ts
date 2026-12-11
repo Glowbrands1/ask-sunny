@@ -611,6 +611,11 @@ export interface ChatFormSelection {
 
 export interface ChatFormProposal {
   /** Identifies this proposal within the conversation. Not a form instance id. */
+  /**
+   * FOLLOW_UP_ANSWER_KEEPS_CREATE_ENABLED: the follow-up date the manager gave in chat for this card (YYYY-MM-DD), which
+   * Create saves. Absent when none was given: never a default.
+   */
+  followUpDate?: string;
   proposalId: string;
   /** Validated against the published, active template library, server-side. */
   templateKey: string;

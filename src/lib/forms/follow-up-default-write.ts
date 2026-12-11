@@ -29,6 +29,8 @@ export async function applyLoopFollowUpDefault(input: {
   /** The drafted Action Plan, after drafting; absent at Create. */
   actionPlan?: string | null;
   today?: string;
+  /** FOLLOW_UP_ANSWER_KEEPS_CREATE_ENABLED: the follow-up date the loop's card carried (the one the manager gave in chat). */
+  onCard?: string | null;
 }): Promise<DefaultedFollowUp | null> {
   const corrective = input.instance.templateKey === appConfig().formKeys.corrective;
   // The drafter keeps scheduling talk out of a plan the manager did not give it, so their own words count too.
@@ -40,6 +42,7 @@ export async function applyLoopFollowUpDefault(input: {
     today: input.today ?? businessToday(),
     // FOLLOW_UP_DATE_REQUIRED_ENABLED (HR, 9 Dec 2026): the manager puts in the date; only one they stated is set.
     managerSetsDate: followUpDateRequiredEnabled(),
+    ...(input.onCard ? { onCard: input.onCard } : {}),
   });
   if (!date) return null;
   try {
