@@ -2,6 +2,7 @@ import { expect, vi } from "vitest";
 
 import { KEARNEY, STAFF, type ReplayCase, type ReplayContext } from "./cases";
 import { evidenceFrom, lastResult, loopStandIn, type LoopDecision, type LoopView } from "./loop-stand-in";
+import { priorStatedOnlyEnabled } from "@/lib/config/chat-quality-flags";
 
 /**
  * ============================================================================
@@ -42,7 +43,7 @@ async function caOnFile(t: ReplayContext): Promise<void> {
   Object.assign(t.forms().find((row) => row.id === id)!, { status: "finalized", form_date: "2026-10-20" });
 }
 
-type Proposed = { card?: { prior_actions?: string | null } } | null;
+type Proposed = { card?: { prior_actions?: string | null }; facts?: { prior_on_file?: { ask_exactly?: string } } } | null;
 
 /** The live model; at T4 its prior_actions are `t4Prior`. */
 const model = (t4Prior: string) => loopStandIn((view): LoopDecision => {
@@ -58,7 +59,8 @@ const model = (t4Prior: string) => loopStandIn((view): LoopDecision => {
 });
 
 /** The card's Prior actions as the latest propose_form result gave them (the card the manager sees). */
-const priorOf = (stand: { views: LoopView[] }) => (stand.views.flatMap((view) => view.results.filter((result) => result.tool === "propose_form")).at(-1)?.output as Proposed | undefined)?.card?.prior_actions ?? "";
+const lastProposed = (stand: { views: LoopView[] }) => stand.views.flatMap((view) => view.results.filter((result) => result.tool === "propose_form")).at(-1)?.output as Proposed | undefined;
+const priorOf = (stand: { views: LoopView[] }) => lastProposed(stand)?.card?.prior_actions ?? "";
 
 const loopCase = (id: string, title: string, run: (t: ReplayContext) => Promise<void>): ReplayCase => ({
   id,
@@ -91,11 +93,22 @@ export const NOV23_AGENT_LOOP_ADDING_PRIOR_STEP_KEEPS_ON_FILE_CASES: ReplayCase[
     expect(priorOf(stand), "T3's card does not hold the CA on file").toMatch(/finalized — 10\/20\/2026/);
     const reply = await thread.say(T[3]!);
     expect(priorOf(stand), `the signing was not added:\n${reply.content}`).toMatch(/10\/15\/2026/);
-    expect(priorOf(stand), `adding the signing removed the CA on file:\n${reply.content}`).toMatch(/10\/20\/2026/);
+    /*
+     * CHANGED ON PURPOSE (Pau, 7 Dec 2026, decided; PRIOR_STATED_ONLY_ENABLED, on in production since 11 Dec 2026): once
+     * the manager types a prior step, only the typed steps are on the card, and the form on file is asked about once
+     * ("There's also a Verbal CA from 10/20/2026 on file — add it?"), never kept or added unasked. With the flag off, A13
+     * as before: adding the signing keeps the CA on file on the card.
+     */
+    if (priorStatedOnlyEnabled()) {
+      expect(priorOf(stand), `a form on file stayed on the card beside the typed step:\n${reply.content}`).not.toMatch(/10\/20\/2026/);
+      expect(lastProposed(stand)?.facts?.prior_on_file?.ask_exactly ?? "", "the CA on file was neither kept nor offered").toMatch(/10\/20\/2026.*add it\?/);
+    } else {
+      expect(priorOf(stand), `adding the signing removed the CA on file:\n${reply.content}`).toMatch(/10\/20\/2026/);
+    }
     const id = await thread.create();
     const saved = JSON.stringify(t.values(id));
     expect(saved, `the saved form lost the signing:\n${saved}`).toMatch(/10\/15\/2026/);
-    expect(saved, `the saved form lost the CA on file:\n${saved}`).toMatch(/10\/20\/2026/);
+    if (!priorStatedOnlyEnabled()) expect(saved, `the saved form lost the CA on file:\n${saved}`).toMatch(/10\/20\/2026/);
   }),
   loopCase("nov23-a13-control-on-file-step-restated-listed-once", "Control: a step the manager restates with the on-file form's own date (10/20/2026) is that form, listed once", async (t) => {
     const stand = model("Verbal CA — 10/20/2026");
