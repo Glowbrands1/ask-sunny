@@ -1,8 +1,9 @@
 // Ask Sunny only (not copied from the Leadership Hub): an L10 meeting as the chat's AI reads it. See src/features/l10/README.md.
 import { formatValue, hasGoal, isMiss, issueTerm, readDoc, recentlySolved, ROCK_STATUS_LABEL } from "./doc";
 import { pastMeetings, type PastMeeting } from "./past";
+import { sentFromOf, sentToOf } from "./send-issue";
 import { todoDueLabel } from "./todo-due";
-import type { MeetingDoc, RecapRow } from "./types";
+import type { Issue, MeetingDoc, RecapRow } from "./types";
 import { formatCentral } from "./when";
 
 /**
@@ -79,7 +80,7 @@ export function meetingSections(raw: Record<string, unknown> | null | undefined,
   const issues = doc.issues.filter((i) => i && typeof i.title === "string");
   const openIssues = issues.filter((i) => !i.resolved);
   const issueLine = (i: (typeof issues)[number]) =>
-    `${i.priority ? "! " : ""}${clip(i.title)}${i.owner ? ` (owner ${i.owner})` : ""}${str(i.notes).trim() ? ` — notes: ${clip(str(i.notes), 200)}` : ""}`;
+    `${i.priority ? "! " : ""}${clip(i.title)}${i.owner ? ` (owner ${i.owner})` : ""}${sentNote(i)}${str(i.notes).trim() ? ` — notes: ${clip(str(i.notes), 200)}` : ""}`;
   const short = openIssues.filter((i) => issueTerm(i) === "short").map((i) => `Short-term: ${issueLine(i)}`);
   const long = openIssues.filter((i) => issueTerm(i) === "long").map((i) => `Long-term: ${issueLine(i)}`);
   const solved = recentlySolved(issues).map((i) => `${clip(i.title)}${i.owner ? ` (owner ${i.owner})` : ""}${i.resolvedAt ? `, solved ${formatCentral(i.resolvedAt)}` : ""}`);
@@ -169,3 +170,10 @@ export type MeetingContentRead =
   | { state: "ok"; part: "history"; rows: MeetingVersionRow[] }
   /** One saved version's document (the Meeting version page). null: the Hub has no such version. */
   | { state: "ok"; part: "version"; version: number; doc: Record<string, unknown> | null };
+
+/** "Send to meeting" (send-issue.ts): " (sent from STC DM L10)", " (sent to STC SD L10)", or nothing. */
+function sentNote(i: Issue): string {
+  const from = sentFromOf(i);
+  const to = sentToOf(i).map((t) => t.meetingName);
+  return `${from ? ` (sent from ${from.meetingName})` : ""}${to.length ? ` (sent to ${to.join(", ")})` : ""}`;
+}
