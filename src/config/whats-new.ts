@@ -88,7 +88,7 @@ export const WHATS_NEW: readonly WhatsNewRelease[] = [
   {
     // Live in production on 11 Dec 2026 (OFFER_PAY_BOXES_ENABLED on; owner: "switch on", HR meeting 9 Dec).
     date: "2026-12-11",
-    summary: "Offer letters have two pay boxes, hourly or annual, so the pay always prints correctly.",
+    summary: "Offer letters have two pay boxes, hourly or annual, so the pay always prints correctly; MSB CAs ask for the month and year.",
     entries: [
       {
         tag: "Improved",
@@ -96,6 +96,14 @@ export const WHATS_NEW: readonly WhatsNewRelease[] = [
         before: "An offer letter had one pay line, and an amount like $45,000 could print without saying per hour or per year.",
         now: "An offer letter has two boxes: \"Hourly pay ($ per hour)\" and \"Annual salary ($ per year)\". Fill in one, with the amount only; the letter prints \"$16.50 per hour\" or \"$45,000 per year\". If you tell Sunny an amount without saying per hour or per year, Sunny asks which before writing it.",
         howToUse: "On the offer letter, type the amount in the box that applies and leave the other empty, or tell Sunny \"the pay is $16.50 per hour\".",
+      },
+      {
+        // Live in production on 11 Dec 2026 (MSB_MONTH_YEAR_ASKED_ENABLED on; HR meeting 9 Dec).
+        tag: "Improved",
+        title: "MSB CAs say which month and year",
+        before: "An MSB CA's Observed line filled in the month before the form's date for you.",
+        now: "An MSB CA's Observed line starts \"For the month of ___ and year ___\", so every MSB CA records the timeframe of the measured performance. Sunny asks you for the month and year first, and the form cannot be finalized or sent for approval until both are filled in.",
+        howToUse: "Tell Sunny the month and year when you ask for the MSB CA (\"MSB CA for Jane, November 2026\"), or type them over the blanks on the form.",
       },
     ],
   },
