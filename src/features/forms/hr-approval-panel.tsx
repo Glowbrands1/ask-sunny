@@ -41,6 +41,48 @@ export interface HrApprovalPanelView {
   /** Pending, but HR approval is off or nobody can approve: the creator may finalize it themselves. */
   released?: boolean;
   history: { action: string; by: string; note: string | null; at: string }[];
+  /**
+   * CA_LEVEL_CHECK_ENABLED (HR meeting, 9 Dec 2026): on a Corrective Action, the person's earlier steps on HR's tracking
+   * sheet and on file, and a flag when this form's level is not above them (`ca-level-check.ts`). HR only.
+   */
+  levelCheck?: {
+    flag: string | null;
+    summary: string;
+    earlier: readonly { level: string; dateText: string | null; source: "hr_sheet" | "on_file"; what: string | null; counted: boolean }[];
+  };
+}
+
+const STEP_LABEL: Record<string, string> = {
+  coaching: "Coaching",
+  verbal: "Verbal Warning",
+  written: "Written Warning",
+  final: "Final Written Warning",
+  termination: "Termination",
+};
+
+/** The level check, on HR's panel: the flag first, then every earlier step and where it was found. */
+function LevelCheck({ check }: { check: NonNullable<HrApprovalPanelView["levelCheck"]> }) {
+  return (
+    <div className="mt-2" data-testid="hr-level-check">
+      <Notice tone={check.flag ? "attention" : "neutral"} title={check.flag ? "Check the level" : "Earlier steps"}>
+        <p>{check.summary}</p>
+        {check.earlier.length > 0 ? (
+          <ul className="mt-1.5 space-y-0.5 text-xs">
+            {check.earlier.map((step, index) => (
+              <li key={`${step.source}-${step.dateText}-${index}`} className={step.counted ? "" : "text-subtle-foreground"}>
+                {STEP_LABEL[step.level] ?? step.level}
+                {step.dateText ? ` · ${step.dateText}` : ""}
+                {` · ${step.source === "hr_sheet" ? "HR's tracking sheet" : "on file"}`}
+                {step.what && step.source === "hr_sheet" ? ` · ${step.what}` : ""}
+                {step.counted ? "" : " (not counted: older than 12 months, undated or a coaching)"}
+              </li>
+            ))}
+          </ul>
+        ) : null}
+        <p className="mt-1.5 text-xs text-subtle-foreground">A suggestion from the steps: you decide the level. Nothing on the form was changed.</p>
+      </Notice>
+    </div>
+  );
 }
 
 const ACTION_WORDS: Record<string, string> = {
@@ -124,6 +166,8 @@ export function HrApprovalPanel({
           </Badge>
         ) : null}
       </div>
+
+      {view.levelCheck ? <LevelCheck check={view.levelCheck} /> : null}
 
       {view.history.length > 0 ? (
         <ol className="mt-2 space-y-1.5 text-xs">
