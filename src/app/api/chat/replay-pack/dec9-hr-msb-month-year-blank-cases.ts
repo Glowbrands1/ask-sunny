@@ -20,7 +20,6 @@ import { lastResult, loopStandIn, type LoopDecision, type LoopView } from "./loo
  */
 const REPORT = `HR, 9 Dec 2026: "if the template for the must-see behavior CA would always start with Like a blank. You know, for the month of blank and year blank"; invented employee`;
 const FLAG = "MSB_MONTH_YEAR_ASKED_ENABLED";
-const OPEN = { open: `${FLAG} is off in production: the Observed line names the month before the form's date, and the month and year are never asked.` };
 const ASKED = "MSB CA for Remy Calder. PPTA final 8 co avg 12. LPSVA final 7 co avg 11. UPTA final 9 co avg 14. Spa final 6% company average 14%.";
 /** What a drafter does unprompted: works the month out from the form's date. Never kept with the flag on. */
 const DRAFTED = "Observed: For November 2026, Remy was below the company average.\n\nExpectation: Remy meets the company average.\n\nGoing Forward: Remy follows the Must See Behaviors.";
@@ -69,7 +68,8 @@ export const DEC9_HR_MSB_MONTH_YEAR_CASES: ReplayCase[] = [
     id: "dec9-hr-msb-month-year-asked-first",
     title: `"${ASKED}": the card asks the month and year first, and its Observed line reads "For the month of ___ and year ___", never the month before the form's date`,
     report: REPORT,
-    status: OPEN,
+    // Changed on purpose: was open in production; MSB_MONTH_YEAR_ASKED_ENABLED is on there since 11 Dec 2026 (owner: "finish this end to end").
+    status: "fixed",
     fixFlags: [FLAG],
     async run(t) {
       await start(t);
@@ -88,7 +88,8 @@ export const DEC9_HR_MSB_MONTH_YEAR_CASES: ReplayCase[] = [
     id: "dec9-hr-msb-month-year-answer-fills-the-blanks",
     title: `"${ASKED}", then "November 2026", then Create: Observed reads "For the month of November and year 2026", whatever month the drafter wrote`,
     report: REPORT,
-    status: OPEN,
+    // Changed on purpose: was open in production; MSB_MONTH_YEAR_ASKED_ENABLED is on there since 11 Dec 2026 (owner: "finish this end to end").
+    status: "fixed",
     fixFlags: [FLAG],
     async run(t) {
       await start(t);
@@ -108,7 +109,8 @@ export const DEC9_HR_MSB_MONTH_YEAR_CASES: ReplayCase[] = [
     id: "dec9-hr-msb-month-year-blank-until-given",
     title: `"${ASKED}", then Create with no month given: the form keeps "For the month of ___ and year ___", and the drafter's "For November 2026" is not saved`,
     report: REPORT,
-    status: OPEN,
+    // Changed on purpose: was open in production; MSB_MONTH_YEAR_ASKED_ENABLED is on there since 11 Dec 2026 (owner: "finish this end to end").
+    status: "fixed",
     fixFlags: [FLAG],
     async run(t) {
       await start(t);
