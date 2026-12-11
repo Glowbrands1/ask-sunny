@@ -18,6 +18,19 @@ import {
   PAYROLL_DEDUCT_OPTIONS,
 } from "./payroll-deduct";
 import { CA_ACTION_PLAN_CLOSING } from "./required-closing";
+import {
+  MONTH_NAMES,
+  MSB_MONTH_YEAR_KEY,
+  NO_MONTH_YEAR,
+  firstMonthYear,
+  monthYearComplete,
+  monthYearFromManagerWords,
+  monthYearOpening,
+  monthYearQuestion,
+  msbMonthYearAskedEnabled,
+  readMonthYearOpening,
+  type MsbMonthYear,
+} from "./msb-month-year";
 
 /**
  * ============================================================================
@@ -307,11 +320,6 @@ export function metricComparisons(
   return rows;
 }
 
-const MONTH_NAMES = [
-  "January", "February", "March", "April", "May", "June",
-  "July", "August", "September", "October", "November", "December",
-] as const;
-
 /** The calendar month before `iso` (`YYYY-MM-DD`), or null when it is not a date. */
 export function previousCalendarMonth(iso: string | null | undefined): { year: number; month: number; label: string } | null {
   const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec((iso ?? "").trim());
@@ -373,20 +381,54 @@ export function msbObservedSentence(monthLabel: string, employeeName: string, me
   return `Observed: For ${month}, ${name} was below the company average on ${list}.`;
 }
 
-/** That sentence from the form's date, name and below-average flags. */
+/**
+ * MSB_MONTH_YEAR_ASKED_ENABLED (HR, 9 Dec 2026): "Observed: For the month of November and year 2026, Quinn Harlow was
+ * below the company average on PPTA, LPSVA and Spa %.", with "___" for a month or year nobody has given. Null until the
+ * name and at least one metric below Co. Avg are known.
+ */
+export function msbObservedMonthYearSentence(value: MsbMonthYear, employeeName: string, metricLabels: readonly string[]): string | null {
+  const name = employeeName.trim().replace(/\s+/g, " ");
+  const list = joinMetricLabels(metricLabels);
+  if (name === "" || list === "") return null;
+  return `Observed: ${monthYearOpening(value)}, ${name} was below the company average on ${list}.`;
+}
+
+/**
+ * That sentence from the form's date, name and below-average flags. With `monthYear` (MSB_MONTH_YEAR_ASKED_ENABLED),
+ * the month and year are those given, blanks included, and never the form's date.
+ */
 export function msbObservedSentenceFromValues(
   document: FormDocument,
   variantKey: string | null,
   values: Readonly<Record<string, string | null | undefined>>,
   formDate?: string | null,
+  monthYear?: MsbMonthYear,
 ): string | null {
-  const month = msbMetricsMonthLabel(document, variantKey, values, formDate);
   const name = typeof values.employee_name === "string" ? values.employee_name : "";
   const labels = metricComparisons(document, variantKey, values)
     .filter((row) => row.below === true)
     .map((row) => row.label);
+  if (monthYear) return msbObservedMonthYearSentence(monthYear, name, labels);
+  const month = msbMetricsMonthLabel(document, variantKey, values, formDate);
   if (!month) return null;
   return msbObservedSentence(month, name, labels);
+}
+
+/** The month and year on an Observation's Observed line ("For the month of … and year …," or "For November 2026,"). */
+export function monthYearOnObserved(observation: string | null | undefined): MsbMonthYear | null {
+  return readMonthYearOpening(observedSectionBody(observation ?? ""))?.value ?? null;
+}
+
+/**
+ * MSB_MONTH_YEAR_ASKED_ENABLED: the Observation with its Observed line opening "For the month of <M> and year <Y>,",
+ * the month and year being `value` (blanks for what is not given). A month or year already written there (the AI's,
+ * or the 4 Dec "For November 2026,") is replaced; the rest of the line, Expectation and Going Forward are kept.
+ */
+export function withMonthYearOnObserved(observation: string, value: MsbMonthYear): string {
+  const body = observedSectionBody(observation);
+  const rest = readMonthYearOpening(body)?.rest ?? body;
+  const line = rest === "" ? `Observed: ${monthYearOpening(value)},` : `Observed: ${monthYearOpening(value)}, ${rest}`;
+  return setObservedSection(observation, line);
 }
 
 const OBSERVED_HEADING = /^(?:Observed:|Expectation:|Going Forward:|Next step:)/i;
@@ -437,13 +479,21 @@ export function refreshMsbObserved<T extends { values: Record<string, string> }>
   previous: T,
   next: T,
   formDate?: string | null,
+  options: { monthYearAsked?: boolean } = {},
 ): T {
   if (!isMsbCaDocument(document, variantKey)) return next;
   if ((previous.values.observation ?? "") !== (next.values.observation ?? "")) return next;
-  const before = msbObservedSentenceFromValues(document, variantKey, previous.values, formDate ?? previous.values.form_date);
-  const after = msbObservedSentenceFromValues(document, variantKey, next.values, formDate ?? next.values.form_date);
+  /*
+   * MSB_MONTH_YEAR_ASKED_ENABLED (the server tells the card): the month and year are the ones on the Observed line,
+   * blanks included, never the form's date. Only the metrics part of the sentence follows the figures.
+   */
+  const asked = options.monthYearAsked === true ? (monthYearOnObserved(next.values.observation) ?? NO_MONTH_YEAR) : undefined;
+  const before = msbObservedSentenceFromValues(document, variantKey, previous.values, formDate ?? previous.values.form_date, asked);
+  const after = msbObservedSentenceFromValues(document, variantKey, next.values, formDate ?? next.values.form_date, asked);
   if (!after) return next;
-  const body = observedSectionBody(next.values.observation ?? "");
+  const fullBody = observedSectionBody(next.values.observation ?? "");
+  // The opening alone ("For the month of ___ and year ___,") is still an empty Observed line.
+  const body = asked && readMonthYearOpening(fullBody)?.rest === "" ? "" : fullBody;
   const previousBody = before ? observedSectionBody(before) : null;
   if (body !== "" && body !== previousBody) return next;
   if (body === previousBody && after === before) return next;
@@ -460,19 +510,40 @@ export function withMsbObservedDraft(
   document: FormDocument,
   variantKey: string | null,
   values: Record<string, string>,
-  context: { formDate?: string | null; employeeName?: string | null; stored?: Readonly<Record<string, string>> },
+  context: {
+    formDate?: string | null;
+    employeeName?: string | null;
+    stored?: Readonly<Record<string, string>>;
+    /** MSB_MONTH_YEAR_ASKED_ENABLED: the month and year the manager gave (default: those on the stored Observed line). */
+    monthYear?: MsbMonthYear;
+    /** Defaults to MSB_MONTH_YEAR_ASKED_ENABLED. */
+    monthYearAsked?: boolean;
+  },
 ): Record<string, string> {
   if (!isMsbCaDocument(document, variantKey)) return values;
   const merged: Record<string, string> = { ...(context.stored ?? {}), ...values };
   if (context.employeeName && context.employeeName.trim() !== "") merged.employee_name = context.employeeName.trim();
-  const line = msbObservedSentenceFromValues(document, variantKey, merged, context.formDate ?? merged.form_date);
+  /*
+   * MSB_MONTH_YEAR_ASKED_ENABLED (HR, 9 Dec 2026): never the month before the form's date, and never a month the AI
+   * wrote: the manager's (given here, or already on the stored Observed line), else "___".
+   */
+  const asked = (context.monthYearAsked ?? msbMonthYearAskedEnabled())
+    ? firstMonthYear(context.monthYear, monthYearOnObserved(context.stored?.observation))
+    : undefined;
+  const line = msbObservedSentenceFromValues(document, variantKey, merged, context.formDate ?? merged.form_date, asked);
   /*
    * The approved sentence replaces Observed only once the month, the name and
    * a metric below Co. Avg are known. Until then the account stays: wiping it
    * saved a blank Observation (replay nov4-mgr-4, "underperformance in the
    * month of October").
    */
-  if (!line) return values;
+  if (!line) {
+    // Asked, and no sentence yet: the account stays, opening with the month and year (blanks until given).
+    if (asked && typeof values.observation === "string" && values.observation.trim() !== "") {
+      return { ...values, observation: withMonthYearOnObserved(values.observation, asked) };
+    }
+    return values;
+  }
   return { ...values, observation: setObservedSection(values.observation ?? "", line) };
 }
 
@@ -587,9 +658,15 @@ const MONTH_WORD =
 export function msbCaAskExactly(
   stillNeeded: readonly { key: string }[],
   formDate: string | null | undefined,
+  monthYear: MsbMonthYear = NO_MONTH_YEAR,
 ): string | null {
   const needed = new Set(stillNeeded.map((row) => row.key));
   const questions: string[] = [];
+  // MSB_MONTH_YEAR_ASKED_ENABLED: the timeframe of the measured performance comes first (HR, 9 Dec 2026).
+  if (needed.has(MSB_MONTH_YEAR_KEY)) {
+    const question = monthYearQuestion(monthYear);
+    if (question) questions.push(question);
+  }
   if (needed.has(PRIOR_MONTH_COACHINGS_KEY)) {
     const previous = previousCalendarMonth(formDate);
     const when = previous ? previous.label : "the previous month";
@@ -633,11 +710,24 @@ export function msbCaSubmissionIssue(
   variantKey: string | null,
   values: readonly MsbSubmissionRow[],
   formDate: string | null | undefined,
+  options: { monthYearAsked?: boolean } = {},
 ): MsbSubmissionIssue | null {
   if (!isMsbCaDocument(document, variantKey)) return null;
   const text = new Map(values.map((row) => [row.fieldKey, row.value ?? ""]));
   const parts: string[] = [];
   const fields: { key: string; label: string }[] = [];
+
+  /*
+   * MSB_MONTH_YEAR_ASKED_ENABLED (HR, 9 Dec 2026): "So we know what the timeframe was for this measured performance."
+   * The Observed line needs the month and the year. A form already written "For November 2026," has both.
+   */
+  if (options.monthYearAsked ?? msbMonthYearAskedEnabled()) {
+    const given = monthYearOnObserved(text.get("observation"));
+    if (!monthYearComplete(given)) {
+      fields.push({ key: "observation", label: "Observation of Offense" });
+      parts.push(`The Observed line needs the month and year of this measured performance: "${monthYearOpening(given ?? NO_MONTH_YEAR)}".`);
+    }
+  }
 
   const coaching = text.get(PRIOR_MONTH_COACHINGS_KEY) ?? "";
   const dated = previousMonthCoachingDates(coaching, formDate ?? "");
@@ -933,6 +1023,8 @@ export interface MsbCaFromRequest {
   readonly scores: MsbScoreRow[];
   /** The one question to ask, in order, or null when nothing is still blank. */
   readonly askExactly: string | null;
+  /** MSB_MONTH_YEAR_ASKED_ENABLED: the month and year in the manager's words (null each until said). Absent when off. */
+  readonly monthYear?: MsbMonthYear;
 }
 
 function toSignedIso(raw: string, formDate: string | null | undefined): string | null {
@@ -995,11 +1087,18 @@ export function readMsbCaFromManagerWords(
   formDate?: string | null,
   employeeName?: string | null,
   priorOnFile: readonly PriorMsbCaRow[] = [],
+  options: { monthYearAsked?: boolean } = {},
 ): MsbCaFromRequest {
   const fields = fieldsForVariant(document, null);
   const values: Record<string, string> = {};
   const checked: Record<string, string[]> = {};
   const stillNeeded: { key: string; label: string }[] = [];
+
+  // MSB_MONTH_YEAR_ASKED_ENABLED: the month and year are the manager's to give, and asked first while blank.
+  const monthYear = (options.monthYearAsked ?? msbMonthYearAskedEnabled()) ? monthYearFromManagerWords(text) : undefined;
+  if (monthYear && !monthYearComplete(monthYear)) {
+    stillNeeded.push({ key: MSB_MONTH_YEAR_KEY, label: "Month and year of the measured performance" });
+  }
 
   const coaching = fields.find((field) => field.key === PRIOR_MONTH_COACHINGS_KEY);
   if (coaching) {
@@ -1047,9 +1146,16 @@ export function readMsbCaFromManagerWords(
     document,
     null,
     { ...values, ...(name ? { employee_name: name } : {}) },
-    { formDate, employeeName: name },
+    { formDate, employeeName: name, monthYearAsked: monthYear !== undefined, ...(monthYear ? { monthYear } : {}) },
   );
   if (drafted.observation && drafted.observation !== values.observation) values.observation = drafted.observation;
 
-  return { values, checked, stillNeeded, scores, askExactly: msbCaAskExactly(stillNeeded, formDate) };
+  return {
+    values,
+    checked,
+    stillNeeded,
+    scores,
+    askExactly: msbCaAskExactly(stillNeeded, formDate, monthYear),
+    ...(monthYear ? { monthYear } : {}),
+  };
 }

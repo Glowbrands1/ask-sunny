@@ -2,6 +2,8 @@ import { NextResponse } from "next/server";
 
 import { cardChangePlanRebuildEnabled, followUpDateRequiredEnabled } from "@/lib/config/chat-quality-flags";
 import { followUpRequiredHint, followUpRequiredKind } from "@/lib/forms/follow-up-required";
+import { MSB_CA_TEMPLATE_KEY } from "@/lib/forms/msb-ca";
+import { msbMonthYearAskedEnabled } from "@/lib/forms/msb-month-year";
 import { syncCorrectiveActionPlan } from "@/lib/forms/ca-action-plan-sync";
 import { PAYROLL_AMOUNT_KEY } from "@/lib/forms/payroll-amount-field";
 import { errorResponse } from "@/lib/api/respond";
@@ -92,6 +94,7 @@ export async function GET(request: Request, context: { params: Promise<{ id: str
       ...(hrApproval ? { hrApproval } : {}),
       ...(finalizeToHr ? { finalizeToHr: true } : {}),
       ...followUpRequiredView(loaded.instance),
+      ...msbMonthYearView(loaded.instance),
     };
     // CARD_CHANGE_PLAN_REBUILD_ENABLED: the Change something panel offers the Payroll deduction amount.
     return NextResponse.json(cardChangePlanRebuildEnabled() ? { ...withHr, cardChangeAmount: true } : withHr);
@@ -111,6 +114,14 @@ function followUpRequiredView(instance: { templateKey: string; layoutFamily?: st
   if (!followUpDateRequiredEnabled() || instance.status !== "draft") return {};
   const kind = followUpRequiredKind(instance);
   return kind ? { followUpRequired: { hint: followUpRequiredHint(kind, instance.employeeName) } } : {};
+}
+
+/**
+ * MSB_MONTH_YEAR_ASKED_ENABLED (HR, 9 Dec 2026): an MSB CA's card keeps "For the month of ___ and year ___" on Observed
+ * while the manager types the scores, never the month before the form's date (`refreshMsbObserved`).
+ */
+function msbMonthYearView(instance: { templateKey: string }) {
+  return msbMonthYearAskedEnabled() && instance.templateKey === MSB_CA_TEMPLATE_KEY ? { msbMonthYearAsked: true } : {};
 }
 
 export async function PATCH(request: Request, context: { params: Promise<{ id: string }> }) {
