@@ -2,8 +2,6 @@ import { shiftDays, weekdayOf } from "@/lib/business-date";
 import { followUpDatesByRules } from "@/lib/ai/edit-date-rules";
 import { datesInText } from "@/lib/forms/form-date-answer";
 import { followUpAskLine, type FollowUpRequiredKind } from "@/lib/forms/follow-up-required";
-import { withYearlessDatesWritten } from "@/lib/forms/late-open";
-import { nextShiftIsFollowUpEnabled } from "@/lib/config/chat-quality-flags";
 
 /**
  * ============================================================================
@@ -81,36 +79,7 @@ export function statedFollowUpDate(text: string, today: string): string | null {
   const dated = followUpDatesByRules(text ?? "", today);
   if (dated.length === 1) return dated[0]!;
   if (dated.length > 1) return null;
-  return weekdayAfterFollowUpWord(text ?? "", today) ?? (nextShiftIsFollowUpEnabled() ? nextShiftDate(text ?? "", today) : null);
-}
-
-/**
- * "her next shift is", "next scheduled shift: ", "his next shift will be on": the words a manager answers the card's
- * "enter <first name>'s next scheduled shift" with. Up to 30 characters of the same clause may follow before the date.
- */
-export const NEXT_SHIFT_CUE = /\bnext\s+(?:scheduled\s+)?(?:shift|work\s*day|scheduled\s+day)\b/i;
-
-/**
- * NEXT_SHIFT_IS_FOLLOW_UP_ENABLED (port from the sibling app; its silent-failure scan, 11 Dec 2026): "her next shift is sunday  dec 13" answers the
- * card's "Follow-up date: not set — enter <first name>'s next scheduled shift." The day the manager gives as the person's next
- * (scheduled) shift, today or later, is the follow-up date HR asked for (HR, 9 Dec 2026: "select that employee's next
- * shift, and … use that as the follow-up date"). A calendar date in that clause wins over a weekday ("sunday dec 13" is
- * Dec 13); a weekday alone is the first one from today; "today" and "tomorrow" count. Two different dates, or a day
- * before today ("her next shift was 12/5"), is no answer.
- */
-export function nextShiftDate(text: string, today: string): string | null {
-  const cue = NEXT_SHIFT_CUE.exec(text ?? "");
-  if (!cue) return null;
-  const clause = /^[^.!?\n;]*/.exec(text.slice(cue.index + cue[0].length))?.[0] ?? "";
-  const dates = [...new Set(datesInText(withYearlessDatesWritten(clause, today), today).map((found) => found.iso))];
-  if (dates.length > 1) return null;
-  if (dates.length === 1) return dates[0]! >= today ? dates[0]! : null;
-  if (/\btoday\b/i.test(clause)) return today;
-  if (/\btomorrow\b/i.test(clause)) return shiftDays(today, 1);
-  const match = /\b(sun|mon|tues?|wed(?:nes)?|thu(?:rs?)?|fri|sat(?:ur)?)(?:day)?\b/i.exec(clause);
-  if (!match) return null;
-  const want = WEEKDAYS.findIndex((day) => day.startsWith(match[1]!.toLowerCase().slice(0, 3)));
-  return want < 0 ? null : shiftDays(today, (want - weekdayOf(today) + 7) % 7);
+  return weekdayAfterFollowUpWord(text ?? "", today);
 }
 
 /** "change / move / set / push / reschedule … the follow up …", or "the follow-up date is …". */
@@ -158,8 +127,11 @@ export function followUpDateForNewForm(input: {
    * only the date they stated. See `follow-up-required.ts`.
    */
   managerSetsDate?: boolean;
+  /** FOLLOW_UP_ANSWER_KEEPS_CREATE_ENABLED: the follow-up date the card carried (the one the manager gave in chat). */
+  onCard?: string | null;
 }): string | null {
   if (input.followUpDate) return null;
+  if (input.onCard) return input.onCard;
   const stated = statedFollowUpDate(input.managerWords, input.today);
   if (input.managerSetsDate) return stated;
   return stated ?? defaultFollowUpDate(input.formDate, input.today);
@@ -182,7 +154,13 @@ export function followUpForCard(input: {
    * (`date` null), and any other form says nothing.
    */
   managerSetsDate?: { required: FollowUpRequiredKind | null; employeeName: string | null };
+  /**
+   * FOLLOW_UP_ANSWER_KEEPS_CREATE_ENABLED: the follow-up date the manager gave, read from the turn (`follow-up-answer.ts`).
+   * It is the date as stated, before any reading of the words here.
+   */
+  answered?: string | null;
 }): { date: string | null; line: string } | null {
+  if (input.answered) return { date: input.answered, line: `Follow-up: ${shortDay(input.answered)} (as you said; change it on the form)` };
   if (input.managerSetsDate) {
     const required = input.managerSetsDate.required;
     const stated = required || planPromisesFollowUp(input.managerWords) ? statedFollowUpDate(input.managerWords, input.today) : null;

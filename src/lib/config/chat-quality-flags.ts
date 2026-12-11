@@ -5757,17 +5757,22 @@ export function followUpDateRequiredEnabled(): boolean {
 }
 
 /**
- * NEXT_SHIFT_IS_FOLLOW_UP_ENABLED (port from the sibling app; its silent-failure scan, 11 Dec 2026; default off; QA flips
- * it; same flag in both apps). A Corrective Action card asked "Follow-up date: not set — enter <first name>'s next
- * scheduled shift." The manager answered with the person's next shift and its date: the date went into the Observation,
- * the card asked for the follow-up date again, and the date was read as a second incident date, so the card lost its form
- * date and its Create button while the reply still said "press Create"; "there is no create draft button for me to press"
- * got "scroll down … try refreshing". On: a date the manager gives as the person's next (scheduled) shift, today or later,
- * is the stated follow-up date, as "follow up 12/13" is (`follow-up-default.ts` statedFollowUpDate); a follow-up or
- * next-shift date is never one of the incident's dates (`agent-loop/tools.ts` incidentDates); and a ready card that offers
- * no Create button says why and what to ask (`create_not_offered`), so the reply never sends the manager to a button that
- * is not there. Off, as before.
+ * FOLLOW_UP_ANSWER_KEEPS_CREATE_ENABLED (port from the sibling app; a manager's Corrective Action chat, 10–11 Dec 2026;
+ * default off; QA flips it; same flag in both apps). The card asked "Follow-up date: not set — enter <first name>'s next
+ * scheduled shift." and the manager answered with the person's next shift and its date: the date was not taken as the
+ * follow-up date but read as an incident date, which reopened the form date, cleared it and hid the Create draft button,
+ * while the replies kept saying "press Create"; "Create a form from this conversation" after two plain replies did not
+ * recover the card. On:
+ * - the follow-up date the manager gives is the card's (`follow-up-answer.ts`): the model's reading of the turn, checked
+ *   against the manager's quoted words (follow_up_date with follow_up_evidence), or, from the context, a single day after
+ *   today in the answer to the card's follow-up question (an incident is never after today); it is kept on later cards for
+ *   the person, saved by Create, and never one of the incident's dates. No date is ever filled in that the manager did
+ *   not give;
+ * - a ready card with no Create button says what it waits for (create_not_offered), the card record keeps why, and a reply
+ *   with no Create button on screen never sends the manager to it (`no-create-reply.ts`);
+ * - "Create a form from this conversation" finds this chat's latest card not yet created, not only the last reply's.
+ * Off, as before.
  */
-export function nextShiftIsFollowUpEnabled(): boolean {
-  return envFlag("NEXT_SHIFT_IS_FOLLOW_UP_ENABLED");
+export function followUpAnswerKeepsCreateEnabled(): boolean {
+  return envFlag("FOLLOW_UP_ANSWER_KEEPS_CREATE_ENABLED");
 }

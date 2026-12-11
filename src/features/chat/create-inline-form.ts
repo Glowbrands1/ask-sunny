@@ -233,6 +233,8 @@ export async function createInlineForm({
        */
       ...(proposal.warningLevel ? { warningLevel: proposal.warningLevel } : proposal.loopTermination ? { warningLevel: "termination" } : {}),
       ...(proposal.fromAgentLoop ? { fromAgentLoop: true } : {}),
+      /* FOLLOW_UP_ANSWER_KEEPS_CREATE_ENABLED: the follow-up date the manager gave in chat; the route saves it only with the flag on. */
+      ...(proposal.fromAgentLoop && proposal.followUpDate ? { followUpDate: proposal.followUpDate } : {}),
       /* The loop's exit card: how the person left and the manager's words for it (a real manager's exit form, 20 Nov 2026). */
       ...(proposal.fromAgentLoop && proposal.exitHow && proposal.exitHowQuote ? { exitHow: proposal.exitHow, exitHowQuote: proposal.exitHowQuote } : {}),
       /* The loop's exit card: how the person resigned and the manager's words for it (port from Ask Bubbles #1021, U26); checked again by the route. */
