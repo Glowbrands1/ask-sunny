@@ -28,6 +28,7 @@ import {
   commentOnHrApproval,
   decideHrApproval,
   finalizeGoesToHr,
+  finalizeIsHrApproval,
   HrApprovalError,
   hrApprovalViewFor,
   mayEditWhileWithHr,
@@ -87,12 +88,15 @@ export async function GET(request: Request, context: { params: Promise<{ id: str
      * every other reader. `finalizeToHr` tells the card to label its button "Finalize and send for approval".
      */
     const hrApproval = await hrApprovalViewFor(actor, loaded.instance);
+    // HR's Finalize on someone else's form waiting for HR or sent back is HR's Approve (11 Dec 2026): the card says so.
+    const finalizeApproves = finalizeIsHrApproval(actor, loaded.instance);
     const finalizeToHr = await finalizeGoesToHr(actor, loaded.instance).catch(() => false);
     // The approval columns only for those who may read HR's decision (`redactHrApproval`).
     const withHr = {
       ...redactLoadedHrApproval(actor, loaded),
       ...(hrApproval ? { hrApproval } : {}),
       ...(finalizeToHr ? { finalizeToHr: true } : {}),
+      ...(finalizeApproves ? { finalizeApproves: true } : {}),
       ...followUpRequiredView(loaded.instance),
       ...msbMonthYearView(loaded.instance),
     };
@@ -217,9 +221,18 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
 
     if (body?.action === "finalize") {
       /*
+       * HR'S FINALIZE IS HR'S APPROVE (port from Ask Bubbles; HR, 11 Dec 2026: "I finalized a CA for <P> and it will not
+       * let me approve"): on someone else's form waiting for HR or sent back by HR, HR's Finalize used to finalize it
+       * past approval and clear its state. Now it is the Approve: recorded as approved by HR, the manager told.
+       */
+      if (finalizeIsHrApproval(actor, loaded.instance)) {
+        const instance = await decideHrApproval(id, actor, "approve", null, { followUpDate: body.followUpDate ?? null });
+        return NextResponse.json({ instance: redactHrApproval(actor, instance), hrApproval: await hrApprovalViewFor(actor, instance), approvedByHr: true });
+      }
+      /*
        * HR APPROVAL (FORMS_HR_APPROVAL_ENABLED): every form but the two coaching forms is sent to HR instead of being
        * finalized — the same checks first, so a blank required field or an unacknowledged policy is still refused
-       * while the manager can fix it. HR's own forms finalize as before.
+       * while the manager can fix it. HR's own forms are sent too (owner, 11 Dec 2026), and HR approves them.
        */
       if (await finalizeGoesToHr(actor, loaded.instance)) {
         const instance = await sendForHrApproval(

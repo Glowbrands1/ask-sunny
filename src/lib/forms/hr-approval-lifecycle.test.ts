@@ -135,7 +135,7 @@ describe("the chat's edit of a form waiting for HR", () => {
 });
 
 describe("which Finalize goes to HR", () => {
-  it("a manager's Policy Review does; their Coaching Form does not; HR's own form does not; with no approver, or off, nothing does", async () => {
+  it("a manager's Policy Review does; their Coaching Form does not; HR's own form does too; with no approver, or off, nothing does", async () => {
     const instance = await policyReview();
     expect(await finalizeGoesToHr(manager, instance)).toBe(true);
     const coaching = await createInstance({
@@ -143,7 +143,11 @@ describe("which Finalize goes to HR", () => {
       locationId: "loc-wornall", locationName: "KC Wornall", createdBy: CREATOR, source: "manual", formDate: "2026-11-23",
     });
     expect(await finalizeGoesToHr(manager, coaching)).toBe(false);
-    expect(await finalizeGoesToHr(hr, instance)).toBe(false);
+    // Changed on purpose (owner, 11 Dec 2026, for both apps: "let remove skipping her approval when she creates it"): HR's
+    // Finalize sends a form for approval like anyone's (it used to skip it, all but an offer letter); HR approves it on
+    // the card. A Coaching Form still never goes to HR.
+    expect(await finalizeGoesToHr(hr, instance)).toBe(true);
+    expect(await finalizeGoesToHr(hr, coaching)).toBe(false);
     const letter = await createInstance({
       templateKey: "asd-offer-letter",
       variantKey: null,

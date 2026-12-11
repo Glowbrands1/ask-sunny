@@ -166,6 +166,8 @@ interface LoadedInstance {
    */
   hrApproval?: HrApprovalPanelView;
   finalizeToHr?: boolean;
+  /** HR, on someone else's form waiting for HR or sent back: this Finalize is HR's Approve (11 Dec 2026). */
+  finalizeApproves?: boolean;
   /**
    * FOLLOW_UP_DATE_REQUIRED_ENABLED (HR, 9 Dec 2026): this draft cannot be finalized without a follow-up date (a
    * Corrective Action, exit form or offer letter); `hint` is the guidance shown under the date control.
@@ -434,6 +436,8 @@ export function InlineForm({
   const heldForHr = hrApproval?.state === "pending" && !hrApproval.canEdit && hrApproval.released !== true;
   const hrReviewing = hrApproval?.state === "pending" && hrApproval.canEdit;
   const toHr = loaded.finalizeToHr === true;
+  // HR's Finalize on someone else's form with HR approves it (11 Dec 2026): the button and the confirmation say so.
+  const approves = !toHr && loaded.finalizeApproves === true;
   const readOnly = finalized || prefilling || heldForHr;
   const notice = prefillNoticeFor(prefill, loaded);
   const reviewNotice = reviewConversationNoticeFor(loaded, prefilling);
@@ -1170,10 +1174,12 @@ export function InlineForm({
                 {action.kind === "busy" && action.what === "finalize" ? (
                   <Loader2 className="animate-spin" />
                 ) : null}
-                {toHr ? "Finalize and send for approval" : "Finalize"}
+                {toHr ? "Finalize and send for approval" : approves ? "Approve and finalize" : "Finalize"}
               </Button>
               <span className="text-xs text-subtle-foreground">
-                {toHr
+                {approves
+                  ? "Approves this form as HR and freezes these values. The person who sent it is told it was approved."
+                  : toHr
                   ? loaded.instance.revisesInstanceId
                     ? "Sends this form to HR. It is finalized, and replaces the finalized original, when HR approves it; until then only you, the person who started it, and HR can see it."
                     : "Sends this form to HR. It is finalized when HR approves it; until then only you, the person who started it, and HR can see it."
@@ -1328,11 +1334,13 @@ export function InlineForm({
       >
         {confirmingFinalize ? (
           <DialogContent
-            title={toHr ? "Send this form for HR approval?" : "Finalize this form?"}
+            title={toHr ? "Send this form for HR approval?" : approves ? "Approve this form?" : "Finalize this form?"}
             description={`${loaded.instance.templateName} · ${loaded.instance.employeeName}`}
           >
             <p className="text-[13px] leading-relaxed text-muted-foreground">
-              {toHr
+              {approves
+                ? "You approve it as HR and its values are frozen. The person who sent it gets a notification that HR approved it."
+                : toHr
                 ? "This form will be reviewed and approved by HR before it is final. HR approves it, sends it back for changes, or rejects it, and you get a notification either way. You can still edit it while HR has it; HR sees the updated version."
                 : loaded.instance.revisesInstanceId
                 ? "Its values are frozen and it replaces the finalized original. To change it afterwards, edit it as a new draft. Signatures are signed on paper."
@@ -1356,7 +1364,7 @@ export function InlineForm({
                 {action.kind === "busy" && action.what === "finalize" ? (
                   <Loader2 className="animate-spin" />
                 ) : null}
-                {toHr ? "Yes, send to HR" : "Yes, finalize"}
+                {toHr ? "Yes, send to HR" : approves ? "Yes, approve" : "Yes, finalize"}
               </Button>
             </DialogActions>
           </DialogContent>

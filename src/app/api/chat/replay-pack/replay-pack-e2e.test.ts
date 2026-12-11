@@ -750,6 +750,8 @@ async function call<T>(url: string, init?: RequestInit): Promise<T> {
     ? await draftRoute.POST(request, { params: Promise.resolve({ id: draft[1]! }) })
     : instance && init?.method === "PATCH"
       ? await instanceRoute.PATCH(request, { params: Promise.resolve({ id: instance[1]! }) })
+    : instance && init?.method === "POST"
+      ? await instanceRoute.POST(request, { params: Promise.resolve({ id: instance[1]! }) })
     : url === "/api/forms/instances"
       ? await instancesRoute.POST(request)
       : null;
@@ -1317,6 +1319,12 @@ function context(): ReplayContext {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ notes, keepManagerValues: true }),
+      }),
+    finalizeOnCard: (instanceId, body = {}) =>
+      call<Record<string, unknown>>(`/api/forms/instances/${instanceId}`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ action: "finalize", acknowledgeUnverifiedPolicy: true, ...body }),
       }),
     saveOnCard: (instanceId, values) =>
       call<Record<string, unknown>>(`/api/forms/instances/${instanceId}`, {
