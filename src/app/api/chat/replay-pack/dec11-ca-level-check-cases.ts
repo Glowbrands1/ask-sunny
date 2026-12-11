@@ -69,7 +69,7 @@ async function hrAsks(t: ReplayContext): Promise<Record<string, unknown>[]> {
   return (output.waiting_for_you ?? []) as Record<string, unknown>[];
 }
 
-const LIVE = `Pau, 11 Dec 2026, after a live "create a verbal ca for <P>, she was late to her shift on 12/10" listed a Written Warning on file and still drafted a Verbal: "but when talking to bubble and sunny it will detect it too?? like create ca for paulyne etc, it will auto reference to colene spreadsheet?"; invented people`;
+const LIVE = `Pau, 11 Dec 2026, after a live "create a verbal ca for <P>, she was late to her shift on 12/10" listed a Written Warning on file and still drafted a Verbal: "but when talking to bubble and sunny it will detect it too?? like create ca for <P> etc, it will auto reference to <HR's> spreadsheet?"; invented people`;
 const CREATE = `create a verbal ca for ${NAME}, she was late to her shift on 12/10`;
 
 /** Her Written Warning on file from 12/01, finalized, as saved. */

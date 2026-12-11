@@ -3553,7 +3553,7 @@ async function finalizedPriorsOnFile(context: ToolContext, person: RosterEmploye
  * ============================================================================
  *
  * Pau, after a live "create a verbal ca for <P>" listed a Written Warning on file and still drafted a Verbal: "but when
- * talking to bubble and sunny it will detect it too?? like create ca for paulyne etc, it will auto reference to colene
+ * talking to bubble and sunny it will detect it too?? like create ca for <P> etc, it will auto reference to <HR's>
  * spreadsheet?". HR, 9 Dec 2026: "they had one 2 months ago, so what they're submitting as a verbal really should be a
  * written."
  *
@@ -5981,7 +5981,7 @@ export async function proposeForm(
   const priorsOnFile = priorsRead?.priors ?? [];
   /* The forms on file could not be read (audit, 28 Nov 2026): the card and the reply never treat that as none on file. */
   const priorsUnread = priorsRead?.unavailable === true;
-  /* CA_LEVEL_CHECK_ENABLED (Pau, 11 Dec 2026, on a live "create a verbal ca for <P>": "it will auto reference to colene spreadsheet?"): `cardLevelCheck`. */
+  /* CA_LEVEL_CHECK_ENABLED (Pau, 11 Dec 2026, on a live "create a verbal ca for <P>": "it will auto reference to <HR's> spreadsheet?"): `cardLevelCheck`. */
   const caLevel = rosterPerson && !priorsUnread ? await cardLevelCheck(context, employee.name, level, onFileBefore ?? today, priorsOnFile) : null;
   const onFileLine = priorsOnFile.length > 0 ? priorsOnFileLine(priorsOnFile) : null;
   /* PRIOR_STATED_ONLY_ENABLED / ON_FILE_REMOVE_CLEARS_ENABLED (Pau, 7 Dec 2026): `prior-on-file-choice.ts`. */
