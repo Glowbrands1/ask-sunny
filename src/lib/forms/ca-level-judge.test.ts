@@ -75,4 +75,13 @@ describe("the Corrective Action level check (HR, 9 Dec 2026)", () => {
     const check = judgeCaLevel({ ...base, sheet: "failed", level: "verbal", earlier: [] });
     expect(check.summary).toContain("HR's tracking sheet (could not be read just now)");
   });
+
+  it("a manager's card (Pau, 11 Dec 2026): the sheet is not theirs, so it is never named; only the forms on file are", () => {
+    const onFile: EarlierStep = { date: "2026-12-01", level: "written", source: "on_file", what: "Written corrective action — finalized 12/01/2026", location: "Kearney" };
+    const flagged = judgeCaLevel({ ...base, sheet: "not_used", formDate: "2026-12-10", level: "verbal", earlier: [onFile] });
+    expect(flagged.flag).toBe(`${WHO} had a Written Warning on 12/01/2026 (on file in the app). This form is a Verbal Warning: a step beyond a Written Warning goes through leadership; HR decides.`);
+    const nothing = judgeCaLevel({ ...base, sheet: "not_used", level: "verbal", earlier: [] });
+    expect(nothing.summary).toBe(`Checked the forms on file: no earlier corrective action for ${WHO} in the last 12 months.`);
+    expect(JSON.stringify([flagged, nothing])).not.toContain("tracking sheet");
+  });
 });

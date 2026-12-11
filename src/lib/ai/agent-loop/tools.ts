@@ -3547,6 +3547,48 @@ async function finalizedPriorsOnFile(context: ToolContext, person: RosterEmploye
   return { priors, unavailable };
 }
 
+/**
+ * ============================================================================
+ * THE LEVEL CHECK ON A CORRECTIVE ACTION CARD (HR meeting, 9 Dec 2026; Pau, 11 Dec 2026)
+ * ============================================================================
+ *
+ * Pau, after a live "create a verbal ca for <P>" listed a Written Warning on file and still drafted a Verbal: "but when
+ * talking to bubble and sunny it will detect it too?? like create ca for paulyne etc, it will auto reference to colene
+ * spreadsheet?". HR, 9 Dec 2026: "they had one 2 months ago, so what they're submitting as a verbal really should be a
+ * written."
+ *
+ * CA_LEVEL_CHECK_ENABLED: a Corrective Action card's level is judged against this person's earlier steps
+ * (`ca-level-judge.ts`): the forms on file the card already read, and, for a reader who may see HR's tracking sheet
+ * (`mayUseHrTrackingSheet`), that person's lines on it. A manager never gets the sheet; they get the check from the forms
+ * on file they can already see. The flag is said before Create; the card's level is never changed for it.
+ */
+const CARD_LEVEL_CHECK_NOTE =
+  "Say say_exactly on its own line, before the line about pressing Create. It is advice from the steps: never change the card's Type of Warning for it, and never say it was changed; the manager decides the level, and HR approves it. Never name a termination: past a Written Warning, the next step goes through leadership.";
+
+async function cardLevelCheck(context: ToolContext, employeeName: string, level: string | null, formDate: string, priors: readonly PriorOnFile[]) {
+  const { caLevelCheckEnabled, judgeCaLevel, sheetSteps } = await import("@/lib/forms/ca-level-check");
+  if (!caLevelCheckEnabled() || employeeName.trim() === "") return null;
+  const earlier = priors.flatMap((prior) => {
+    const stepLevel = /written/i.test(prior.level ?? "") ? "written" : /verbal/i.test(prior.level ?? "") ? "verbal" : /coach/i.test(prior.form) ? "coaching" : null;
+    return stepLevel && prior.date
+      ? [{ date: prior.date, level: stepLevel, source: "on_file", what: [prior.form, prior.level, prior.withHr].filter(Boolean).join(", "), location: null } as const]
+      : [];
+  });
+  const actor = await turnFormsActor(context).catch(() => null);
+  const reader = actor ? { ...actor, email: actor.email ?? context.actor.email } : null;
+  const { mayUseHrTrackingSheet } = await import("@/lib/forms/hr-tracking-viewers");
+  let sheet: "read" | "failed" | "not_used" = "not_used";
+  const steps: import("@/lib/forms/ca-level-check").EarlierStep[] = [...earlier];
+  if (reader && mayUseHrTrackingSheet(reader)) {
+    const { readHrTrackingFor } = await import("@/lib/forms/hr-tracking-read");
+    const read = await readHrTrackingFor(reader, employeeName).catch(() => ({ kind: "failed" }) as const);
+    sheet = read.kind === "read" ? "read" : "failed";
+    if (read.kind === "read") steps.push(...sheetSteps(read.entries));
+  }
+  const cardLevel = level === "verbal" || level === "written" ? level : level ? "other" : null;
+  return judgeCaLevel({ employee: employeeName, level: cardLevel, formDate, earlier: steps, sheet, onFile: "read" });
+}
+
 /* Port of Ask Bubbles #1123 (Pau's review, 24 Nov 2026 PHT, via QA): this person's form of this kind on file for one date (`same-incident.ts`), by roster id as find_past_forms reads them. The open form being edited is not another one. */
 /* Null when the forms on file could not be read (audit, 28 Nov 2026, finding 5): the card says it could not check. The caller is read once for the turn (`turnFormsActor`); a failed read is not kept, and still means "could not check", never "none on file". */
 async function sameDayFormsOnFile(context: ToolContext, person: RosterEmployee, roster: readonly RosterEmployee[], templateKey: string, formDate: string, createPermission?: string): Promise<SameDayOnFile[] | null> {
@@ -5939,6 +5981,8 @@ export async function proposeForm(
   const priorsOnFile = priorsRead?.priors ?? [];
   /* The forms on file could not be read (audit, 28 Nov 2026): the card and the reply never treat that as none on file. */
   const priorsUnread = priorsRead?.unavailable === true;
+  /* CA_LEVEL_CHECK_ENABLED (Pau, 11 Dec 2026, on a live "create a verbal ca for <P>": "it will auto reference to colene spreadsheet?"): `cardLevelCheck`. */
+  const caLevel = rosterPerson && !priorsUnread ? await cardLevelCheck(context, employee.name, level, onFileBefore ?? today, priorsOnFile) : null;
   const onFileLine = priorsOnFile.length > 0 ? priorsOnFileLine(priorsOnFile) : null;
   /* PRIOR_STATED_ONLY_ENABLED / ON_FILE_REMOVE_CLEARS_ENABLED (Pau, 7 Dec 2026): `prior-on-file-choice.ts`. */
   const statedOnly = priorStatedOnlyEnabled();
@@ -7000,6 +7044,10 @@ export async function proposeForm(
     /* The forms on file are offered, never added (QA, 23 Nov 2026; port of Ask Bubbles #1089): ask_exactly ends the reply. */
     ...(removingOnFile ? { on_file_removed: { note: "The manager asked to take the forms on file off Prior actions; they are off this card and are not added back unless the manager asks. Say what Prior actions holds now with say_exactly, on its own line.", say_exactly: priorActionsNowLine(priorActions) } } : {}),
     ...(priorsOnFile.length > 0 ? { prior_on_file: { forms: priorsOnFile, line: onFileLine, on_card: onFileToAdd.length > 0, ...(onFileToAdd.length > 0 ? { used_on_card: true } : {}), ...(onFileOffer ? { ask_exactly: onFileOffer } : {}) } } : {}),
+    /* CA_LEVEL_CHECK_ENABLED: the level against this person's earlier steps (`cardLevelCheck`); said, never applied. */
+    ...(caLevel && (caLevel.flag || caLevel.sheet === "read")
+      ? { level_check: { ...(caLevel.flag ? { flag: caLevel.flag } : {}), say_exactly: caLevel.flag ?? caLevel.summary, note: CARD_LEVEL_CHECK_NOTE } }
+      : {}),
     /* The audit (28 Nov 2026): the forms on file could not be read, so nothing is known about prior actions; said, never "none". */
     ...(priorsUnread ? { forms_on_file_unavailable: { note: FORMS_ON_FILE_UNAVAILABLE, say_exactly: formsOnFileUnavailableLine(replyNameFor(card.employeeName ?? employee.name, read.kind === "read" ? read.roster : [], extractEmployeeNames(managerTurns(context)), employee.id ?? null)) } } : {}),
     /* The owner (24 Nov 2026): a form of theirs for this person already with HR is said, with its offense and policy. */

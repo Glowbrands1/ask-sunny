@@ -8,6 +8,7 @@ import { judgeCaLevel, type CaLevelCheck, type EarlierStep, type StepLevel } fro
 import { mayUseHrTrackingSheet } from "./hr-tracking-viewers";
 
 export type { CaLevelCheck, EarlierStep } from "./ca-level-judge";
+export { judgeCaLevel } from "./ca-level-judge";
 
 /**
  * ============================================================================
@@ -62,6 +63,18 @@ async function formLevel(instanceId: string): Promise<StepLevel | "other" | null
   return ticked.length > 0 ? "other" : null;
 }
 
+/** The corrective actions (and terminations) on HR's tracking sheet as earlier steps; lines with no level are left out. */
+export function sheetSteps(entries: readonly import("./hr-tracking-read").HrTrackingEntry[]): EarlierStep[] {
+  const steps: EarlierStep[] = [];
+  for (const entry of entries) {
+    if (entry.kind !== "corrective_action" && entry.kind !== "termination") continue;
+    const stepLevel = sheetLevel(entry.level);
+    if (!stepLevel) continue;
+    steps.push({ date: isoFromUs(entry.date), level: stepLevel, source: "hr_sheet", what: entry.what, location: entry.location });
+  }
+  return steps;
+}
+
 /** "Verbal corrective action (Attendance) — signed 09/21/2026" → verbal. */
 function onFileLevel(templateKey: string, line: string): StepLevel | null {
   if (templateKey === "coaching") return "coaching";
@@ -109,15 +122,7 @@ export async function caLevelCheckFor(
     deps.onFile(actor, instance as InstanceRow).catch(() => null),
   ]);
 
-  const earlier: EarlierStep[] = [];
-  if (sheet.kind === "read") {
-    for (const entry of sheet.entries) {
-      if (entry.kind !== "corrective_action" && entry.kind !== "termination") continue;
-      const stepLevel = sheetLevel(entry.level);
-      if (!stepLevel) continue;
-      earlier.push({ date: isoFromUs(entry.date), level: stepLevel, source: "hr_sheet", what: entry.what, location: entry.location });
-    }
-  }
+  const earlier: EarlierStep[] = sheet.kind === "read" ? sheetSteps(sheet.entries) : [];
   const onFileRead = onFile !== null && onFile.unavailable !== true;
   if (onFile && onFileRead) {
     for (const form of [...onFile.attach, ...onFile.possible]) {

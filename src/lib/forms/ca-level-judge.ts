@@ -33,7 +33,8 @@ export interface CaLevelCheck {
   readonly flag: string | null;
   /** One line that always says what was checked and found, with or without a flag. */
   readonly summary: string;
-  readonly sheet: "read" | "failed";
+  /** "not_used": a reader who may not see HR's tracking sheet (a manager): only the forms on file were checked. */
+  readonly sheet: "read" | "failed" | "not_used";
   readonly onFile: "read" | "unavailable";
 }
 
@@ -68,7 +69,7 @@ export function judgeCaLevel(input: {
   level: StepLevel | "other" | null;
   formDate: string;
   earlier: readonly EarlierStep[];
-  sheet: "read" | "failed";
+  sheet: "read" | "failed" | "not_used";
   onFile: "read" | "unavailable";
 }): CaLevelCheck {
   const formDate = /^\d{4}-\d{2}-\d{2}$/.test(input.formDate) ? input.formDate : null;
@@ -99,7 +100,7 @@ export function judgeCaLevel(input: {
     null,
   );
   const sources = [
-    input.sheet === "read" ? SOURCE.hr_sheet : "HR's tracking sheet (could not be read just now)",
+    ...(input.sheet === "not_used" ? [] : [input.sheet === "read" ? SOURCE.hr_sheet : "HR's tracking sheet (could not be read just now)"]),
     input.onFile === "read" ? "the forms on file" : "the forms on file (could not be read just now)",
   ].join(" and ");
 
