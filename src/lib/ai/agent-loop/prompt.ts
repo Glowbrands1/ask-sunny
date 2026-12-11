@@ -90,6 +90,11 @@ export function agentLoopSystem(input: {
   readonly cardOpen?: boolean;
   /** The form the open card is for (its card record's template name), so the model is told which card is on screen. */
   readonly cardOpenForm?: string | null;
+  /**
+   * NEXT_SHIFT_IS_FOLLOW_UP_ENABLED (port from the sibling app; its silent-failure scan, 11 Dec 2026): the open card shows
+   * no Create button; the line it is waiting on (`createNotOfferedLine`). Absent when it offers one.
+   */
+  readonly cardOpenNoCreate?: string;
   /** Fix batch item 6: the last reply's propose_form asked who this form is for (the server's record); its name. */
   readonly answeringWhoQuestion?: string | null;
   /** CREATE_FORM_BUTTON_PICKS_FORM: this turn is the rail's "Create a form from this conversation", and what is on screen. */
@@ -121,7 +126,7 @@ export function agentLoopSystem(input: {
      * about it changes it.
      */
     input.cardOpen
-      ? `A card is open: your last reply showed ${input.cardOpenForm ? `the ${input.cardOpenForm} card` : "a card"} the manager has not created yet; it is still on their screen. A message that names no other form or person is about that card (a policy, level, date or account for it changes it with propose_form): never ask which form it is for or who it is for.`
+      ? `A card is open: your last reply showed ${input.cardOpenForm ? `the ${input.cardOpenForm} card` : "a card"} the manager has not created yet; it is still on their screen. A message that names no other form or person is about that card (a policy, level, date or account for it changes it with propose_form): never ask which form it is for or who it is for.${input.cardOpenNoCreate ? ` That card shows NO Create button yet. Never tell the manager to press Create, look for it, scroll or refresh, and never call it an app problem: unless this message gives what it is waiting for (then propose it again with it), end the reply with "${input.cardOpenNoCreate}"` : ""}`
       : "",
     input.answeringWhoQuestion
       ? `answering_who_question: your last reply asked who the ${input.answeringWhoQuestion} is for, and this message answers it. Look the name up with find_staff (person_evidence: the manager's words) before anything else; a first name alone is a name, never an acronym, a topic or a product.`

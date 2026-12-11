@@ -12,7 +12,7 @@ import { saysAmountUnknown } from "@/lib/ai/amount-unknown-ack";
 import { randomUUID } from "node:crypto";
 
 import { activePermissionMatrix, hasPermission } from "@/lib/permissions";
-import { businessToday, formatBusinessTime } from "@/lib/business-date";
+import { businessToday, formatBusinessTime, shiftDays } from "@/lib/business-date";
 import { appConfig } from "./app-config";
 import { isoDate, monthDayToIso, readDates, sameDate, withoutDates, type ReadDate } from "./dates";
 import { candidateNameWords, chatFormsActor, formDateRangeFromInput, formKindFromText, ofKind } from "@/lib/forms/chat-form-records";
@@ -72,6 +72,7 @@ import {
   exitRequestNameIsSubjectEnabled,
   exitTermShorthandAsksEnabled,
   followUpDateRequiredEnabled,
+  nextShiftIsFollowUpEnabled,
 } from "@/lib/config/chat-quality-flags";
 import { followUpAskLine, followUpRequiredKind } from "@/lib/forms/follow-up-required";
 import { correctedText } from "@/lib/forms/typo-match";
@@ -1254,6 +1255,8 @@ export interface ToolEffects {
   sameIncidentAsked?: { templateKey: string; employeeKey: string; date: string };
   /** The incident date this turn's card cleared the same-incident check for (`same-incident.ts`), for Create's last check. */
   proposalSameIncidentChecked?: string | null;
+  /** NEXT_SHIFT_IS_FOLLOW_UP_ENABLED: why this turn's ready card shows no Create button (the next turn's card record). */
+  proposalNoCreate?: CreateNotOffered | null;
   /** coach_team asked "create all?" for this open Coaching draft this turn, for the record. */
   teamConfirm?: { sourceInstanceId: string };
   /** QA's Bubbles re-run (22 Nov 2026, A11): the forms this turn's find_past_forms listed with which_form_question. */
@@ -2926,6 +2929,30 @@ export function formDatedTodayLine(datesGiven: number): string {
     : "The form is dated today, the day it's written; the dates you gave stay in what happened.";
 }
 
+/** NEXT_SHIFT_IS_FOLLOW_UP_ENABLED: why a ready card shows no Create button. */
+export type CreateNotOffered = "form_date" | "account";
+
+export const CREATE_NOT_OFFERED_NOTE =
+  "This card shows NO Create button until the manager answers. Never tell the manager to press Create, look for it, scroll or refresh: end the reply with say_exactly.";
+
+/** The one line a card with no Create button ends with: what it is waiting for. `dates` are "M/D" as the manager wrote them. */
+export function createNotOfferedLine(missing: CreateNotOffered, dates: readonly string[] = []): string {
+  if (missing === "account") return "There's no Create button on this card yet: tell me what happened, and I'll add it.";
+  const which = dates.length > 1 ? `: ${dates.slice(0, -1).join(", ")} or ${dates.at(-1)}` : "";
+  return `There's no Create button on this card yet: tell me the date it happened${which}, and I'll add it.`;
+}
+
+/** A follow-up word or the person's next shift just before a date, in the same clause: that date is the follow-up's. */
+const FOLLOW_UP_OR_NEXT_SHIFT_BEFORE = /\b(?:follow[- ]?up|followup|next\s+(?:scheduled\s+)?(?:shift|work\s*day|scheduled\s+day))\b[^.!?\n,;]{0,40}$/i;
+
+/** A date today or within the next 120 days (a date with no year is the next such day: "jan 2" said in December). */
+function isDayAhead(date: ReadDate, today: string): boolean {
+  const year = Number(today.slice(0, 4));
+  const iso = (y: number) => `${y}-${String(date.month).padStart(2, "0")}-${String(date.day).padStart(2, "0")}`;
+  const day = date.year ? iso(date.year) : iso(year) >= today ? iso(year) : iso(year + 1);
+  return day >= today && day <= shiftDays(today, 120);
+}
+
 /**
  * The incident's dates as the manager wrote them, one per day, leaving out dates of earlier steps (prior actions)
  * and of payroll. Two or more, and the latest message does not pick one: the card's date waits for the manager.
@@ -2935,8 +2962,11 @@ export function incidentDates(managerWords: string, priorActions: string | null)
   const prior = readDates(priorActions ?? "");
   const seen = new Map<string, string>();
   const words = managerWords.replace(PAYROLL_AMOUNT, (amount) => " ".repeat(amount.length));
+  const skipAhead = nextShiftIsFollowUpEnabled() ? businessToday() : null;
   for (const date of readDates(words)) {
     const key = `${date.month}/${date.day}`;
+    /* NEXT_SHIFT_IS_FOLLOW_UP_ENABLED: "her next shift is sunday  dec 13", "follow up 12/13" name the follow-up, not the incident. */
+    if (skipAhead && FOLLOW_UP_OR_NEXT_SHIFT_BEFORE.test(sentenceBefore(words, date.index)) && isDayAhead(date, skipAhead)) continue;
     if (prior.some((other) => sameDate(other, date)) || seen.has(key)) continue;
     if (PRIOR_STEP_BEFORE.test(sentenceBefore(words, date.index))) continue;
     seen.set(key, key);
@@ -6926,6 +6956,16 @@ export async function proposeForm(
    * its asked fields, so a later turn knows the date was asked (dates_asked_before) from the record, never the reply.
    */
   effects.proposalAsked = [...unset, ...(datesAsked.length > 0 ? ["form_date"] : [])];
+  /*
+   * NEXT_SHIFT_IS_FOLLOW_UP_ENABLED (port from the sibling app; its silent-failure scan, 11 Dec 2026): a ready card with no
+   * Create button said "press Create when it looks right", and "there is no create draft button for me to press" got
+   * "scroll down … try refreshing". Why the button is not offered is a fact of the card and of the next turn's record
+   * (`card-record.ts` noCreate).
+   */
+  const noCreate: CreateNotOffered | null = nextShiftIsFollowUpEnabled() && card.status === "ready" && !card.supportsInlineDraft
+    ? (awaiting ? "account" : datesAsked.length > 0 && ACCOUNT_FORMS.has(template.key) ? "form_date" : null)
+    : null;
+  effects.proposalNoCreate = noCreate;
   /* A termination card: the rules book offers the exit form after it; recorded for the next turn's yes (exit_offer). */
   if (loopTermination) effects.exitOffered = { employeeId: employee.id ?? null, name: employee.name };
   effects.proposalLevel = level;
@@ -7063,6 +7103,7 @@ export async function proposeForm(
     ...(cleaning && !careAndCleaning ? { cleaning_duty: cleaning } : {}),
     ...(awaiting ? { policy_named_by_manager: policyNamedByManager } : {}),
     ...(datedToday && !formDatedToday && (card.formDate ?? today) === today ? { dated_today: true } : {}),
+    ...(noCreate ? { create_not_offered: { missing: noCreate, say_exactly: createNotOfferedLine(noCreate, datesAsked), note: CREATE_NOT_OFFERED_NOTE } } : {}),
     /*
      * f048b (QA's live 23a, 20 Nov 2026): the follow-up date Create sets (#1134: stated, else a week after the form date),
      * said on the card so the reply never denies a follow-up the saved form will have.

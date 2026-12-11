@@ -15,7 +15,7 @@ import { cardTurns, personKey, readLoopRecords, replyTurns, type CardRecord, typ
 import { CLAUDE_EFFORT, CLAUDE_MAX_TOKENS, CLAUDE_MODEL } from "@/lib/config/models";
 import { MissingConfigurationError, requireEnv } from "@/lib/config/server-env";
 import { mainAnswerTimeoutMs, streamGapTimeoutMs } from "@/lib/config/ai-timeouts";
-import { openFormsInChatEnabled } from "@/lib/config/chat-quality-flags";
+import { nextShiftIsFollowUpEnabled, openFormsInChatEnabled } from "@/lib/config/chat-quality-flags";
 import { blankTemplatePreviewEnabled, chatTraceEnabled, editSeesSavedFormEnabled, formsGuideEnabled, generalAdviceEnabled, nonSalonEmployeeNoLocationEnabled, openFormStateInLoopEnabled, parallelReadsEnabled, statedPlanStepsEnabled, terminationIntakeEnabled, thinkingHeadroomEnabled } from "@/lib/config/chat-quality-flags";
 import { held } from "../held-promise";
 import { ASKS_FOR_WRITING, generalAdviceNote, generalAdviceVerdict, restrictedTopic, settledGeneralAdvice, settledGeneralPractice } from "@/lib/ai/general-advice";
@@ -78,6 +78,7 @@ import {
   templateChoices,
   quoteNamesForm,
   accountWordKind,
+  createNotOfferedLine,
   type ToolContext,
   type ToolEffects,
   type ToolResult,
@@ -1213,6 +1214,7 @@ async function loop(input: AgentTurnInput): Promise<AskResponse> {
     ...(chatOpenForms.length > 0 ? { otherOpenForms: chatOpenForms } : {}),
     cardOpen: cardOpenAtStart,
     cardOpenForm: cardOnScreen?.templateName ?? null,
+    ...(cardOnScreen?.noCreate && nextShiftIsFollowUpEnabled() ? { cardOpenNoCreate: createNotOfferedLine(cardOnScreen.noCreate) } : {}),
     managerName: input.actor.displayName,
     role: input.actor.role,
     salons: authorizedSalonIds(input.actor.scope).map((id) => salonLabel(id)!),
@@ -1960,7 +1962,7 @@ async function loop(input: AgentTurnInput): Promise<AskResponse> {
   /* Port of Ask Bubbles #1098 (its QA's u22 live records): a reply with this turn's card that names no form opens with the card's own opening. */
   if (effects.proposal && text) text = withCardOpening(text, effects.proposal.templateName, replyNames.size === 1 ? [...replyNames][0]! : effects.proposal.employeeName);
   const cardSlot: CardSlot | null = effects.proposal
-    ? { proposalId: effects.proposal.proposalId, employeeKey: effects.proposalEmployeeId ? personKey(effects.proposalEmployeeId) : null, nameKey: effects.proposal.employeeName ? personKey(effects.proposal.employeeName) : null, templateKey: effects.proposal.templateKey, templateName: effects.proposal.templateName ?? null, ...(effects.proposalAsked?.length ? { asked: effects.proposalAsked } : {}), ...(effects.proposalLevel ? { level: effects.proposalLevel } : {}), ...(effects.proposalPayroll ? { payroll: effects.proposalPayroll } : {}), ...(effects.proposalPayroll === "yes" && effects.proposalPayrollAmount ? { payrollAmount: effects.proposalPayrollAmount } : {}), ...(effects.proposal.policyLine ? { policyLine: effects.proposal.policyLine } : {}), ...(effects.proposalAccountKey ? { accountKey: effects.proposalAccountKey } : {}), ...(effects.proposalExitType ? { exitType: effects.proposalExitType } : {}), ...(effects.proposal.formDate ? { incidentDate: effects.proposal.formDate } : {}), ...(effects.proposalOnFileOffered?.length ? { onFileOffered: effects.proposalOnFileOffered } : {}), ...(effects.proposal.subject === "team" && effects.proposal.status === "needs_location" ? { teamNeedsLocation: true } : {}), ...(effects.proposal.subject === "team" && !effects.proposal.locationId ? { teamNoSalon: true } : {}), ...(effects.proposal.locationId ? { salonId: effects.proposal.locationId } : {}), ...(effects.proposalSameIncidentChecked ? { sameIncidentChecked: effects.proposalSameIncidentChecked } : {}) }
+    ? { proposalId: effects.proposal.proposalId, employeeKey: effects.proposalEmployeeId ? personKey(effects.proposalEmployeeId) : null, nameKey: effects.proposal.employeeName ? personKey(effects.proposal.employeeName) : null, templateKey: effects.proposal.templateKey, templateName: effects.proposal.templateName ?? null, ...(effects.proposalAsked?.length ? { asked: effects.proposalAsked } : {}), ...(effects.proposalLevel ? { level: effects.proposalLevel } : {}), ...(effects.proposalPayroll ? { payroll: effects.proposalPayroll } : {}), ...(effects.proposalPayroll === "yes" && effects.proposalPayrollAmount ? { payrollAmount: effects.proposalPayrollAmount } : {}), ...(effects.proposal.policyLine ? { policyLine: effects.proposal.policyLine } : {}), ...(effects.proposalAccountKey ? { accountKey: effects.proposalAccountKey } : {}), ...(effects.proposalExitType ? { exitType: effects.proposalExitType } : {}), ...(effects.proposal.formDate ? { incidentDate: effects.proposal.formDate } : {}), ...(effects.proposalOnFileOffered?.length ? { onFileOffered: effects.proposalOnFileOffered } : {}), ...(effects.proposal.subject === "team" && effects.proposal.status === "needs_location" ? { teamNeedsLocation: true } : {}), ...(effects.proposal.subject === "team" && !effects.proposal.locationId ? { teamNoSalon: true } : {}), ...(effects.proposal.locationId ? { salonId: effects.proposal.locationId } : {}), ...(effects.proposalSameIncidentChecked ? { sameIncidentChecked: effects.proposalSameIncidentChecked } : {}), ...(effects.proposalNoCreate ? { noCreate: effects.proposalNoCreate } : {}) }
     : null;
   /* Fix batch items 4 and 3: this turn's "Did you mean", for the next turn's name question record (one-way keys only). */
   const nameQuestionSlot: NameQuestionSlot | null = effects.nameQuestion && stoppedAt === "reply"

@@ -5755,3 +5755,19 @@ export function blankTemplatePreviewEnabled(): boolean {
 export function followUpDateRequiredEnabled(): boolean {
   return envFlag("FOLLOW_UP_DATE_REQUIRED_ENABLED");
 }
+
+/**
+ * NEXT_SHIFT_IS_FOLLOW_UP_ENABLED (port from the sibling app; its silent-failure scan, 11 Dec 2026; default off; QA flips
+ * it; same flag in both apps). A Corrective Action card asked "Follow-up date: not set — enter <first name>'s next
+ * scheduled shift." The manager answered with the person's next shift and its date: the date went into the Observation,
+ * the card asked for the follow-up date again, and the date was read as a second incident date, so the card lost its form
+ * date and its Create button while the reply still said "press Create"; "there is no create draft button for me to press"
+ * got "scroll down … try refreshing". On: a date the manager gives as the person's next (scheduled) shift, today or later,
+ * is the stated follow-up date, as "follow up 12/13" is (`follow-up-default.ts` statedFollowUpDate); a follow-up or
+ * next-shift date is never one of the incident's dates (`agent-loop/tools.ts` incidentDates); and a ready card that offers
+ * no Create button says why and what to ask (`create_not_offered`), so the reply never sends the manager to a button that
+ * is not there. Off, as before.
+ */
+export function nextShiftIsFollowUpEnabled(): boolean {
+  return envFlag("NEXT_SHIFT_IS_FOLLOW_UP_ENABLED");
+}
