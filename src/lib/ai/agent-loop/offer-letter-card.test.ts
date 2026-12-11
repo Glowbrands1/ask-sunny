@@ -74,3 +74,42 @@ describe("blank lines are the form's own", () => {
     expect(labels.map((field) => field.key)).toContain("bonus_effective");
   });
 });
+
+/*
+ * HR's own chat (7 Dec 2026), audited 8 Dec 2026: "create offer letter for <P> for asd / kearney at 16/hr" made the ASD
+ * letter with no location and asked "Location". Her exact words, the person invented. ROLE_SLASH_SALON_ENABLED.
+ */
+describe("\"<role> / <salon>\" names the salon (ROLE_SLASH_SALON_ENABLED)", () => {
+  const HER_WORDS = "create offer letter for Marlo Dresner for asd / kearney at 16/hr";
+  const turnFor = (text: string) => offerLetterTurn({ askedKey: "asd-offer-letter", templates: [ASD, SDIT], text, scope: GLOBAL, today: "2026-12-07" });
+  const withFlag = (on: boolean, run: () => void) => {
+    const before = process.env.ROLE_SLASH_SALON_ENABLED;
+    process.env.ROLE_SLASH_SALON_ENABLED = on ? "1" : "0";
+    try { run(); } finally { if (before === undefined) delete process.env.ROLE_SLASH_SALON_ENABLED; else process.env.ROLE_SLASH_SALON_ENABLED = before; }
+  };
+
+  it("her words, flag on: Kearney is on the card and Location is not asked", () => {
+    withFlag(true, () => {
+      const turn = turnFor(HER_WORDS);
+      expect(turn?.kind).toBe("card");
+      if (turn?.kind !== "card") return;
+      expect(turn.card.templateKey).toBe("asd-offer-letter");
+      expect(turn.card.locationId).toBe("loc-0309");
+      expect(turn.still_needed.map((field) => field.key)).not.toContain("location");
+    });
+  });
+
+  it("her words, flag off: no location, as before", () => {
+    withFlag(false, () => {
+      const turn = turnFor(HER_WORDS);
+      expect(turn?.kind === "card" ? turn.card.locationId : "no card").toBeNull();
+    });
+  });
+
+  it("a slash that is not after a role names no salon", () => {
+    withFlag(true, () => {
+      const turn = turnFor("create asd offer letter for Marlo Dresner at 16/hr, start 8/12");
+      expect(turn?.kind === "card" ? turn.card.locationId : "no card").toBeNull();
+    });
+  });
+});

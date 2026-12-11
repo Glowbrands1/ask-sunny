@@ -46,10 +46,11 @@ function namedDocuments(question: string): string[] {
  * The document the manager asked for this turn that no library form answers to, or null. `namesForm` is the loop's
  * `quoteNamesForm`, so a form's name, short name or initials count ("coaching document" is the Coaching Form).
  */
-export function formAskedOutsideLibrary<T>(question: string, templates: readonly T[], namesForm: (text: string, template: T) => boolean): string | null {
+export function formAskedOutsideLibrary<T>(question: string, templates: readonly T[], namesForm: (text: string, template: T, library?: readonly T[]) => boolean): string | null {
   const asked = namedDocuments(question);
   if (asked.length === 0 || templates.length === 0) return null;
-  if (asked.some((phrase) => templates.some((template) => namesForm(phrase, template)))) return null;
+  /* The library goes with each check, so a form's own last word can name it (FORM_NAME_LAST_WORD_ENABLED). */
+  if (asked.some((phrase) => templates.some((template) => namesForm(phrase, template, templates)))) return null;
   return asked[0]!;
 }
 
