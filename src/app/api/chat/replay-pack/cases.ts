@@ -170,6 +170,11 @@ export interface ReplayContext {
   redraft(instanceId: string, notes: string): Promise<Record<string, unknown>>;
   /** The card's Save, through the real PATCH route as the current identity (owner, 24 Nov 2026: editing a form waiting for HR). */
   saveOnCard?(instanceId: string, values: Record<string, string>): Promise<Record<string, unknown>>;
+  /**
+   * The card's Finalize, through the real POST route as the current identity (HR, 11 Dec 2026: HR's Finalize on a form
+   * HR sent back is HR's Approve). Resolves to the route's response; a refusal throws with its message.
+   */
+  finalizeOnCard?(instanceId: string, body?: Record<string, unknown>): Promise<Record<string, unknown>>;
   /** The manager types on the form and saves (filled by the manager). */
   typeOnForm(instanceId: string, values: Record<string, string>): void;
   /** Tick a form's checkbox groups (form_instance_values.checked), as a form on file holds them: its warning level, its boxes. */

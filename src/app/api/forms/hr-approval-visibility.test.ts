@@ -199,6 +199,8 @@ async function load(viewer: Viewer, env: { flag?: boolean } = {}) {
       (actor.hrApprover === true || (actor.verified === true && rules.isCreatorOrSender(actor, instance))),
     hrApprovalViewFor: async () => null,
     finalizeGoesToHr: async () => false,
+    // HR's Finalize as HR's Approve (11 Dec 2026) is not what these readers test: never, here.
+    finalizeIsHrApproval: () => false,
     sendForHrApproval: async () => null,
     decideHrApproval: async () => null,
     commentOnHrApproval: async () => undefined,
