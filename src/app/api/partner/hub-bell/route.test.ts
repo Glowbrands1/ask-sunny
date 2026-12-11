@@ -3,13 +3,15 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { HUB_BELL_HEADERS, HUB_BELL_SHARED_VECTOR, signHubBellRequest } from "@/lib/partner/hub-bell-signature";
 
 /**
- * Pau, 11 Dec 2026: "check if sunny and bubble notif go to leadership hub as well especially for madeline especially AI
+ * Pau, 11 Dec 2026: "check if sunny and bubble notif go to leadership hub as well especially for tessa especially AI
  * training approval etc and if someone submitted their work ai training", then "i just need it to sync to leadership
- * hub, the notification in sunny bubble and leadership hub so maddie dont have to keep switching apps", "just like how
- * its set up for coleen in approving forms", "she gets notified in 1 app and syncs".
+ * hub, the notification in sunny bubble and leadership hub so tessa dont have to keep switching apps", "just like how
+ * its set up for nora in approving forms", "she gets notified in 1 app and syncs". Then the reviewer, leadership
+ * meeting the same day: "I don't want all of the notifications … It was mostly just getting the AI training."
  *
- * The Hub's server reads the signed-in person's bell here and marks items read here, through a signed route. The names
- * below are invented.
+ * The Hub's server reads the signed-in person's AI Training notifications here and marks them read here, through a
+ * signed route; nothing else (a form request, a termination) is sent or changed. Names, in Pau's wording too, are
+ * invented. Which rows the reader picks is tested in `lib/partner/hub-bell-scope.test.ts`; here the store is modelled.
  */
 const REVIEWER = "wren.halloway@example.com";
 const db = vi.hoisted(() => ({
@@ -32,14 +34,21 @@ vi.mock("@/lib/notifications/repository", () => ({
   },
 }));
 
-// The real answering code, with only the account lookup replaced (it reads the database).
+// The real answering code, with the account lookup and the AI Training reader modelled (they read the database).
 vi.mock("@/lib/partner/hub-bell", async (importOriginal) => {
   const real = await importOriginal<typeof import("@/lib/partner/hub-bell")>();
   const repo = await import("@/lib/notifications/repository");
   return {
     ...real,
     hubBellForPartner: (request: Parameters<typeof real.hubBellForPartner>[0]) =>
-      real.hubBellForPartner(request, { isActive: async (email) => db.active.has(email), list: repo.listNotifications, markRead: repo.markNotificationsRead }),
+      real.hubBellForPartner(request, {
+        isActive: async (email) => db.active.has(email),
+        list: async (email) => {
+          const ai = db.items.filter((n) => real.isHubBellKind(n.kind) && db.active.has(email));
+          return { items: ai, unread: ai.filter((n) => !n.readAt).length };
+        },
+        markRead: (email, ids) => repo.markNotificationsRead(email, db.items.filter((n) => real.isHubBellKind(n.kind) && (ids === null || ids.includes(n.id))).map((n) => n.id)),
+      }),
   };
 });
 
@@ -84,11 +93,13 @@ describe("the Leadership Hub's bell shows this app's notifications and syncs rea
     );
   });
 
-  it("lists the person's own notifications here: an AI Training submission reaches the Hub's bell", async () => {
+  it("lists the person's AI Training notifications here: a submission reaches the Hub's bell, HR's form request does not", async () => {
     const res = await POST(request({ email: "Wren.Halloway@Example.com", action: "list", nonce: "a" }));
     expect(res.status).toBe(200);
     const json = await res.json();
-    expect(json).toMatchObject({ app: "Ask Sunny", account: true, unread: 2 });
+    // Was 2 with HR's form request in it; the reviewer asked for AI Training only (11 Dec 2026).
+    expect(json).toMatchObject({ app: "Ask Sunny", account: true, unread: 1 });
+    expect(json.items).toHaveLength(1);
     expect(json.items[0]).toEqual({
       id: SUBMITTED,
       kind: "ai_training_submission",
@@ -106,14 +117,15 @@ describe("the Leadership Hub's bell shows this app's notifications and syncs rea
     const json = await res.json();
     expect(db.read).toEqual([{ email: REVIEWER, ids: [SUBMITTED] }]);
     expect(json.items.find((n: { id: string }) => n.id === SUBMITTED).readAt).not.toBeNull();
-    expect(json.unread).toBe(1);
+    expect(json.unread).toBe(0);
   });
 
-  it("Mark all read in the Hub marks all read here, but HR's pinned request stays until it is settled here", async () => {
+  it("Mark all read in the Hub marks only AI Training read here: HR's form request is not touched", async () => {
     const json = await (await POST(request({ email: REVIEWER, action: "read_all", nonce: "c" }))).json();
-    expect(db.read).toEqual([{ email: REVIEWER, ids: null }]);
-    expect(json.items.find((n: { id: string }) => n.id === HR_WAITING)).toMatchObject({ readAt: null, pinned: true });
-    expect(json.unread).toBe(1);
+    expect(db.read).toEqual([{ email: REVIEWER, ids: [SUBMITTED] }]);
+    expect(db.items.find((n) => n.id === HR_WAITING)?.readAt).toBeNull();
+    expect(json.items.map((n: { id: string }) => n.id)).toEqual([SUBMITTED]);
+    expect(json.unread).toBe(0);
   });
 
   it("answers nothing for an email that is not an active account here, and changes nothing", async () => {

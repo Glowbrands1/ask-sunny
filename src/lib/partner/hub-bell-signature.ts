@@ -5,9 +5,9 @@ import { createHmac, timingSafeEqual } from "node:crypto";
  * THE LEADERSHIP HUB SHOWS THIS APP'S BELL (11 DEC 2026)
  * ============================================================================
  *
- * Pau, 11 Dec 2026: "check if sunny and bubble notif go to leadership hub as well especially for madeline", then "i
- * just need it to sync to leadership hub … so maddie dont have to keep switching apps", "just like how its set up for
- * coleen in approving forms", "she gets notified in 1 app and syncs".
+ * Pau, 11 Dec 2026: "check if sunny and bubble notif go to leadership hub as well especially for tessa", then "i
+ * just need it to sync to leadership hub … so tessa dont have to keep switching apps", "just like how its set up for
+ * nora in approving forms", "she gets notified in 1 app and syncs".
  *
  * So the Hub's bell lists the signed-in person's notifications from this app too, and opening one or "Mark all read"
  * there marks it read here. The Hub's SERVER asks this app's `/api/partner/hub-bell`, signed with a secret only the two

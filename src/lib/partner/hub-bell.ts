@@ -1,8 +1,8 @@
 import "server-only";
 
 import { ACTIVE_BRAND } from "@/lib/brand";
-import { listNotifications, markNotificationsRead } from "@/lib/notifications/repository";
-import type { AppNotification, BellData } from "@/lib/notifications/types";
+import { markNotificationsRead } from "@/lib/notifications/repository";
+import { safeNotificationHref, type AppNotification, type BellData } from "@/lib/notifications/types";
 import { getSupabaseAdmin } from "@/lib/supabase/server";
 
 /**
@@ -17,15 +17,23 @@ import { getSupabaseAdmin } from "@/lib/supabase/server";
  * WHO IS ANSWERED. Only an email that is an ACTIVE account here. Anyone else gets `account: false` and nothing else.
  * The Hub sends only its own signed-in person's verified email.
  *
- * WHAT IS SENT. What this app's own bell shows that person: each notification's title, line, in-app path, when, and
- * whether it is read or pinned. Never an account id, never another person's notifications.
+ * ONLY AI TRAINING (the AI Training reviewer, leadership meeting 11 Dec 2026): "I don't want all of the notifications. The only thing
+ * that I was requesting was if somebody submitted their AI homework in Ask Sunny, I had to go into Ask Sunny to approve
+ * it." Terminations, form requests and the rest stay in this app's own bell. So the Hub is sent, and can mark read,
+ * only that person's AI Training notifications (`ai_training_*`: a submission or resubmission to review, a review
+ * received or done). "Mark all read" in the Hub marks only those read here; every other notification is left alone.
  *
- * WHAT IT CAN CHANGE. Only marking that person's own notifications read, through the same `markNotificationsRead` the
- * bell uses, so a pinned one (HR's "A form is waiting for your approval", `pinned.ts`) stays unread until it is settled
- * here, exactly as in this app. It never removes one, never marks one unread, and never touches a form.
+ * WHAT IS SENT. Of those, what this app's own bell shows that person: each notification's title, line, in-app path,
+ * when, and whether it is read. Never an account id, never another person's notifications.
+ *
+ * WHAT IT CAN CHANGE. Only marking that person's own AI Training notifications read, through the same
+ * `markNotificationsRead` the bell uses. It never removes one, never marks one unread, and never touches a form.
  */
 
 export const HUB_BELL_LIMIT = 30;
+/** The kinds the Hub is sent: AI Training's, all named `ai_training_…` (`lib/ai-training/notify.ts`). */
+export const HUB_BELL_KIND_PREFIX = "ai_training_";
+export const isHubBellKind = (kind: string): boolean => kind.startsWith(HUB_BELL_KIND_PREFIX);
 const MAX_IDS = 200;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const EMAIL = /^[^\s@]{1,100}@[^\s@]{1,150}$/;
@@ -86,7 +94,39 @@ export interface HubBellDeps {
   markRead: (email: string, ids: string[] | null) => Promise<void>;
 }
 
-const DEFAULT_DEPS: HubBellDeps = { isActive: isActiveAccountEmail, list: listNotifications, markRead: markNotificationsRead };
+// `ai\_training\_%`: the underscores escaped, so LIKE matches the prefix exactly.
+const KIND_LIKE = `${HUB_BELL_KIND_PREFIX.replace(/_/g, "\\_")}%`;
+const COLUMNS = "id, kind, title, body, href, created_at, read_at";
+
+/** That person's newest AI Training notifications and how many are unread. None of them is ever pinned. */
+export async function listHubBellNotifications(email: string, limit: number): Promise<BellData> {
+  const db = getSupabaseAdmin();
+  const [list, count] = await Promise.all([
+    db.from("app_notifications").select(COLUMNS).eq("recipient_email", email).like("kind", KIND_LIKE).order("created_at", { ascending: false }).limit(limit),
+    db.from("app_notifications").select("id", { count: "exact", head: true }).eq("recipient_email", email).like("kind", KIND_LIKE).is("read_at", null),
+  ]);
+  if (list.error) throw new Error(`Could not read notifications: ${list.error.message}`);
+  if (count.error) throw new Error(`Could not count notifications: ${count.error.message}`);
+  const rows = (list.data ?? []) as { id: string; kind: string; title: string; body: string; href: string | null; created_at: string; read_at: string | null }[];
+  return {
+    items: rows
+      .filter((r) => isHubBellKind(r.kind))
+      .map((r) => ({ id: r.id, kind: r.kind, title: r.title, body: r.body, href: safeNotificationHref(r.href), createdAt: r.created_at, readAt: r.read_at })),
+    unread: count.count ?? 0,
+  };
+}
+
+/** Marks read that person's unread AI Training notifications among `ids` (all of them when null), and nothing else. */
+export async function markHubBellRead(email: string, ids: string[] | null): Promise<void> {
+  let query = getSupabaseAdmin().from("app_notifications").select("id, kind").eq("recipient_email", email).like("kind", KIND_LIKE).is("read_at", null);
+  if (ids) query = query.in("id", ids);
+  const { data, error } = await query.limit(1000);
+  if (error) throw new Error(`Could not read notifications: ${error.message}`);
+  const targets = ((data ?? []) as { id: string; kind: string }[]).filter((r) => isHubBellKind(r.kind)).map((r) => r.id);
+  if (targets.length) await markNotificationsRead(email, targets);
+}
+
+const DEFAULT_DEPS: HubBellDeps = { isActive: isActiveAccountEmail, list: listHubBellNotifications, markRead: markHubBellRead };
 
 function item(n: AppNotification): HubBellItem {
   return {
@@ -108,5 +148,7 @@ export async function hubBellForPartner(request: HubBellRequest, deps: HubBellDe
   if (request.action === "read") await deps.markRead(request.email, request.ids);
   if (request.action === "read_all") await deps.markRead(request.email, null);
   const bell = await deps.list(request.email, HUB_BELL_LIMIT);
-  return { app, account: true, items: bell.items.map(item), unread: bell.unread };
+  // Only AI Training, whatever the reader returned (the default one already asks for nothing else).
+  const items = bell.items.filter((n) => isHubBellKind(n.kind));
+  return { app, account: true, items: items.map(item), unread: bell.unread };
 }
