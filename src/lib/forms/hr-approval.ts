@@ -4,6 +4,7 @@ import { notifyOps } from "@/lib/ops/alerts";
 import { getSupabaseAdmin } from "@/lib/supabase/server";
 
 import type { FormsActor } from "./access";
+import { caLevelCheckEnabled, caLevelCheckFor, type CaLevelCheck } from "./ca-level-check";
 import {
   HR_COMMENT_KIND,
   HR_DECISION_KIND,
@@ -31,6 +32,7 @@ import {
   type HrApprovalState,
   type HrDecision,
 } from "./hr-approval-rules";
+import { mayUseHrTrackingSheet } from "./hr-tracking-viewers";
 import { isOfferLetterTemplate } from "./offer-letter-library";
 import {
   fillNoPriorActionsFound,
@@ -497,6 +499,12 @@ export interface HrApprovalView {
    */
   released: boolean;
   history: HrApprovalEntry[];
+  /**
+   * CA_LEVEL_CHECK_ENABLED (HR meeting, 9 Dec 2026; Pau, 11 Dec 2026): on a Corrective Action that needs HR's decision,
+   * for a reader who may see HR's tracking spreadsheet, the person's earlier steps and whether this form's level is
+   * above them (`ca-level-check.ts`). Absent otherwise.
+   */
+  levelCheck?: CaLevelCheck;
 }
 
 /**
@@ -535,7 +543,9 @@ export async function hrApprovalViewFor(actor: FormsActor, instance: InstanceRow
   const hr = actor.hrApprover === true;
   const { hrHoldLive } = await import("./hr-approval-approvers");
   const released = state === "pending" && !(await hrHoldLive());
+  const levelCheck = hr && (state === "pending" || state === "changes_requested") ? await caLevelCheckFor(actor, instance).catch(() => null) : null;
   return {
+    ...(levelCheck ? { levelCheck } : {}),
     released,
     state,
     label: HR_STATE_LABEL[state],
@@ -829,18 +839,43 @@ async function siblingHrReadFor(subject: string): Promise<SiblingHrRead> {
   }
 }
 
-export async function readHrApprovalsFor(subject: string, verified: boolean, now: Date = new Date()): Promise<
+/**
+ * CA_LEVEL_CHECK_ENABLED (Pau, 11 Dec 2026: "should always reference to the Sheet"): the level check of every Corrective
+ * Action that needs HR's decision now, by form id, for the AI's read_hr_approvals. Null when the check is off or does
+ * not apply to this reader; a form whose check could not be made is left out.
+ */
+async function levelChecksForQueue(actor: FormsActor, queue: readonly HrQueueRow[]): Promise<Record<string, CaLevelCheck> | null> {
+  if (!caLevelCheckEnabled() || !mayUseHrTrackingSheet(actor)) return null;
+  const ids = queue.filter(needsHrDecision).map((row) => row.id);
+  if (ids.length === 0) return {};
+  const { data, error } = await getSupabaseAdmin()
+    .from("form_instance_overview")
+    .select("id, template_key, employee_name, form_date, location_id")
+    .in("id", ids.slice(0, 50));
+  if (error) return null;
+  const checks: Record<string, CaLevelCheck> = {};
+  await Promise.all(
+    ((data ?? []) as { id: string; template_key: string; employee_name: string; form_date: string; location_id: string | null }[]).map(async (row) => {
+      const check = await caLevelCheckFor(actor, { id: row.id, templateKey: row.template_key, employeeName: row.employee_name, formDate: row.form_date, locationId: row.location_id }).catch(() => null);
+      if (check) checks[row.id] = check;
+    }),
+  );
+  return checks;
+}
+
+export async function readHrApprovalsFor(subject: string, verified: boolean, now: Date = new Date(), email?: string): Promise<
   | { kind: "off" }
-  | { kind: "hr"; queue: HrQueueRow[]; sibling: SiblingHrRead; approved: HrApprovedRow[] }
+  | { kind: "hr"; queue: HrQueueRow[]; sibling: SiblingHrRead; approved: HrApprovedRow[]; levelChecks?: Record<string, CaLevelCheck> }
   | { kind: "manager"; forms: HrDecidedRow[] }
 > {
   if (!hrApprovalEnabled() || !verified || !subject || !SAFE_ID.test(subject)) return { kind: "off" };
   const { resolveHrApprover } = await import("./hr-approval-approvers");
   const hrApprover = await resolveHrApprover(subject);
-  const actor: FormsActor = { id: subject, role: null, verified: true, scope: null, visibility: null, hrApprover };
+  const actor: FormsActor = { id: subject, role: null, verified: true, scope: null, visibility: null, hrApprover, ...(email ? { email } : {}) };
   if (hrApprover) {
     const [queue, sibling, approved] = await Promise.all([listHrQueue(actor, now), siblingHrReadFor(subject), listHrApproved(actor, 20)]);
-    return { kind: "hr", queue, sibling, approved };
+    const levelChecks = await levelChecksForQueue(actor, queue);
+    return { kind: "hr", queue, sibling, approved, ...(levelChecks ? { levelChecks } : {}) };
   }
 
   const supabase = getSupabaseAdmin();
