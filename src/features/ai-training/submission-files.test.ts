@@ -106,7 +106,7 @@ describe('"I can see the option to submit, but I cannot attach a document."', ()
 
   it("still asks for something when there is no response, no link and no file", async () => {
     const result = await submitLessonResponse({ lessonId: LESSON_ID, title: "", body: "", linkUrl: "", files: [] });
-    expect(result).toEqual({ ok: false, message: "Write a response, add a link or attach a file." });
+    expect(result).toEqual({ ok: false, message: "Write a response or attach a file." });
     expect(createSubmission).not.toHaveBeenCalled();
   });
 
