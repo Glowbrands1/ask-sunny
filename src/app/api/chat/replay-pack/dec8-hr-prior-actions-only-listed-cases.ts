@@ -68,7 +68,8 @@ export const DEC8_HR_PRIOR_ACTIONS_ONLY_LISTED_CASES: ReplayCase[] = [
     id: "dec8-hr-prior-actions-remove-all-only-list",
     title: "\"under prior coaching remove all and only list JBA Policy Manual 9-1-25\": Prior actions hold the manual only, the CA on file (10/20/2026) is taken off, and Create saves it so",
     report: REPORT,
-    status: { open: "PRIOR_STATED_ONLY_ENABLED is off in production: the forms on file are added back beside the manual" },
+    // Changed on purpose: was open in production; PRIOR_STATED_ONLY_ENABLED on there since 11 Dec 2026 (owner: "go do it", after the HR chat audit).
+    status: "fixed",
     fixFlags: ["PRIOR_STATED_ONLY_ENABLED"],
     async run(t) {
       if (!(await start(t))) return;
