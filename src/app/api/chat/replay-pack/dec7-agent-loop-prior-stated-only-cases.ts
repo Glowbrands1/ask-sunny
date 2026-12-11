@@ -56,7 +56,8 @@ const loopCase = (id: string, title: string, flag: string, run: (t: ReplayContex
   id,
   title,
   report: REPORT,
-  status: { open: `${flag} is off in production` },
+  // Changed on purpose: PRIOR_STATED_ONLY_ENABLED is on in production since 11 Dec 2026 (owner: "go do it", after the HR chat audit); ON_FILE_REMOVE_CLEARS_ENABLED is still off there.
+  status: flag === "PRIOR_STATED_ONLY_ENABLED" ? "fixed" : { open: `${flag} is off in production` },
   fixFlags: ["AGENT_LOOP_ENABLED", flag],
   async run(t) {
     if (!t.loopOn?.() || !offline) return;
