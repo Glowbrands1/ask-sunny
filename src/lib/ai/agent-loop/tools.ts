@@ -27,7 +27,7 @@ import { offRosterTyped } from "@/lib/forms/roster-only-names";
 import { detectTemplateIntent } from "@/lib/forms/template-intent";
 import { blankFormPhrase } from "@/lib/forms/forms-guide";
 import { offerLetterTurn } from "./offer-letter-card";
-import { MSB_CA_POLICY, MSB_CA_TEMPLATE_KEY, msbCaDocument, readMsbCaFromManagerWords, templateKeyForRequest, type PriorMsbCaRow } from "@/lib/forms/msb-ca";
+import { MSB_CA_POLICY, MSB_CA_TEMPLATE_KEY, msbCaDocument, readMsbCaFromManagerWords, templateKeyForRequest, withMonthYearOnObserved, type PriorMsbCaRow } from "@/lib/forms/msb-ca";
 import { checkboxGroupsForVariant, parseFormDocument } from "@/lib/forms/document";
 import { draftableCheckboxGroups, draftableFields } from "@/lib/forms/responsibility";
 import { readSalonMentions, rosterSalonName } from "@/lib/forms/salon-mention";
@@ -6493,6 +6493,13 @@ export async function proposeForm(
     if (fromTemplate.values.observation) {
       card.issue = fromTemplate.values.observation;
       whatHappened = fromTemplate.values.observation;
+    } else if (fromTemplate.monthYear && whatHappened.trim() !== "") {
+      /*
+       * MSB_MONTH_YEAR_ASKED_ENABLED (HR, 9 Dec 2026): with no scores yet, the account stays and opens "For the month of
+       * <the month the manager said, or ___> and year <…, or ___>,", so the card and the created form carry the timeframe.
+       */
+      card.issue = withMonthYearOnObserved(whatHappened, fromTemplate.monthYear);
+      whatHappened = card.issue;
     }
     card.policyLine = MSB_CA_POLICY;
   }
@@ -7175,7 +7182,9 @@ export async function proposeForm(
               still_needed: fromTemplate.stillNeeded,
               scores: fromTemplate.scores,
               ask_exactly: fromTemplate.askExactly,
-              note: fromTemplate.askExactly
+              note: fromTemplate.monthYear
+                ? msbMonthYearNote(fromTemplate.askExactly !== null)
+                : fromTemplate.askExactly
                 ? "Ask ask_exactly, exactly, and no other question. It is already in order: previous-month coachings (each with the date signed), then MSB CAs in the last 3 months with the date signed or none, then Final and company average for the scores still blank, including Avg Club and CC %. Do not put the manager's request or any other chat text into Observed. The form writes Observed: For <Month YYYY>, <employee name> was below the company average on <metrics>. The month is the month before the form date. A date with no year is read against that month, so December on a January form is the previous year. Expectation and Going Forward stay. Policy Violated is Standards of Conduct. Do not cite a policy manual."
                 : "Nothing else is blank. Do not ask another question. Observed is Observed: For <Month YYYY>, <employee name> was below the company average on <metrics>. Do not put chat text into Observed. Policy Violated is Standards of Conduct. Do not cite a policy manual.",
             },
@@ -8430,4 +8439,16 @@ export async function appHelp(input: { topic?: unknown }): Promise<ToolResult> {
     answer:
       appConfig().appName + " answers questions from the JBA Policy Manual, looks up the manager's staff and the forms on file, and prepares HR forms (coaching, corrective action and the others the manager may create) as cards they review and Create. For the salons the manager may see, it also reads the Google Reviews figures (month to date against the goal, the reporting weeks, month by month, L3, L6, YTD and the latest reviews) and the report figures (Daily Stats, Sales Totals, Comp), as the app's own pages show them, when the manager's role includes those pages. It holds no scheduling data.",
   };
+}
+
+/**
+ * MSB_MONTH_YEAR_ASKED_ENABLED (HR, 9 Dec 2026): the MSB card's note when the month and year are the manager's to give.
+ * Off, the note is unchanged (the prompt fixtures).
+ */
+function msbMonthYearNote(asking: boolean): string {
+  const observed =
+    "The form writes Observed: For the month of <month> and year <year>, <employee name> was below the company average on <metrics>. The month and year are only what the manager said; until then they stay ___ on the form. Never work them out from today's date or the form's date.";
+  return asking
+    ? `Ask ask_exactly, exactly, and no other question. It is already in order: the month and year of the measured performance, then previous-month coachings (each with the date signed), then MSB CAs in the last 3 months with the date signed or none, then Final and company average for the scores still blank, including Avg Club and CC %. Do not put the manager's request or any other chat text into Observed. ${observed} Expectation and Going Forward stay. Policy Violated is Standards of Conduct. Do not cite a policy manual.`
+    : `Nothing else is blank. Do not ask another question. ${observed} Do not put chat text into Observed. Policy Violated is Standards of Conduct. Do not cite a policy manual.`;
 }

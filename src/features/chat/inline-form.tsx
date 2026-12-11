@@ -171,6 +171,8 @@ interface LoadedInstance {
    * Corrective Action, exit form or offer letter); `hint` is the guidance shown under the date control.
    */
   followUpRequired?: { hint: string };
+  /** MSB_MONTH_YEAR_ASKED_ENABLED: Observed keeps "For the month of ___ and year ___" as the scores change. */
+  msbMonthYearAsked?: boolean;
 }
 
 type SaveState =
@@ -492,7 +494,9 @@ export function InlineForm({
     setEdits((current) => {
       const next = recipe(current);
       if (load.kind !== "ready") return next;
-      return refreshMsbObserved(load.loaded.version.document, load.loaded.instance.variantKey, current, next);
+      return refreshMsbObserved(load.loaded.version.document, load.loaded.instance.variantKey, current, next, undefined, {
+        monthYearAsked: load.loaded.msbMonthYearAsked === true,
+      });
     });
     setSave({ kind: "dirty" });
   }

@@ -6,7 +6,8 @@ import { loopWriteUpSections } from "@/lib/forms/loop-write-up-sections";
 import { withAccountFactsKept } from "@/lib/forms/account-facts-kept";
 import { TERMINATION_OPTION, withTerminationPlan } from "@/lib/forms/termination-stated";
 import { salesResultsOffenseLine, withCaChosenRule } from "@/lib/ai/ca-sales-prompt-lines";
-import { isMsbCaDocument, withMsbObservedDraft } from "@/lib/forms/msb-ca";
+import { isMsbCaDocument, monthYearOnObserved, withMonthYearOnObserved, withMsbObservedDraft } from "@/lib/forms/msb-ca";
+import { firstMonthYear, monthYearFromManagerWords, msbMonthYearAskedEnabled } from "@/lib/forms/msb-month-year";
 import { noteSpendUser } from "@/lib/ai/spend-meter";
 import { withSpendMeter } from "@/lib/ai/spend-meter-run";
 
@@ -1289,8 +1290,16 @@ async function postFormsDraft(request: Request, context: { params: Promise<{ id:
       `A field marked [${OBSERVED_EXPECTATION}] is written as three labelled sections, each label on its own line, separated by blank lines:`,
       ...(isMsbCaDocument(document, variantKey)
         ? [
-            `On the MSB CA, "${OBSERVED_LABEL}" is exactly this sentence and nothing else in that section: Observed: For <Month YYYY>, <the employee name already on this form> was below the company average on <metrics whose Final is below Co. Avg>.`,
-            `The month is the calendar month before the form's date. A form dated in December uses November of that year. A form dated in January uses December of the previous year.`,
+            ...(msbMonthYearAskedEnabled()
+              ? [
+                  // MSB_MONTH_YEAR_ASKED_ENABLED (HR, 9 Dec 2026): the month and year are the manager's; the server writes them.
+                  `On the MSB CA, "${OBSERVED_LABEL}" is exactly this sentence and nothing else in that section: Observed: For the month of ___ and year ___, <the employee name already on this form> was below the company average on <metrics whose Final is below Co. Avg>.`,
+                  `Write "___" for the month and the year, exactly. Never work them out from today's date or the form's date.`,
+                ]
+              : [
+                  `On the MSB CA, "${OBSERVED_LABEL}" is exactly this sentence and nothing else in that section: Observed: For <Month YYYY>, <the employee name already on this form> was below the company average on <metrics whose Final is below Co. Avg>.`,
+                  `The month is the calendar month before the form's date. A form dated in December uses November of that year. A form dated in January uses December of the previous year.`,
+                ]),
             `Join those metrics with ", " and "and" before the last, in the form's order. Example: PPTA, LPSVA and Spa %.`,
             `Leave "${EXPECTATION_LABEL}" and "${GOING_FORWARD_LABEL}" as they are on the other corrective forms. The manager can edit the Observed line.`,
           ]
@@ -3231,6 +3240,25 @@ async function postFormsDraft(request: Request, context: { params: Promise<{ id:
       if (isCoachingFamily && cardTopicWords && topicKey && !keeps(topicKey) && typeof draftedPayload.values[topicKey] === "string") {
         const unprefixed = withoutTopicPrefix(draftedPayload.values[topicKey]!, cardTopicWords);
         if (unprefixed !== draftedPayload.values[topicKey]) draftedPayload.values = { ...draftedPayload.values, [topicKey]: unprefixed };
+      }
+    }
+    /*
+     * MSB_MONTH_YEAR_ASKED_ENABLED (HR, 9 Dec 2026): "for the month of blank and year blank". The saved Observed line opens
+     * with the month and year the manager gave (on the stored form, on the card, or in their words), else "___". A month
+     * the drafter wrote is never kept: it is the form's date, worked out, which is what HR asked to stop.
+     */
+    if (msbMonthYearAskedEnabled() && isMsbCaDocument(document, loaded.instance.variantKey) && !keeps("observation")) {
+      const drafted = draftedPayload.values.observation;
+      if (typeof drafted === "string" && drafted.trim() !== "") {
+        const storedObservation = (loaded.values ?? []).find((row) => row.fieldKey === "observation")?.value;
+        const given = firstMonthYear(
+          monthYearOnObserved(typeof storedObservation === "string" ? storedObservation : null),
+          monthYearOnObserved(body.cardTemplateValues?.observation),
+          monthYearOnObserved(typeof body.cardAccount === "string" ? body.cardAccount : null),
+          monthYearFromManagerWords(notes),
+        );
+        const opened = withMonthYearOnObserved(drafted, given);
+        if (opened !== drafted) draftedPayload.values = { ...draftedPayload.values, observation: opened };
       }
     }
     const kept = draftMergeEnabled()
