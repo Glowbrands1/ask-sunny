@@ -12,7 +12,7 @@ import type { Issue, LoadedMeeting } from "./types";
  * the solved state and files stay behind: files live in the first meeting's folder, which the other meeting's
  * attendees may not open.
  *
- * The same code runs for the Hub's page (actions.ts) and for Ask Sunny / Ask Bubbles (the partner op "send-issue"):
+ * The same code runs for the Hub's page (actions.ts) and for the partner apps (the partner op "send-issue"):
  * only `load` and `save` differ, and both are the person's own, role-checked reads and saves. Kept free of server-only
  * imports so it can be tested with a fake store.
  */

@@ -180,7 +180,8 @@ describe("opening the meeting", () => {
     expect(opened).toEqual({
       ok: true,
       // isHubAdmin added with Restore / Delete recap (the Hub's admin controls): absent from the Hub's answer means false.
-      meeting: { info: STC, viewer: { id: "hub-user-1", label: "avery.quill@example.test", name: "Avery", isHubAdmin: false }, loaded: { version: 4, updatedAt: "t", doc: { rocks: [] } }, people: [{ id: "hub-user-1", name: "Avery Quill" }], roster: ROSTER },
+      // Since "Send to meeting" (10 Dec 2026) the page also gets the other meetings to send an issue to; an older Hub sends none.
+      meeting: { info: STC, viewer: { id: "hub-user-1", label: "avery.quill@example.test", name: "Avery", isHubAdmin: false }, loaded: { version: 4, updatedAt: "t", doc: { rocks: [] } }, people: [{ id: "hub-user-1", name: "Avery Quill" }], roster: ROSTER, sendTargets: [] },
     });
   });
 });
