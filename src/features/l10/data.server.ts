@@ -128,6 +128,8 @@ export interface OpenedMeeting {
   loaded: LoadedMeeting;
   people: { id: string; name: string }[];
   roster: Roster;
+  /** The person's other meetings here (the Hub's list: allowlisted and theirs), for "Send to meeting" on IDS. */
+  sendTargets: { key: string; name: string }[];
 }
 
 /** Everything the page needs in one call. `forbidden` for a meeting the person may not open here (the page 404s). */
@@ -137,7 +139,7 @@ export async function openMeeting(key: string): Promise<{ ok: true; meeting: Ope
   if (!viewer) return hubPartnerConfig() ? { ok: false, reason: "forbidden" } : { ok: false, reason: "not-configured" };
   const a = await callHub("meeting", viewer.email, { key });
   if (a.status !== 200) return failure(a);
-  const b = a.body as { info: MeetingInfo; viewer: { id: string; name: string | null; isHubAdmin?: boolean }; loaded: LoadedMeeting; people: { id: string; name: string }[]; roster: Roster };
+  const b = a.body as { info: MeetingInfo; viewer: { id: string; name: string | null; isHubAdmin?: boolean }; loaded: LoadedMeeting; people: { id: string; name: string }[]; roster: Roster; sendTargets?: unknown };
   const name = (b.viewer.name ?? "").split(/\s+/)[0] || viewer.displayName.split(/\s+/)[0] || viewer.email;
   return {
     ok: true,
@@ -146,6 +148,11 @@ export async function openMeeting(key: string): Promise<{ ok: true; meeting: Ope
       viewer: { id: b.viewer.id, label: viewer.email, name, isHubAdmin: b.viewer.isHubAdmin === true },
       loaded: b.loaded,
       people: Array.isArray(b.people) ? b.people : [],
+      // An older Hub sends none: no "Send to" button.
+      sendTargets: (Array.isArray(b.sendTargets) ? b.sendTargets : []).flatMap((t: unknown) => {
+        const o = t as { key?: unknown; name?: unknown };
+        return typeof o.key === "string" && isMeetingKey(o.key) && o.key !== key && typeof o.name === "string" && o.name ? [{ key: o.key, name: o.name }] : [];
+      }),
       roster: {
         members: Array.isArray(b.roster?.members) ? b.roster.members : [],
         leader: b.roster?.leader ?? null,
@@ -326,4 +333,25 @@ export async function fileOp<T>(op: "file-prepare" | "file-finish" | "file-open"
   if (b.ok === true && b.data !== undefined) return { ok: true, data: b.data };
   if (b.ok === false && b.error && typeof b.error.message === "string") return { ok: false, error: { kind: typeof b.error.kind === "string" ? b.error.kind : "unavailable", message: b.error.message } };
   return fileUnavailable;
+}
+
+/* ── Send to meeting (IDS) ───────────────────────────────────────────── */
+
+export type SendIssueOutcome = { ok: true; already: boolean; sentTo: { meetingKey: string; meetingName: string; by: string; at: string } } | { ok: false; message: string };
+
+/**
+ * Copies one IDS issue onto another of the person's meetings, "Sent from" this one: the Hub's own send (partner op
+ * "send-issue", src/lib/meetings/send-issue.ts), which checks that both meetings are on this app's allowlist and the
+ * person's, and saves through the same version-checked partner save.
+ */
+export async function sendIssue(fromKey: string, issueId: string, toKey: string): Promise<SendIssueOutcome> {
+  const viewer = await l10Viewer();
+  if (!viewer) return { ok: false, message: "You do not have access to that meeting." };
+  const a = await callHub("send-issue", viewer.email, { key: fromKey, issueId, to: toKey });
+  if (a.status === 404) return { ok: false, message: "You do not have access to that meeting." };
+  const b = a.body as { ok?: unknown; already?: unknown; sentTo?: { meetingKey?: unknown; meetingName?: unknown; by?: unknown; at?: unknown }; message?: unknown };
+  if (a.status === 200 && b.ok === true && b.sentTo && typeof b.sentTo.meetingKey === "string" && typeof b.sentTo.meetingName === "string") {
+    return { ok: true, already: b.already === true, sentTo: { meetingKey: b.sentTo.meetingKey, meetingName: b.sentTo.meetingName, by: typeof b.sentTo.by === "string" ? b.sentTo.by : "", at: typeof b.sentTo.at === "string" ? b.sentTo.at : "" } };
+  }
+  return { ok: false, message: a.status === 200 && typeof b.message === "string" ? b.message : "The issue could not be sent just now. Nothing was changed: try again." };
 }

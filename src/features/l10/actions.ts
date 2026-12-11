@@ -1,7 +1,7 @@
 "use server";
 
 import { isMeetingKey } from "@/features/l10/lib/config";
-import { deleteRecap, endMeeting, loadMeeting, openMeeting, restoreVersion, saveMeeting, type DeleteOutcome, type EndOutcome, type RestoreOutcome, type SaveOutcome } from "@/features/l10/data.server";
+import { deleteRecap, endMeeting, loadMeeting, openMeeting, restoreVersion, saveMeeting, sendIssue, type SendIssueOutcome, type DeleteOutcome, type EndOutcome, type RestoreOutcome, type SaveOutcome } from "@/features/l10/data.server";
 import type { LoadedMeeting, RecapInput } from "@/features/l10/lib/types";
 
 /**
@@ -72,4 +72,14 @@ export async function meetingPeopleAction(key: string): Promise<{ id: string; na
   if (typeof key !== "string" || !isMeetingKey(key)) return [];
   const opened = await openMeeting(key);
   return opened.ok ? opened.meeting.people.filter((p) => p && typeof p.id === "string" && typeof p.name === "string" && p.name.trim()).map((p) => ({ id: p.id, name: p.name })) : [];
+}
+
+/**
+ * "Send to meeting" on IDS (the Hub's sendIssueAction): copies one issue onto another of the person's meetings here,
+ * "Sent from" this one. The Hub checks both meetings (allowlist and the person's role) and saves as the person.
+ */
+export async function sendIssueAction(fromKey: string, issueId: string, toKey: string): Promise<SendIssueOutcome> {
+  if (typeof fromKey !== "string" || !isMeetingKey(fromKey) || typeof toKey !== "string" || !isMeetingKey(toKey)) return { ok: false, message: "Unknown meeting." };
+  if (typeof issueId !== "string" || !issueId || issueId.length > 64) return { ok: false, message: "Unknown issue." };
+  return sendIssue(fromKey, issueId, toKey);
 }

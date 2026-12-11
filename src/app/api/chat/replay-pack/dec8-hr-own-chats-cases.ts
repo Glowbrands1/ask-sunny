@@ -44,7 +44,8 @@ export const DEC8_HR_OWN_CHATS_CASES: ReplayCase[] = [
     id: "dec8-hr-transfer-form-for-p-is-the-position-transfer-form",
     title: "\"create a transfer form for <P>\": the Position Transfer Form's card, never \"There's no transfer form in the forms library\"",
     report: REPORT_TRANSFER,
-    status: { open: "FORM_NAME_LAST_WORD_ENABLED is off in production: \"transfer form\" names no form, so the card is refused" },
+    // Changed on purpose: was open in production; FORM_NAME_LAST_WORD_ENABLED on there since 11 Dec 2026 (owner: "go do it", after the HR chat audit).
+    status: "fixed",
     fixFlags: ["FORM_NAME_LAST_WORD_ENABLED"],
     async run(t) {
       if (skip(t)) return;
@@ -67,7 +68,8 @@ export const DEC8_HR_OWN_CHATS_CASES: ReplayCase[] = [
     id: "dec8-hr-transfer-form-bare-no-not-in-library-line",
     title: "\"create a transfer form\" answered \"Who is the Position Transfer Form for?\": no \"There's no transfer form in the forms library\" line added after it",
     report: REPORT_TRANSFER,
-    status: { open: "FORM_NAME_LAST_WORD_ENABLED is off in production: the reply gains \"There's no transfer form in the forms library\"" },
+    // Changed on purpose: was open in production; FORM_NAME_LAST_WORD_ENABLED on there since 11 Dec 2026 (owner: "go do it", after the HR chat audit).
+    status: "fixed",
     fixFlags: ["FORM_NAME_LAST_WORD_ENABLED"],
     async run(t) {
       if (skip(t)) return;
@@ -85,7 +87,8 @@ export const DEC8_HR_OWN_CHATS_CASES: ReplayCase[] = [
     id: "dec8-hr-offer-letter-role-slash-salon",
     title: "\"create offer letter for <P> for asd / kearney at 16/hr\": the ASD letter's card at NE Kearney, and Location is never asked",
     report: REPORT_OFFER,
-    status: { open: "ROLE_SLASH_SALON_ENABLED is off in production: \"asd / kearney\" names no salon, so the card has no location" },
+    // Changed on purpose: was open in production; ROLE_SLASH_SALON_ENABLED on there since 11 Dec 2026 (owner: "go do it", after the HR chat audit).
+    status: "fixed",
     fixFlags: ["ROLE_SLASH_SALON_ENABLED"],
     async run(t) {
       if (skip(t)) return;
