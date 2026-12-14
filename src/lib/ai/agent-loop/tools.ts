@@ -72,6 +72,7 @@ import {
   exitRequestNameIsSubjectEnabled,
   exitTermShorthandAsksEnabled,
   followUpDateRequiredEnabled,
+  followUpAnswerKeepsCreateEnabled,
 } from "@/lib/config/chat-quality-flags";
 import { followUpAskLine, followUpRequiredKind } from "@/lib/forms/follow-up-required";
 import { correctedText } from "@/lib/forms/typo-match";
@@ -104,6 +105,7 @@ import { redactSensitiveDefaults } from "@/lib/ai/sensitive-defaults";
 import { expandPolicyQuery } from "@/lib/knowledge/policy-retrieval";
 import type { SourceCitation } from "@/types";
 import { followUpChangeAsked, followUpForCard, followUpLine, statedFollowUpDate } from "@/lib/forms/follow-up-default";
+import { followUpAnsweredFromContext, followUpDateFromQuote, monthDayKey } from "@/lib/forms/follow-up-answer";
 import type { AccessScope, ChatFormProposal, ChatMessage, Role } from "@/types";
 import { adviceNotForm } from "@/lib/ai/agent-loop/advice-not-form";
 import { formAskedOutsideLibrary, formsYouCanCreate } from "@/lib/ai/agent-loop/form-not-in-library";
@@ -1254,6 +1256,12 @@ export interface ToolEffects {
   sameIncidentAsked?: { templateKey: string; employeeKey: string; date: string };
   /** The incident date this turn's card cleared the same-incident check for (`same-incident.ts`), for Create's last check. */
   proposalSameIncidentChecked?: string | null;
+  /** FOLLOW_UP_ANSWER_KEEPS_CREATE_ENABLED: why this turn's ready card shows no Create button (the next turn's card record). */
+  proposalNoCreate?: CreateNotOffered | null;
+  /** FOLLOW_UP_ANSWER_KEEPS_CREATE_ENABLED: the line that card's reply ends with when it shows no Create button. */
+  proposalNoCreateLine?: string | null;
+  /** FOLLOW_UP_ANSWER_KEEPS_CREATE_ENABLED: the follow-up date the manager gave for this card's person (the next card keeps it). */
+  proposalFollowUp?: string | null;
   /** coach_team asked "create all?" for this open Coaching draft this turn, for the record. */
   teamConfirm?: { sourceInstanceId: string };
   /** QA's Bubbles re-run (22 Nov 2026, A11): the forms this turn's find_past_forms listed with which_form_question. */
@@ -2926,17 +2934,36 @@ export function formDatedTodayLine(datesGiven: number): string {
     : "The form is dated today, the day it's written; the dates you gave stay in what happened.";
 }
 
+/** FOLLOW_UP_ANSWER_KEEPS_CREATE_ENABLED: why a card shows no Create button (the detail it waits for). */
+export type CreateNotOffered = "employee" | "location" | "form_date" | "account";
+
+export const CREATE_NOT_OFFERED_NOTE =
+  "This card shows NO Create button until the manager gives what it waits for. Never tell the manager to press Create, look for it, scroll or refresh: end the reply with say_exactly.";
+
+/** The one line a card with no Create button ends with: the detail it is waiting for. `dates` are "M/D" as the manager wrote them. */
+export function createNotOfferedLine(missing: CreateNotOffered, dates: readonly string[] = []): string {
+  const head = "There's no Create button on this card yet:";
+  if (missing === "employee") return `${head} tell me who this form is for, and I'll add it.`;
+  if (missing === "location") return `${head} tell me which ${locationWord()} this is about (or pick it on the card), and the button will appear.`;
+  if (missing === "account") return `${head} tell me what happened, and I'll add it.`;
+  const which = dates.length > 1 ? `: ${dates.slice(0, -1).join(", ")} or ${dates.at(-1)}` : "";
+  return `${head} tell me the date it happened${which}, and I'll add it.`;
+}
+
 /**
  * The incident's dates as the manager wrote them, one per day, leaving out dates of earlier steps (prior actions)
  * and of payroll. Two or more, and the latest message does not pick one: the card's date waits for the manager.
  */
-export function incidentDates(managerWords: string, priorActions: string | null): string[] {
+export function incidentDates(managerWords: string, priorActions: string | null, notIncidentDays: readonly string[] = []): string[] {
+  /* FOLLOW_UP_ANSWER_KEEPS_CREATE_ENABLED: the follow-up date the manager gave is never one of the incident's days. */
+  const notIncident = new Set(notIncidentDays.map(monthDayKey));
   /* Batch E (E14): every date style ("6/11", "June 11", "the 11th of June"), each day once as "M/D". */
   const prior = readDates(priorActions ?? "");
   const seen = new Map<string, string>();
   const words = managerWords.replace(PAYROLL_AMOUNT, (amount) => " ".repeat(amount.length));
   for (const date of readDates(words)) {
     const key = `${date.month}/${date.day}`;
+    if (notIncident.has(key)) continue;
     if (prior.some((other) => sameDate(other, date)) || seen.has(key)) continue;
     if (PRIOR_STEP_BEFORE.test(sentenceBefore(words, date.index))) continue;
     seen.set(key, key);
@@ -4438,6 +4465,8 @@ export async function proposeForm(
     payroll_evidence?: unknown;
     job_title?: unknown;
     job_title_evidence?: unknown;
+    follow_up_date?: unknown;
+    follow_up_evidence?: unknown;
     template_key?: unknown;
     form_asked_evidence?: unknown;
     instead_of_asked?: unknown;
@@ -5697,9 +5726,37 @@ export async function proposeForm(
   let amount = payrollFields && amountOnForm && typedAmount && managerWords.replace(/[^\d.]/g, " ").split(/\s+/).some((n) => n !== "" && Number(n) === Number(typedAmount)) ? typedAmount : null;
   const today = context.today || businessToday();
   let date = typeof input.incident_date === "string" && DATE.test(input.incident_date.trim()) ? input.incident_date.trim() : null;
+  /*
+   * FOLLOW_UP_ANSWER_KEEPS_CREATE_ENABLED (port from the sibling app; a manager's chat, 10–11 Dec 2026): the manager's
+   * answer to the card's follow-up question gave the person's next shift and its date, and that date was read as an
+   * incident date. The follow-up date the manager gave (`follow-up-answer.ts`): the model's reading, checked against the
+   * manager's quoted words in this request; else the answer to the card's follow-up question, from the context (one day,
+   * after today); else a date the manager's words give the follow-up as before (`statedFollowUpDate`); else the one this
+   * person's card already carried. It is the card's follow-up date and never an incident date. Off, null and as before.
+   */
+  const followUpAnswerOn = followUpAnswerKeepsCreateEnabled();
+  const forThisPerson = (record: CardRecord | null | undefined): record is CardRecord =>
+    Boolean(record) && (employee.id ? record!.employeeKey === personKey(employee.id) : !record!.employeeKey && record!.nameKey === personKey(employee.name));
+  let followUpAnswer: string | null = null;
+  let followUpNotKept: string | null = null;
+  if (followUpAnswerOn) {
+    const typed = typeof input.follow_up_date === "string" ? input.follow_up_date.trim() : "";
+    const quote = typeof (input.follow_up_evidence as { quote?: unknown } | null | undefined)?.quote === "string" ? String((input.follow_up_evidence as { quote: string }).quote) : "";
+    if (typed) {
+      const said = answerEvidence(context, input.follow_up_evidence, "request", evidencePerson, { requestTurnIds });
+      followUpAnswer = said.ok ? followUpDateFromQuote(typed, quote, today) : null;
+      if (!followUpAnswer) followUpNotKept = typed;
+    }
+    if (!followUpAnswer && forThisPerson(context.cardOnScreen) && context.cardOnScreen.asked.includes("follow_up_date")) followUpAnswer = followUpAnsweredFromContext(context.question, today);
+    followUpAnswer ??= statedFollowUpDate(requestWords, today);
+    followUpAnswer ??= [context.cardOnScreen, context.earlierCard].find((record): record is CardRecord => forThisPerson(record) && Boolean(record.followUp))?.followUp ?? null;
+    /* The model's incident date is never the follow-up's day. */
+    if (date && followUpAnswer && date === followUpAnswer) date = null;
+  }
+  const notIncidentDays = followUpAnswer ? [followUpAnswer] : [];
   /* Several incident dates and the latest message does not pick one: the date waits, and the card asks (today's rule). */
-  const datesGiven = ACCOUNT_FORMS.has(template.key) ? incidentDates(requestWords, typeof input.prior_actions === "string" ? input.prior_actions : null) : [];
-  const latestDates = incidentDates(context.question, null);
+  const datesGiven = ACCOUNT_FORMS.has(template.key) ? incidentDates(requestWords, typeof input.prior_actions === "string" ? input.prior_actions : null, notIncidentDays) : [];
+  const latestDates = incidentDates(context.question, null, notIncidentDays);
   /*
    * Several incident dates (Pau 14 Nov: act and state the assumption): a date the model chose from the stated ones is
    * kept and the reply names the others; a date that is not one of them is never kept; with none, the one question.
@@ -6460,6 +6517,8 @@ export async function proposeForm(
     if (date && exitLineDates.has(isoDate(date, today) ?? date)) date = null;
   }
   /* The card's own date read from the message is held to the same rule: an exit date line's date leaves the form dated today. */
+  /* FOLLOW_UP_ANSWER_KEEPS_CREATE_ENABLED: the card builder's reading of the follow-up's day is not the form's date. */
+  if (proposal.formDate && notIncidentDays.includes(proposal.formDate)) proposal = { ...proposal, formDate: null };
   const ownFormDate = proposal.formDate && exitLineDates.has(proposal.formDate) ? today : proposal.formDate;
   /* Batch E (E12): a date after today is never on the card, the model's or today's reading (the field is refused; the fact says so). */
   const futureDate = dateAfterToday ?? (incidentForm && !date && proposal.formDate && proposal.formDate > today ? proposal.formDate : null);
@@ -6926,6 +6985,37 @@ export async function proposeForm(
    * its asked fields, so a later turn knows the date was asked (dates_asked_before) from the record, never the reply.
    */
   effects.proposalAsked = [...unset, ...(datesAsked.length > 0 ? ["form_date"] : [])];
+  /*
+   * FOLLOW_UP_ANSWER_KEEPS_CREATE_ENABLED (port from the sibling app; a manager's chat, 11 Dec 2026): a card with no Create
+   * button said "press Create when it looks right", and "there is no create draft button for me to press" got "scroll down
+   * … try refreshing". Why the button is not offered is a fact of the card and of the next turn's record
+   * (`card-record.ts` noCreate), with the line the reply ends with.
+   */
+  const noCreate: CreateNotOffered | null = followUpAnswerOn && !card.supportsInlineDraft
+    ? card.status === "needs_employee" ? "employee"
+      : card.status === "needs_location" ? "location"
+        : awaiting ? "account"
+          : datesAsked.length > 0 && ACCOUNT_FORMS.has(template.key) ? "form_date" : null
+    : null;
+  effects.proposalNoCreate = noCreate;
+  effects.proposalNoCreateLine = noCreate ? createNotOfferedLine(noCreate, datesAsked) : null;
+  /*
+   * f048b (QA's live 23a, 20 Nov 2026): the follow-up date Create sets, said on the card. FOLLOW_UP_DATE_REQUIRED_ENABLED
+   * (HR, 9 Dec 2026): no default date; a date the manager stated, else a question for one on a form HR tracks.
+   * FOLLOW_UP_ANSWER_KEEPS_CREATE_ENABLED: the date the manager gave (`followUpAnswer`) is that date, the card carries it
+   * to Create, the record keeps it for the next card, and an unanswered question is recorded as asked.
+   */
+  const followUpOnCard = (() => {
+    const managerSetsDate = followUpDateRequiredEnabled()
+      ? { required: followUpRequiredKind({ templateKey: template.key }), employeeName: card.employeeName ?? employee.name }
+      : undefined;
+    return followUpForCard({ corrective, formDate: card.formDate ?? today, managerWords, today, ...(managerSetsDate ? { managerSetsDate } : {}), ...(followUpAnswer ? { answered: followUpAnswer } : {}) });
+  })();
+  if (followUpAnswerOn) {
+    if (followUpOnCard?.date) card.followUpDate = followUpOnCard.date;
+    effects.proposalFollowUp = followUpAnswer;
+    if (followUpOnCard && !followUpOnCard.date) effects.proposalAsked = [...effects.proposalAsked, "follow_up_date"];
+  }
   /* A termination card: the rules book offers the exit form after it; recorded for the next turn's yes (exit_offer). */
   if (loopTermination) effects.exitOffered = { employeeId: employee.id ?? null, name: employee.name };
   effects.proposalLevel = level;
@@ -7063,6 +7153,8 @@ export async function proposeForm(
     ...(cleaning && !careAndCleaning ? { cleaning_duty: cleaning } : {}),
     ...(awaiting ? { policy_named_by_manager: policyNamedByManager } : {}),
     ...(datedToday && !formDatedToday && (card.formDate ?? today) === today ? { dated_today: true } : {}),
+    ...(noCreate ? { create_not_offered: { missing: noCreate, say_exactly: createNotOfferedLine(noCreate, datesAsked), note: CREATE_NOT_OFFERED_NOTE } } : {}),
+    ...(followUpNotKept ? { follow_up_date_not_kept: { date: followUpNotKept, note: "follow_up_date was not kept: the quoted words are not the manager's in this request, or do not name that day (today or later). Never say a follow-up date is set; ask for it as follow_up_not_set says." } } : {}),
     /*
      * f048b (QA's live 23a, 20 Nov 2026): the follow-up date Create sets (#1134: stated, else a week after the form date),
      * said on the card so the reply never denies a follow-up the saved form will have.
@@ -7073,10 +7165,7 @@ export async function proposeForm(
        * follow_up_on_create as before; a Corrective Action or exit card with none asks for the employee's next shift
        * (follow_up_not_set), since Finalize refuses it without one.
        */
-      const managerSetsDate = followUpDateRequiredEnabled()
-        ? { required: followUpRequiredKind({ templateKey: template.key }), employeeName: card.employeeName ?? employee.name }
-        : undefined;
-      const followUp = followUpForCard({ corrective, formDate: card.formDate ?? today, managerWords, today, ...(managerSetsDate ? { managerSetsDate } : {}) });
+      const followUp = followUpOnCard;
       if (!followUp) return {};
       return followUp.date ? { follow_up_on_create: { date: followUp.date, say_exactly: followUp.line } } : { follow_up_not_set: { say_exactly: followUp.line } };
     })()),

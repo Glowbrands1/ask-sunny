@@ -32,7 +32,11 @@ export type CreateFormButtonScreen =
   /** A draft is open on the manager's screen. */
   | { readonly kind: "draft_open" }
   /** The last reply's card, not yet created, is on screen. */
-  | { readonly kind: "card_open"; readonly form: string | null }
+  /*
+   * FOLLOW_UP_ANSWER_KEEPS_CREATE_ENABLED: `earlier`, the chat's latest card not yet created is from an earlier reply (plain
+   * replies since); `waitingFor`, the line that card ends with when it shows no Create button.
+   */
+  | { readonly kind: "card_open"; readonly form: string | null; readonly earlier?: boolean; readonly waitingFor?: string }
   /** Nothing is on screen yet. */
   | { readonly kind: "nothing" };
 
@@ -42,6 +46,14 @@ export function createFormButtonLine(screen: CreateFormButtonScreen, formsPageNa
     "create_form_button: the manager pressed the app's \"Create a form from this conversation\" button. They want you to work out which form this conversation needs and make it. Never tell them to press Create draft unless THIS reply carries a card (propose_form this turn), and never ask which form when one in the list fits what the conversation is about.";
   if (screen.kind === "draft_open") {
     return `${head} A draft is open on their screen (the instance_id above): make no new card for that form and person. Read it with read_form, then say in one line which form is open and who it is for, that it is the draft on their screen, saved as a draft in ${formsPageName}, and that nothing new was made; end by asking what they want added to it. When the conversation is about a different person, propose that person's form instead.`;
+  }
+  if (screen.kind === "card_open" && (screen.earlier || screen.waitingFor)) {
+    const form = screen.form ? `the ${screen.form} card` : "the card";
+    const where = screen.earlier ? `${form[0]!.toUpperCase()}${form.slice(1)} from earlier in this chat (the replies since showed no card)` : `${form[0]!.toUpperCase()}${form.slice(1)} from your last reply`;
+    const waiting = screen.waitingFor
+      ? ` It showed no Create draft button. If the chat since gives what it was waiting for, the new card has the button: say to press **Create draft** on it. If not, the new card still has none: never tell them to press Create draft, and end the reply with "${screen.waitingFor}"`
+      : " Then say in one line which card it is and who it is for, and to press **Create draft** on it to save the draft.";
+    return `${head} ${where} is not created yet: that is the form this conversation asked for. Call propose_form for it again now, with the same form, person and everything it already has (the account, the date, the level, the follow-up date), and anything the manager has said since, so the card is under this reply.${waiting}`;
   }
   if (screen.kind === "card_open") {
     const form = screen.form ? `the ${screen.form} card` : "the card";

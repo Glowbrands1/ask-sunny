@@ -5755,3 +5755,24 @@ export function blankTemplatePreviewEnabled(): boolean {
 export function followUpDateRequiredEnabled(): boolean {
   return envFlag("FOLLOW_UP_DATE_REQUIRED_ENABLED");
 }
+
+/**
+ * FOLLOW_UP_ANSWER_KEEPS_CREATE_ENABLED (port from the sibling app; a manager's Corrective Action chat, 10–11 Dec 2026;
+ * default off; QA flips it; same flag in both apps). The card asked "Follow-up date: not set — enter <first name>'s next
+ * scheduled shift." and the manager answered with the person's next shift and its date: the date was not taken as the
+ * follow-up date but read as an incident date, which reopened the form date, cleared it and hid the Create draft button,
+ * while the replies kept saying "press Create"; "Create a form from this conversation" after two plain replies did not
+ * recover the card. On:
+ * - the follow-up date the manager gives is the card's (`follow-up-answer.ts`): the model's reading of the turn, checked
+ *   against the manager's quoted words (follow_up_date with follow_up_evidence), or, from the context, a single day after
+ *   today in the answer to the card's follow-up question (an incident is never after today); it is kept on later cards for
+ *   the person, saved by Create, and never one of the incident's dates. No date is ever filled in that the manager did
+ *   not give;
+ * - a ready card with no Create button says what it waits for (create_not_offered), the card record keeps why, and a reply
+ *   with no Create button on screen never sends the manager to it (`no-create-reply.ts`);
+ * - "Create a form from this conversation" finds this chat's latest card not yet created, not only the last reply's.
+ * Off, as before.
+ */
+export function followUpAnswerKeepsCreateEnabled(): boolean {
+  return envFlag("FOLLOW_UP_ANSWER_KEEPS_CREATE_ENABLED");
+}

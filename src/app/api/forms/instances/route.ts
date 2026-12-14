@@ -80,7 +80,7 @@ const EXIT_ADDITIONAL_DETAILS_KEY = "details";
 const EXIT_PAYROLL_KEY = "payroll_deduction_applicable";
 /** The exit form's rehire question (`exit-library.ts`, EXIT_YES_NO_QUESTIONS). */
 const EXIT_REHIRE_KEY = "eligible_for_rehire";
-import { terminationStatedTicksEnabled } from "@/lib/config/chat-quality-flags";
+import { followUpAnswerKeepsCreateEnabled, terminationStatedTicksEnabled } from "@/lib/config/chat-quality-flags";
 import { checkProposalIsCurrent } from "@/lib/forms/proposal-currency";
 import { preferredNamesOf } from "@/lib/forms/preferred-name-current";
 import { looseRosterFor } from "@/lib/forms/loose-name";
@@ -194,6 +194,8 @@ export async function POST(request: Request) {
       formDate?: string;
       payrollDeduct?: unknown;
       payrollDeductAmount?: unknown;
+      /** FOLLOW_UP_ANSWER_KEEPS_CREATE_ENABLED: the loop card's follow-up date, the one the manager gave in chat. */
+      followUpDate?: unknown;
       warningLevel?: unknown;
       /** The agent loop's card: its termination is the model's, locked; today's reader never decides it. */
       fromAgentLoop?: unknown;
@@ -793,6 +795,7 @@ export async function POST(request: Request) {
             ? parseHistory(body.conversation).filter((turn) => turn.role === "user").map((turn) => String(turn.content)).join("\n")
             : "",
           actorId: actor.id,
+          onCard: followUpAnswerKeepsCreateEnabled() && isIsoCalendarDate(body.followUpDate) ? body.followUpDate : null,
         }).catch((error: unknown) => followUpDefaultFailed("create", error))
       : null;
 
