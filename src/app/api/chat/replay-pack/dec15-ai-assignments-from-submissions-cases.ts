@@ -67,4 +67,28 @@ export const DEC15_AI_ASSIGNMENTS_FROM_SUBMISSIONS_CASES: ReplayCase[] = [
       expect(text, "someone who submitted still reads due").toContain("Still due this half: Wren.");
     },
   },
+  {
+    id: "dec15-ai-assignments-new-submitter-joins-the-roster",
+    title: `"${ASKED}": someone not on the roster who submitted joins it (New submitters) and the AI reads them as submitted`,
+    report: "Pau, 15 Dec 2026: \"make sure you add those people synchronise in all 3 apps in the assignment ok\" / \"the ones who submitted\" / \"if new person submits, add them there\"",
+    status: "fixed",
+    fixFlags: [FLAG],
+    async run(t) {
+      if (!t.loopOn?.()) return;
+      tracker(t);
+      t.addRows!("ai_training_submissions", [
+        { id: "cccccccc-0000-4000-8000-000000000003", user_name: "Juno Castellan", status: "pending", created_at: "2026-12-12T16:00:00Z" },
+      ]);
+      t.as("admin", GLOBAL);
+      const model = loopStandIn((view: LoopView): LoopDecision =>
+        lastResult(view, "read_ai_assignments") ? { text: "Here is the AI assignment tracker." } : { tool: "read_ai_assignments", input: {} },
+      );
+      t.loopModel!(model);
+      await withList(SIGNED_IN, () => t.thread().say(ASKED));
+      const output = (model.views.flatMap((view) => view.results.filter((r) => r.tool === "read_ai_assignments")).at(-1)?.output ?? {}) as Record<string, unknown>;
+      const text = String((output.tracker as { untrusted_text?: string } | undefined)?.untrusted_text ?? "");
+      expect(text, "the new submitter did not join the roster").toContain("Submitted this half, waiting for approval: Juno Castellan, Tilda Marsh.");
+      expect(text, "the new submitter's earlier halves read Missing").toContain("- Juno Castellan (New submitters; started Dec 1, 2026): 0 done, 0 missing");
+    },
+  },
 ];

@@ -5,7 +5,7 @@ import { getSupabaseAdmin } from "@/lib/supabase/server";
 
 import { MAX_SUBMITTERS, fetchRemoteSubmitters, type Submitter, type SubmitterStatus } from "./assignment-sources";
 import { REVIEW_BRIDGE_APP } from "./review-bridge";
-import { TRACKER_START_MONTH, type AssignmentMark, type AssignmentPerson, type AssignmentSubmission, type AssignmentTracker, type Half, type MarkState } from "./assignments";
+import { NEW_SUBMITTER_GROUP, TRACKER_START_MONTH, newSubmitters, type AssignmentMark, type AssignmentPerson, type AssignmentSubmission, type AssignmentTracker, type Half, type MarkState } from "./assignments";
 
 /**
  * AI TRAINING -> ASSIGNMENTS, SERVER-SIDE. `ai_assignment_people` and `ai_assignment_marks` have RLS forced with no
@@ -83,16 +83,31 @@ export async function loadAssignmentTracker(): Promise<AssignmentTracker> {
   ]);
   if (people.error) fail("read the people", people.error);
   if (marks.error) fail("read the marks", marks.error);
-  return {
+  const toPerson = (r: PersonDb): AssignmentPerson => ({ id: r.id, name: r.name, group: r.group_name, startDate: r.start_date, sortOrder: r.sort_order });
+  const tracker: AssignmentTracker = {
     submissions: [...own.rows.map((r) => toSubmission(r, REVIEW_BRIDGE_APP.name)), ...remote.rows.map((r) => toSubmission(r, r.app))],
     unreachable: [...(own.failed ? [REVIEW_BRIDGE_APP.name] : []), ...remote.unreachable],
-    people: ((people.data ?? []) as PersonDb[]).map(
-      (r): AssignmentPerson => ({ id: r.id, name: r.name, group: r.group_name, startDate: r.start_date, sortOrder: r.sort_order }),
-    ),
+    people: ((people.data ?? []) as PersonDb[]).map(toPerson),
     marks: ((marks.data ?? []) as MarkDb[]).map(
       (r): AssignmentMark => ({ personId: r.person_id, month: r.month, half: (r.half === 1 ? 1 : 0) as Half, state: r.state }),
     ),
   };
+  // Pau, 15 Dec 2026: "if new person submits, add them there". Someone who submitted in any app and is not on the
+  // roster joins it, under "New submitters", from the half of their first submission. A failed add is logged; the grid
+  // still shows them under "not matched" until the next load.
+  const newcomers = newSubmitters(tracker);
+  if (!newcomers.length) return tracker;
+  const { data: added, error } = await db
+    .from("ai_assignment_people")
+    // A plain insert: the roster's unique name index (lower(trim(name))) refuses a duplicate if two loads race, and
+    // the next load sees the name already there.
+    .insert(newcomers.map((n) => ({ name: n.name, group_name: NEW_SUBMITTER_GROUP, start_date: n.startDate, created_by: "AI Training submission" })))
+    .select("id, name, group_name, start_date, sort_order");
+  if (error) {
+    console.error("[ai-training] assignments: could not add new submitters to the roster:", error.message);
+    return tracker;
+  }
+  return { ...tracker, people: [...tracker.people, ...((added ?? []) as PersonDb[]).map(toPerson)] };
 }
 
 export async function addAssignmentPeople(input: {
