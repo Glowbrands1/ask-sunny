@@ -155,30 +155,3 @@ describe("Create fails after the form exists", () => {
     expect(store.form_instances).toHaveLength(1);
   });
 });
-
-describe("the same card pressed again after the first press's answer was lost", () => {
-  it("a draft never filled comes back marked neverDrafted, so the card drafts it", async () => {
-    const first = await create("card-lost-1");
-    expect(first.status).toBe(200);
-    // The browser gave up before this answer arrived: the draft was never drafted. The manager presses Create again.
-    const second = await create("card-lost-1");
-    expect(second.body.reused).toBe(true);
-    expect(second.body.neverDrafted).toBe(true);
-    expect(store.form_instances).toHaveLength(1);
-  });
-
-  it("control: a draft that was drafted is opened as it is, never drafted again", async () => {
-    const first = await create("card-drafted-1");
-    store.form_instance_events.push({ id: "ev-drafted", instance_id: first.body.instance!.id, kind: "drafted", actor: "manager-1", detail: { fields: ["observation"] }, created_at: new Date().toISOString() });
-    const second = await create("card-drafted-1");
-    expect(second.body.reused).toBe(true);
-    expect(second.body).not.toHaveProperty("neverDrafted");
-  });
-
-  it("control: a draft the manager edited is opened as it is", async () => {
-    const first = await create("card-edited-1");
-    store.form_instance_events.push({ id: "ev-edited", instance_id: first.body.instance!.id, kind: "edited", actor: "manager-1", detail: {}, created_at: new Date().toISOString() });
-    const second = await create("card-edited-1");
-    expect(second.body).not.toHaveProperty("neverDrafted");
-  });
-});

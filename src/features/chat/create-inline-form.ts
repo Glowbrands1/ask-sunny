@@ -195,7 +195,7 @@ export async function createInlineForm({
   if (!proposal.locationId && (proposal.locationResolution === "needs_selection" || proposal.status === "needs_location")) {
     throw new Error(SALON_NEEDED_MESSAGE);
   }
-  const created = await call<{ instance: { id: string }; reused?: boolean; reusedFrom?: string; reusedFactsNotAdded?: boolean; createdFactsNotAdded?: boolean; neverDrafted?: boolean; followUpNotice?: unknown }>("/api/forms/instances", {
+  const created = await call<{ instance: { id: string }; reused?: boolean; reusedFrom?: string; reusedFactsNotAdded?: boolean; createdFactsNotAdded?: boolean; followUpNotice?: unknown }>("/api/forms/instances", {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({
@@ -288,11 +288,7 @@ export async function createInlineForm({
    * response, or another tab. It is opened as it is — drafting it again would
    * overwrite what Sunny and the manager have written on it since.
    */
-  /*
-   * Unless the server says this card's draft was never filled (silent-failure check, 15 Dec 2026: a first press the
-   * browser gave up on had made it): then it is drafted below, as the first press would have done.
-   */
-  if (created.reused && created.neverDrafted !== true) {
+  if (created.reused) {
     return {
       reference,
       // What was said since that draft could not be added (port of Ask Bubbles' audit, 29 Nov 2026): said on the card.

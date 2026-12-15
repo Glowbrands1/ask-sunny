@@ -448,8 +448,8 @@ describe("a sensitive final action never reaches the persistence call", () => {
     // And the manager is told, because a silently unticked box reads as "Ask
     // Sunny judged this not to apply".
     expect(String(payload.notice)).toMatch(/termination, demotion or suspension/i);
-    // Silent-failure check (15 Dec 2026): a refused box is said on the card.
-    expect(String(payload.warning)).toMatch(/termination, demotion or suspension/i);
+    // Silent-failure check (15 Dec 2026): a refused box is the guard working, not a failure: never the card's warning.
+    expect(payload.warning ?? null).toBeNull();
     expect(payload.sensitiveRefused).toEqual({ warning_type: ["termination"] });
   });
 

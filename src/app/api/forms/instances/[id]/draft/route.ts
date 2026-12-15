@@ -3487,8 +3487,8 @@ async function postFormsDraft(request: Request, context: { params: Promise<{ id:
        * written. They are sent again as `warning`, which the card shows; every other notice stays off the card, as asked.
        */
       ...(await (async () => {
+        /* Failures only: a refused termination/demotion/suspension box is the guard working, said in `notice` as before, not a warning. */
         const warning = [
-          sensitive.anyRefused ? SENSITIVE_ACTION_NOTICE : null,
           draftNothingSaved ? (await import("@/lib/forms/draft-write-never-silent")).DRAFT_NOTHING_SAVED_NOTICE : null,
           draftWroteNothing ? (await import("@/lib/forms/draft-write-never-silent")).DRAFT_WROTE_NOTHING_NOTICE : null,
         ]

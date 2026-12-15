@@ -623,30 +623,6 @@ export async function POST(request: Request) {
         ...(factsNotAdded ? { reusedFactsNotAdded: true } : {}),
       });
     /*
-     * THE SAME CARD PRESSED AGAIN, ITS DRAFT NEVER FILLED (silent-failure check, 15 Dec 2026). A first press the browser
-     * gave up on (no answer within its limit) can still have made the row; the second press got it back as "your earlier
-     * draft", opened as it was: never drafted, with "Updated your open draft" above a blank form. When this card's draft
-     * has no drafted or edited entry in its history, the response says so (`neverDrafted`) and the card drafts it, as the
-     * first press would have. A draft anyone has drafted or edited is opened as it is, as before; a failed read is too.
-     */
-    const cardReused = async (instance: { id: string | number; formDate?: string | null }) => {
-      const loaded = await Promise.resolve()
-        .then(() => loadInstance(String(instance.id)))
-        .catch(() => null);
-      /* A "drafted" entry that only holds the card's own stated answers (`applyStatedFacts`) is not a draft. */
-      const statedOnly = (detail: unknown) => {
-        const keys = Object.keys((detail ?? {}) as Record<string, unknown>);
-        return keys.length === 1 && keys[0] === "statedFacts";
-      };
-      const untouched =
-        Boolean(loaded) &&
-        loaded!.instance.status === "draft" &&
-        !loaded!.events.some((event) => event.kind === "edited" || (event.kind === "drafted" && !statedOnly(event.detail)));
-      if (!untouched) return reused(instance);
-      const response = (await reused(instance).json()) as Record<string, unknown>;
-      return NextResponse.json({ ...response, neverDrafted: true });
-    };
-    /*
      * A GUARD THAT CANNOT READ IS NO GUARD, AND IS LOGGED (silent-failure check, 15 Dec 2026). Each lookup below that
      * could hand back an existing draft still lets the create go ahead when it fails, as before, but the failure is on
      * the server log: it is how a second draft for the same card or incident gets made.
@@ -758,7 +734,7 @@ export async function POST(request: Request) {
         proposalId,
         conversationKey,
       }).catch(guardUnread("conversation_proposal_draft"));
-      if (existing && mine(existing)) return await cardReused(existing);
+      if (existing && mine(existing)) return reused(existing);
     } else if (proposalId) {
       // A guard that cannot read is no guard: the create goes ahead as before.
       const existing = await findRecentAssistantDraft({
@@ -768,7 +744,7 @@ export async function POST(request: Request) {
         locationId,
         proposalId,
       }).catch(guardUnread("recent_assistant_draft"));
-      if (existing && mine(existing)) return await cardReused(existing);
+      if (existing && mine(existing)) return reused(existing);
     }
 
     /*
@@ -819,7 +795,7 @@ export async function POST(request: Request) {
       ...(conversationKey ? { conversationKey } : {}),
     });
     /* A concurrent press of the same card: its row, as it already is. See `cardInstanceId`. */
-    if (instance.reused) return await cardReused(instance);
+    if (instance.reused) return reused(instance);
     if (draftChat) {
       await noteConversationDraft(String(instance.id), draftChat, lastManagerTurnId(chatTurns)).catch(chatNotNoted);
     } else if (chatKey) {
