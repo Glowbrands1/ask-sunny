@@ -65,6 +65,8 @@ const store: FakeStore = {
   // AI Training -> Assignments (23 Nov 2026): the AI assignment tracker read_ai_assignments reads.
   ai_assignment_people: [],
   ai_assignment_marks: [],
+  // Pau, 15 Dec 2026: the tracker lays this app's AI Training submissions over the marks.
+  ai_training_submissions: [],
   // HR approval (23 Nov 2026, migration 20261123001000): the approver list, the approval history, the 6 AM reminder's
   // record, the bell, and the user directory the bell and the queue read names and emails from.
   form_hr_approvers: [],

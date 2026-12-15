@@ -268,6 +268,10 @@ import { rulesBookText } from "./rules-book";
  * Standards of Conduct with no page and no policy manual, never "Other — Must See Behaviors" (the policy ruling line,
  * and Must See Behaviors left the Other topics); the must_see_behaviors note left the outline line; and one rule says
  * a policy the manager names for the card on screen goes on the card. Nothing else changed.
+ *
+ * Re-taken on purpose on 15 Dec 2026 (Pau, AI Training -> Assignments: "make sure this syncs to those who actually
+ * submitted"): the read_ai_assignments line in the prompt and the rules book now say approved submissions count as done
+ * and name Submitted. Nothing else changed.
  */
 
 const fixture = (name: string): string => readFileSync(new URL(`./__fixtures__/${name}`, import.meta.url), "utf8");

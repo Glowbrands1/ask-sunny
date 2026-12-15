@@ -1,5 +1,6 @@
 import { createHash, timingSafeEqual } from "node:crypto";
 
+import type { Submitter } from "./assignment-sources";
 import { MIN_SYNC_KEY_LENGTH } from "./sync";
 import type { SubmissionFile } from "./files";
 import type { SubmissionStatus, TrainingSubmission } from "./types";
@@ -107,6 +108,11 @@ export interface BridgeDeps {
   filesOf: (id: string) => Promise<SubmissionFile[] | null>;
   /** A one-hour link named after the file. */
   open: (file: SubmissionFile) => Promise<string>;
+  /**
+   * Who sent work since a day: name, status and time only, for the other apps' Assignments trackers (Pau,
+   * 15 Dec 2026). Absent = the action is unknown.
+   */
+  submitters?: (since: string) => Promise<Submitter[]>;
 }
 
 type Status = 200 | 400 | 401 | 403 | 404 | 413 | 500;
@@ -115,6 +121,8 @@ export type BridgeResult = { status: Status; body: Record<string, unknown> };
 const refuse = (status: Status, error: string): BridgeResult => ({ status, body: { error } });
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const REVIEW_STATUSES: readonly SubmissionStatus[] = ["pending", "approved", "changes_requested"];
+const DAY = /^20[0-9]{2}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$/;
+const readSince = (value: unknown): string | null => (typeof value === "string" && DAY.test(value) ? value : null);
 
 export function toBridgeSubmission(s: TrainingSubmission, baseUrl: string | null): BridgeSubmission {
   return {
@@ -148,6 +156,19 @@ export async function handleReviewBridge(req: { headers: Headers; text(): Promis
     payload = parsed as Record<string, unknown>;
   } catch {
     return refuse(400, "the request could not be read");
+  }
+
+  // "Who submitted" for the other apps' Assignments trackers: the key alone, as the Hub's bell notice. It gives names,
+  // review statuses and times, never the work, an email or a sign-in id, so it names no reviewer.
+  if (payload.action === "submitters" && deps.submitters) {
+    const since = readSince(payload.since);
+    if (!since) return refuse(400, "since must be a day (YYYY-MM-DD)");
+    try {
+      return { status: 200, body: { app: REVIEW_BRIDGE_APP.name, submitters: await deps.submitters(since) } };
+    } catch (error) {
+      console.error("[ai-training] review bridge: who submitted could not be read:", error);
+      return refuse(500, "the submissions could not be read or saved just now");
+    }
   }
 
   const reviewerEmail = typeof payload.reviewerEmail === "string" ? payload.reviewerEmail.trim().toLowerCase() : "";

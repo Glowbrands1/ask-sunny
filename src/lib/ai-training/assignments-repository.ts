@@ -1,8 +1,11 @@
 import "server-only";
 
+import { businessToday } from "@/lib/business-date";
 import { getSupabaseAdmin } from "@/lib/supabase/server";
 
-import type { AssignmentMark, AssignmentPerson, AssignmentTracker, Half, MarkState } from "./assignments";
+import { MAX_SUBMITTERS, fetchRemoteSubmitters, type Submitter, type SubmitterStatus } from "./assignment-sources";
+import { REVIEW_BRIDGE_APP } from "./review-bridge";
+import { TRACKER_START_MONTH, type AssignmentMark, type AssignmentPerson, type AssignmentSubmission, type AssignmentTracker, type Half, type MarkState } from "./assignments";
 
 /**
  * AI TRAINING -> ASSIGNMENTS, SERVER-SIDE. `ai_assignment_people` and `ai_assignment_marks` have RLS forced with no
@@ -29,15 +32,60 @@ function fail(what: string, error: { message: string } | null): never {
   throw new Error(`AI assignments: could not ${what}${error ? ` (${error.message})` : ""}.`);
 }
 
+/** The day before the tracker's first month, so no zone can push a first-day submission out. */
+export const SUBMITTERS_SINCE = (() => {
+  const [y, m] = TRACKER_START_MONTH.split("-").map(Number);
+  return new Date(Date.UTC(y!, m! - 1, 0)).toISOString().slice(0, 10);
+})();
+
+/**
+ * Who sent AI Training work in THIS app since `since` (YYYY-MM-DD): name, review status and when, nothing else. Read by
+ * the tracker here, and by the sibling app and the Leadership Hub through the review bridge's "submitters".
+ */
+export async function listSubmittersSince(since: string): Promise<Submitter[]> {
+  const { data, error } = await getSupabaseAdmin()
+    .from("ai_training_submissions")
+    .select("user_name, status, created_at")
+    .gte("created_at", `${since}T00:00:00Z`)
+    .order("created_at", { ascending: true })
+    .limit(MAX_SUBMITTERS);
+  if (error) fail("read who submitted", error);
+  return ((data ?? []) as { user_name: string | null; status: SubmitterStatus; created_at: string }[])
+    .filter((r) => r.user_name && r.created_at)
+    .map((r) => ({ userName: r.user_name!, status: r.status, createdAt: r.created_at }));
+}
+
+const toSubmission = (row: Submitter, app: string): AssignmentSubmission => ({
+  name: row.userName,
+  day: businessToday(new Date(row.createdAt)),
+  status: row.status === "approved" || row.status === "changes_requested" ? row.status : "pending",
+  app,
+});
+
+/**
+ * The roster, the editors' marks, and who submitted in this app, the sibling app and the Leadership Hub (Pau,
+ * 15 Dec 2026), which the grid lays over the marks (`trackerMarks`). The other apps are read live; one that cannot be
+ * read is named in `unreachable`, never a failed page.
+ */
 export async function loadAssignmentTracker(): Promise<AssignmentTracker> {
   const db = getSupabaseAdmin();
-  const [people, marks] = await Promise.all([
+  const [people, marks, own, remote] = await Promise.all([
     db.from("ai_assignment_people").select("id, name, group_name, start_date, sort_order"),
     db.from("ai_assignment_marks").select("person_id, month, half, state"),
+    listSubmittersSince(SUBMITTERS_SINCE).then(
+      (rows) => ({ rows, failed: false }),
+      (error: unknown) => {
+        console.error("[ai-training] assignments: could not read this app's submissions:", error);
+        return { rows: [] as Submitter[], failed: true };
+      },
+    ),
+    fetchRemoteSubmitters(SUBMITTERS_SINCE),
   ]);
   if (people.error) fail("read the people", people.error);
   if (marks.error) fail("read the marks", marks.error);
   return {
+    submissions: [...own.rows.map((r) => toSubmission(r, REVIEW_BRIDGE_APP.name)), ...remote.rows.map((r) => toSubmission(r, r.app))],
+    unreachable: [...(own.failed ? [REVIEW_BRIDGE_APP.name] : []), ...remote.unreachable],
     people: ((people.data ?? []) as PersonDb[]).map(
       (r): AssignmentPerson => ({ id: r.id, name: r.name, group: r.group_name, startDate: r.start_date, sortOrder: r.sort_order }),
     ),

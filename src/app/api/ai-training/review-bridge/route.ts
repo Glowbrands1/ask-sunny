@@ -4,6 +4,7 @@ import { aiTrainingEditorEmails } from "@/lib/ai-training/editors";
 import { openAttachment } from "@/lib/ai-training/files.server";
 import { aiTrainingNotifyEmails, reviewNotifications } from "@/lib/ai-training/notify";
 import { createNotifications } from "@/lib/notifications/repository";
+import { listSubmittersSince } from "@/lib/ai-training/assignments-repository";
 import { getSubmissionFiles, listSubmissionsForReview, reviewSubmission } from "@/lib/ai-training/repository";
 import { handleReviewBridge, reviewBridgeKey, thisAppBaseUrl } from "@/lib/ai-training/review-bridge";
 
@@ -55,6 +56,7 @@ export async function POST(request: Request) {
     },
     filesOf: async (id) => (await getSubmissionFiles(id))?.files ?? null,
     open: openAttachment,
+    submitters: listSubmittersSince,
   });
   return Response.json(result.body, { status: result.status });
 }
