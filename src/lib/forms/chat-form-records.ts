@@ -16,6 +16,7 @@ import { resolveHrApprover } from "./hr-approval-approvers";
 import { listInstances, type InstanceRow } from "./instances";
 import { privateAwareLimit } from "./private-creators";
 import { HR_STATE_LABEL, awaitingHr } from "./hr-approval-rules";
+import { yearForMonthDay } from "./yearless-year";
 
 /**
  * ============================================================================
@@ -249,7 +250,7 @@ function parseDay(text: string, today: string): string | null {
   const month = Number(us[1]);
   const day = Number(us[2]);
   if (month < 1 || month > 12 || day < 1 || day > 31) return null;
-  const year = us[3] ? (us[3].length === 2 ? 2000 + Number(us[3]) : Number(us[3])) : Number(today.slice(0, 4));
+  const year = us[3] ? (us[3].length === 2 ? 2000 + Number(us[3]) : Number(us[3])) : yearForMonthDay(month, day, today);
   return `${year}-${pad(month)}-${pad(day)}`;
 }
 

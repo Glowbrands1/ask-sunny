@@ -22,6 +22,11 @@ export const DEFAULT_ON: ReadonlySet<string> = new Set([
   "FORM_EDIT_PLAIN_WORDS_ENABLED",
   "LEVEL_REQUEST_DATE_ENABLED",
   "STREET_ADDRESS_NOT_A_NAME_ENABLED",
+  /*
+   * Pau, 15 Dec 2026: on before 1 Jan 2027 without waiting for a Vercel flip. A month and day with no year is the
+   * nearest such day around New Year, not this calendar year's (`forms/yearless-year.ts`).
+   */
+  "YEARLESS_NEAREST_YEAR_ENABLED",
 ]);
 
 const ON = new Set(["1", "true", "on", "yes"]);

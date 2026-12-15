@@ -109,8 +109,13 @@ export function withoutDates(text: string): string {
  * salon's local date (E13: `context.today`), never the server's UTC clock, which is already tomorrow on an evening.
  */
 export function monthDayToIso(monthDay: string, today: string): string {
-  const [month, day] = monthDay.split("/").map(Number) as [number, number];
+  const [month, day, typed] = monthDay.split("/").map(Number) as [number, number, number | undefined];
   const iso = (year: number) => `${year}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
+  /*
+   * Pau, 15 Dec 2026 ("when they type in 2027, it would still reference as 2026"): a year the manager typed comes with
+   * the day ("1/5/2027", `incidentDates`) and is kept as typed; only a month and day alone is placed by today.
+   */
+  if (typed !== undefined && Number.isFinite(typed)) return iso(typed < 100 ? 2000 + typed : typed);
   const year = Number(today.slice(0, 4));
   return iso(year) > today ? iso(year - 1) : iso(year);
 }

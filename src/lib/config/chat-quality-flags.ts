@@ -5776,3 +5776,13 @@ export function followUpDateRequiredEnabled(): boolean {
 export function followUpAnswerKeepsCreateEnabled(): boolean {
   return envFlag("FOLLOW_UP_ANSWER_KEEPS_CREATE_ENABLED");
 }
+
+/**
+ * YEARLESS_NEAREST_YEAR_ENABLED (Pau, 15 Dec 2026; DEFAULT ON, "0" turns it off; same flag in both apps): "we are
+ * approaching 2027, im concerned when they type in 2027, it would still reference as 2026". A month and day typed with
+ * no year is the nearest such day, leaning back ("12/28" on 4 Jan 2027 is 12/28/2026; "follow up 1/10" on 20 Dec 2026
+ * is 1/10/2027), never simply this calendar year. See `forms/yearless-year.ts`. Off, this calendar year as before.
+ */
+export function yearlessNearestYearEnabled(): boolean {
+  return envFlag("YEARLESS_NEAREST_YEAR_ENABLED");
+}
