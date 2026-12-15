@@ -28,13 +28,13 @@ const viewer = { id: "hub-user-1", label: "avery.quill@example.test", name: "Ave
 const loaded = (version = 3, doc: Record<string, unknown> = { attendees: [{ id: "att-avery", name: "Avery Quill", role: "Visionary", shared: true, rating: null }] }): LoadedMeeting => ({ version, updatedAt: null, doc });
 const HUB = "https://hub.example.test/meetings/stc-dm";
 
-function renderView(over: { save?: SaveFn; load?: LoadFn; initial?: LoadedMeeting; pollMs?: number; roster?: Roster; mentionPeople?: { id: string; name: string }[] } = {}) {
+function renderView(over: { save?: SaveFn; load?: LoadFn; initial?: LoadedMeeting; pollMs?: number; roster?: Roster; mentionPeople?: { id: string; name: string }[]; end?: EndFn } = {}) {
   return render(
     <MeetingView
       info={info}
       initial={over.initial ?? loaded()}
       save={over.save ?? (vi.fn() as unknown as SaveFn)}
-      end={vi.fn() as unknown as EndFn}
+      end={over.end ?? (vi.fn() as unknown as EndFn)}
       load={over.load}
       viewer={viewer}
       roster={over.roster ?? roster}
@@ -1034,5 +1034,79 @@ describe("a side load that failed is said, not shown as empty", () => {
   it("says nothing when everything loaded", () => {
     renderView();
     expect(screen.queryByTestId("load-problems")).toBeNull();
+  });
+});
+
+describe('"stuck in an auto-end meeting message, the only options are to re-open and start new meeting, which i dont want to do either of" (a DM L10 attendee, 14 Dec 2026); "should be can pause resume, or close or end and save" (Pau, 15 Dec 2026)', () => {
+  const sessionId = "2026-12-14T15:00:00.000Z";
+  const autoEnded = (timer: Record<string, unknown> = {}) =>
+    loaded(7, {
+      attendees: [{ id: "att-avery", name: "Avery Quill", role: "Visionary", shared: true, rating: 8 }],
+      todos: [{ id: "t1", text: "Call the landlord", owner: "Bo Lark", done: false }],
+      issues: [{ id: "i1", title: "Short staffed on weekends", owner: "Cy Marlow" }],
+      timer: { startedAt: null, accum: 45 * 60_000, running: false, started: true, ended: true, autoSaved: true, sessionId, leader: "hub-user-2", leaderLabel: "Bo", leaderView: "conclude", ...timer },
+    });
+  type Saved = { timer: Record<string, unknown>; todos: { id: string }[]; issues: { id: string }[]; attendees: { rating: number | null }[] };
+  const lastSaved = (save: ReturnType<typeof vi.fn>) => (save.mock.calls.at(-1) as unknown as [string, number, Saved])[2];
+  const okSave = () => vi.fn(async (): Promise<SaveOutcome> => ({ ok: true, version: 8, updatedAt: "t" }));
+
+  it("an auto-saved meeting offers Resume, End meeting & save recap, Close and Start a new meeting; no Reopen", () => {
+    renderView({ initial: autoEnded() });
+    const card = within(screen.getByRole("region", { name: "Meeting over" }));
+    expect(card.getByRole("heading").textContent).toBe("Auto-saved: meeting was not ended");
+    expect(card.getAllByRole("button").map((b) => b.textContent)).toEqual(["Resume this meeting", "End meeting & save recap", "Close", "Start a new meeting"]);
+    expect(card.queryByRole("button", { name: /reopen/i })).toBeNull();
+  });
+
+  it("Resume carries on the same meeting: same session, clock from where it stopped, this person leads with Pause", async () => {
+    const save = okSave();
+    renderView({ initial: autoEnded(), save: save as unknown as SaveFn });
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Resume this meeting" }));
+    });
+    await waitFor(() => expect(save).toHaveBeenCalled());
+    const doc = lastSaved(save);
+    expect(doc.timer).toMatchObject({ started: true, running: true, ended: false, autoSaved: false, sessionId, accum: 45 * 60_000, leader: viewer.id });
+    expect(doc.todos.map((t) => t.id)).toEqual(["t1"]);
+    expect(doc.attendees[0].rating).toBe(8);
+    expect(screen.queryByRole("region", { name: "Meeting over" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Pause the meeting clock" })).toBeTruthy();
+  });
+
+  it("End meeting & save recap saves a person's recap for the same session and drops the auto-saved mark", async () => {
+    const save = okSave();
+    const end = vi.fn(async () => ({ ok: true as const }));
+    renderView({ initial: autoEnded(), save: save as unknown as SaveFn, end: end as unknown as EndFn });
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "End meeting & save recap" }));
+    });
+    await waitFor(() => expect(end).toHaveBeenCalledTimes(1));
+    const [key, recap] = end.mock.calls[0] as unknown as [string, { sessionId?: string; session_id?: string }];
+    expect(key).toBe(info.key);
+    expect(JSON.stringify(recap)).toContain(sessionId);
+    await waitFor(() => expect(lastSaved(save).timer).toMatchObject({ ended: true, autoSaved: false, sessionId }));
+    expect(screen.getByRole("heading", { name: "This meeting was ended and its recap saved" })).toBeTruthy();
+  });
+
+  it("Close clears the message only: clock off, recap kept, to-dos, issues and ratings untouched", async () => {
+    const save = okSave();
+    renderView({ initial: autoEnded(), save: save as unknown as SaveFn });
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Close" }));
+    });
+    await waitFor(() => expect(save).toHaveBeenCalledTimes(1));
+    const doc = lastSaved(save);
+    expect(doc.timer).toMatchObject({ started: false, running: false, ended: false, sessionId: null });
+    expect(doc.todos.map((t) => t.id)).toEqual(["t1"]);
+    expect(doc.issues.map((i) => i.id)).toEqual(["i1"]);
+    expect(doc.attendees[0].rating).toBe(8);
+    expect(screen.queryByRole("region", { name: "Meeting over" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Start meeting" })).toBeTruthy();
+  });
+
+  it("a meeting someone ended offers Close and Start a new meeting (a second End would not replace its recap)", () => {
+    renderView({ initial: autoEnded({ autoSaved: false }) });
+    const card = within(screen.getByRole("region", { name: "Meeting over" }));
+    expect(card.getAllByRole("button").map((b) => b.textContent)).toEqual(["Close", "Start a new meeting"]);
   });
 });
