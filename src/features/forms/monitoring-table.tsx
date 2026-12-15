@@ -772,9 +772,17 @@ export function MonitoringTable({
                           <span className="block text-[11px] text-subtle-foreground">
                             v{form.templateVersion} · {DOC_STATUS_LABEL[form.status]}
                             {form.hrApproved ? (
-                              <span className="font-semibold text-status-ready" data-testid="hr-approved-note">
-                                {" · Approved by HR"}
-                              </span>
+                              <>
+                                {" · "}
+                                {/* Pau, 15 Dec 2026: "approved by HR note can you make this green bubble". The app's one
+                                    "good" green (status-outperforming), filled, so it stands out from the grey line. */}
+                                <span
+                                  className="inline-flex items-center rounded-full bg-status-outperforming px-1.5 py-px font-semibold text-status-outperforming-foreground"
+                                  data-testid="hr-approved-note"
+                                >
+                                  Approved by HR
+                                </span>
+                              </>
                             ) : null}
                             {form.source === "ask_sunny" ? " · Ask Sunny" : ""}
                           </span>

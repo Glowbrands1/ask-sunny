@@ -800,7 +800,10 @@ describe("a form HR approved", () => {
     table([form({ id: "approved-1", hrApproved: true }), form({ id: "plain-1", employeeName: "Rowan Pike (test)" })]);
     const notes = screen.getAllByTestId("hr-approved-note");
     expect(notes).toHaveLength(1);
-    expect(notes[0]!.textContent).toBe(" · Approved by HR");
+    // Was " · Approved by HR" in plain text; it is now a green pill (Pau, 15 Dec 2026), the separator outside it.
+    expect(notes[0]!.textContent).toBe("Approved by HR");
+    expect(notes[0]!.className).toContain("rounded-full");
+    expect(notes[0]!.className).toContain("bg-status-outperforming");
     expect(notes[0]!.closest("tr")!.textContent).toContain("Jordan Vance (test)");
   });
 });
