@@ -899,6 +899,8 @@ async function postFormsDraft(request: Request, context: { params: Promise<{ id:
         placeholders: { cleaned: [], emptied: [] },
         narrative: { adjusted: [], emptied: [] },
         notice: PM_DRAFT_UNAVAILABLE_NOTICE,
+        /* Shown on the card even where completed-draft notices are not (silent-failure check, 15 Dec 2026): nothing was drafted. */
+        warning: PM_DRAFT_UNAVAILABLE_NOTICE,
         sources: [],
       });
     }
@@ -3479,6 +3481,21 @@ async function postFormsDraft(request: Request, context: { params: Promise<{ id:
        * silent: an unticked box reads as "Ask Sunny judged this not to apply",
        * which is the opposite of what happened.
        */
+      /*
+       * THE NOTICES THAT MEAN THE FORM IS NOT AS DRAFTED (silent-failure check, 15 Dec 2026). Pau (23 Nov 2026) took the
+       * notice box off a completed draft, and these went with it: a refused Termination box, nothing saved, nothing
+       * written. They are sent again as `warning`, which the card shows; every other notice stays off the card, as asked.
+       */
+      ...(await (async () => {
+        const warning = [
+          sensitive.anyRefused ? SENSITIVE_ACTION_NOTICE : null,
+          draftNothingSaved ? (await import("@/lib/forms/draft-write-never-silent")).DRAFT_NOTHING_SAVED_NOTICE : null,
+          draftWroteNothing ? (await import("@/lib/forms/draft-write-never-silent")).DRAFT_WROTE_NOTHING_NOTICE : null,
+        ]
+          .filter((line): line is string => Boolean(line))
+          .join(" ");
+        return warning ? { warning } : {};
+      })()),
       notice: [
         // HIDE_NO_POLICY_MATCH_NOTICE_ENABLED (Pau, 26 Oct 2026): "Woven does not see a matching policy…" is not shown.
         hideNoPolicyMatchNoticeEnabled() && (grounding.reason === null || /^Woven does not see\b/.test(grounding.reason))

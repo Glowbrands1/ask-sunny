@@ -375,6 +375,8 @@ describe("a governed draft is blocked when the framework is unavailable", () => 
 
       // The form stays usable by hand, and the notice says why.
       expect(String(payload.notice)).toContain("Performance Management Framework");
+    // Silent-failure check (15 Dec 2026): sent as the card's warning too, so the blank form is never shown as drafted.
+    expect(String(payload.warning)).toContain("Performance Management Framework");
       expect(payload.values).toEqual({});
       expect(payload.checked).toEqual({});
     },
@@ -393,6 +395,8 @@ describe("a governed draft is blocked when the framework is unavailable", () => 
 
     expect(state.modelCalls).toBe(0);
     expect(String(payload.notice)).toContain("Performance Management Framework");
+    // Silent-failure check (15 Dec 2026): sent as the card's warning too, so the blank form is never shown as drafted.
+    expect(String(payload.warning)).toContain("Performance Management Framework");
   });
 
   it("still drafts the Coaching Form when the framework is down", async () => {
@@ -444,6 +448,8 @@ describe("a sensitive final action never reaches the persistence call", () => {
     // And the manager is told, because a silently unticked box reads as "Ask
     // Sunny judged this not to apply".
     expect(String(payload.notice)).toMatch(/termination, demotion or suspension/i);
+    // Silent-failure check (15 Dec 2026): a refused box is said on the card.
+    expect(String(payload.warning)).toMatch(/termination, demotion or suspension/i);
     expect(payload.sensitiveRefused).toEqual({ warning_type: ["termination"] });
   });
 
@@ -470,6 +476,8 @@ describe("a sensitive final action never reaches the persistence call", () => {
     // these notes state no level, so with the flag on nothing is ticked.
     expect(state.persisted[0]!.checked.warning_type).toEqual(modelWarningLevelDiscardedEnabled() ? undefined : ["written"]);
     expect(payload.sensitiveRefused).toEqual({});
+    // Control (silent-failure check, 15 Dec 2026): nothing refused, no warning on the card.
+    expect(payload.warning ?? null).toBeNull();
   });
 });
 

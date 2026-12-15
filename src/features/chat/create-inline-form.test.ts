@@ -558,3 +558,41 @@ describe("silent-failure check (15 Dec 2026): a create or reuse that did not sav
     expect((await createInlineForm({ proposal: proposal(), messages: [ACCOUNT], call: answering({ reused: true }).call, onCreated: () => {} })).draftWarning).toBeNull();
   });
 });
+
+describe("silent-failure check (15 Dec 2026): a reused draft the server says was never filled", () => {
+  it("is drafted, as the first press would have done", async () => {
+    const urls: string[] = [];
+    const call = vi.fn().mockImplementation(async (url: string) => {
+      urls.push(url);
+      return url.endsWith("/draft") ? { values: {}, checked: {}, withheld: [] } : { instance: { id: "inst-42" }, reused: true, neverDrafted: true };
+    });
+    await createInlineForm({ proposal: proposal(), messages: [ACCOUNT], call, onCreated: () => {} });
+    expect(urls).toEqual(["/api/forms/instances", "/api/forms/instances/inst-42/draft"]);
+  });
+
+  it("control: a reused draft without the mark is opened as it is, never drafted again", async () => {
+    const urls: string[] = [];
+    const call = vi.fn().mockImplementation(async (url: string) => {
+      urls.push(url);
+      return { instance: { id: "inst-42" }, reused: true };
+    });
+    const result = await createInlineForm({ proposal: proposal(), messages: [ACCOUNT], call, onCreated: () => {} });
+    expect(urls).toEqual(["/api/forms/instances"]);
+    expect(result.reused).toBe(true);
+  });
+});
+
+describe("silent-failure check (15 Dec 2026): the draft's own warning is shown on the card", () => {
+  const drafting = (draft: Record<string, unknown>) =>
+    vi.fn().mockImplementation(async (url: string) => (url.endsWith("/draft") ? { values: {}, checked: {}, withheld: [], ...draft } : { instance: { id: "inst-42" } }));
+
+  it("a framework outage or a refused box comes back as the card's warning", async () => {
+    const result = await createInlineForm({ proposal: proposal(), messages: [ACCOUNT], call: drafting({ notice: "The framework is unavailable.", warning: "The framework is unavailable." }), onCreated: () => {} });
+    expect(result.draftWarning).toBe("The framework is unavailable.");
+  });
+
+  it("control: an ordinary notice stays off the card, as Pau asked (23 Nov 2026)", async () => {
+    const result = await createInlineForm({ proposal: proposal(), messages: [ACCOUNT], call: drafting({ notice: "A policy claim was removed." }), onCreated: () => {} });
+    expect(result.draftWarning).toBeNull();
+  });
+});

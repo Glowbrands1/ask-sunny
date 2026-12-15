@@ -195,7 +195,7 @@ export async function createInlineForm({
   if (!proposal.locationId && (proposal.locationResolution === "needs_selection" || proposal.status === "needs_location")) {
     throw new Error(SALON_NEEDED_MESSAGE);
   }
-  const created = await call<{ instance: { id: string }; reused?: boolean; reusedFrom?: string; reusedFactsNotAdded?: boolean; createdFactsNotAdded?: boolean; followUpNotice?: unknown }>("/api/forms/instances", {
+  const created = await call<{ instance: { id: string }; reused?: boolean; reusedFrom?: string; reusedFactsNotAdded?: boolean; createdFactsNotAdded?: boolean; neverDrafted?: boolean; followUpNotice?: unknown }>("/api/forms/instances", {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({
@@ -288,7 +288,11 @@ export async function createInlineForm({
    * response, or another tab. It is opened as it is — drafting it again would
    * overwrite what Sunny and the manager have written on it since.
    */
-  if (created.reused) {
+  /*
+   * Unless the server says this card's draft was never filled (silent-failure check, 15 Dec 2026: a first press the
+   * browser gave up on had made it): then it is drafted below, as the first press would have done.
+   */
+  if (created.reused && created.neverDrafted !== true) {
     return {
       reference,
       // What was said since that draft could not be added (port of Ask Bubbles' audit, 29 Nov 2026): said on the card.
@@ -341,7 +345,7 @@ export async function createInlineForm({
   }
 
   try {
-    const drafted = await call<{ notice?: unknown; followUpNotice?: unknown }>(`/api/forms/instances/${reference.instanceId}/draft`, {
+    const drafted = await call<{ notice?: unknown; warning?: unknown; followUpNotice?: unknown }>(`/api/forms/instances/${reference.instanceId}/draft`, {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({
@@ -376,7 +380,9 @@ export async function createInlineForm({
     const notice = typeof drafted?.notice === "string" && drafted.notice.trim() !== "" ? drafted.notice : null;
     const draftedFollowUp = typeof drafted?.followUpNotice === "string" && drafted.followUpNotice.trim() !== "" ? drafted.followUpNotice : null;
     const notices = [notice, createdFollowUp ?? draftedFollowUp].filter((line): line is string => Boolean(line));
-    return { reference, draftWarning: createdWarning, draftNotice: notices.length > 0 ? notices.join(" ") : null };
+    /* The draft's own "not as drafted" line (silent-failure check, 15 Dec 2026): shown on the card, ahead of Create's. */
+    const draftedWarning = typeof drafted?.warning === "string" && drafted.warning.trim() !== "" ? drafted.warning : null;
+    return { reference, draftWarning: draftedWarning ?? createdWarning, draftNotice: notices.length > 0 ? notices.join(" ") : null };
   } catch {
     // The form exists. Report it, warn about the prefill, change nothing else.
     return { reference, draftWarning: DRAFT_FAILED_WARNING, ...(createdFollowUp ? { draftNotice: createdFollowUp } : {}) };
