@@ -222,3 +222,27 @@ describe("telling the Hub about a submission", () => {
     error.mockRestore();
   });
 });
+
+/*
+ * Pau, 15 Dec 2026, on AI Training -> Assignments: "canu make sure this syncs to those who actually submitted" ... "in
+ * all apps". The other apps' trackers ask this one who sent work: names, statuses and times only, with the key alone.
+ */
+describe("who submitted, for the other apps' Assignments trackers", () => {
+  const rows = [{ userName: "Dana Whitlock", status: "approved" as const, createdAt: "2026-12-04T15:00:00Z" }];
+
+  it("answers with the key and no reviewer", async () => {
+    const submitters = vi.fn(async () => rows);
+    const result = await handleReviewBridge(request({ action: "submitters", since: "2026-09-30" }), deps({ submitters }));
+    expect(result.status).toBe(200);
+    expect(result.body.submitters).toEqual(rows);
+    expect(submitters).toHaveBeenCalledWith("2026-09-30");
+    expect(JSON.stringify(result.body)).not.toContain("@");
+  });
+
+  it("refuses a wrong key, and a since that is not a day", async () => {
+    const submitters = vi.fn(async () => rows);
+    expect((await handleReviewBridge(request({ action: "submitters", since: "2026-09-30" }, "x".repeat(40)), deps({ submitters }))).status).toBe(401);
+    expect((await handleReviewBridge(request({ action: "submitters", since: "yesterday" }), deps({ submitters }))).status).toBe(400);
+    expect(submitters).not.toHaveBeenCalled();
+  });
+});
