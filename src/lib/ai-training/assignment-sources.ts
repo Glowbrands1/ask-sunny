@@ -5,7 +5,7 @@ import { HUB_APP_NAME } from "./sync";
  * AI TRAINING -> ASSIGNMENTS: WHO SUBMITTED, IN EVERY APP (Pau, 15 Dec 2026: "make sure this syncs to those who actually
  * submitted ... and if approved make sure it also syncs here ... in all apps ... bubble sunny and leadership").
  *
- * People send AI Training work in Ask Sunny, Ask Bubbles or the Leadership Hub, and each app keeps its own. The tracker
+ * People send AI Training work in this app, its sibling app or the Leadership Hub, and each app keeps its own. The tracker
  * reads all three: this app's own table, and the other two over the key they already share for reviewing
  * (AI_TRAINING_REVIEW_KEY):
  *

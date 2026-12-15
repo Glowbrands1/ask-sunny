@@ -9,8 +9,8 @@ import { lastResult, loopStandIn, type LoopDecision, type LoopView } from "./loo
  * ============================================================================
  *
  * The grid read only the editors' clicks, so people who had sent their AI Training work still read Due or Missing.
- * Now a submission fills the box: approved reads Done, sent and not approved yet reads Submitted, in Ask Sunny, Ask
- * Bubbles or the Leadership Hub. The AI reads the same tracker (CLAUDE.md §5). The people are invented.
+ * Now a submission fills the box: approved reads Done, sent and not approved yet reads Submitted, in this app, its
+ * sibling app or the Leadership Hub. The AI reads the same tracker (CLAUDE.md §5). The people are invented.
  */
 const REPORT = "Pau, 15 Dec 2026: \"canu make sure this syncs to those who actually submitted\" / \"and if approved make sure it also syncs here\" / \"in all apps\"";
 const FLAG = "AGENT_LOOP_ENABLED";

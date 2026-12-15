@@ -228,7 +228,7 @@ function Grid({
         <div>
           <h2 className="text-lg font-semibold text-foreground">Monthly grid</h2>
           <p className="text-[13px] text-muted-foreground">
-            Submitted and approved work fills in by itself, from Ask Sunny, Ask Bubbles and the Leadership Hub. Select a box to change it: Due, Done, More time, then back.
+            Submitted and approved work fills in by itself, from this app, its sibling app and the Leadership Hub. Select a box to change it: Due, Done, More time, then back.
           </p>
         </div>
         <div className="flex flex-wrap gap-2">

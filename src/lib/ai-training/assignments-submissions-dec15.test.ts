@@ -31,7 +31,7 @@ const OSKAR = person("o", "Oskar Penhallow", { group: "STC" });
 const TILDA = person("t", "Tilda Marsh", { group: "Support staff" });
 const JQ = person("j", "JQ");
 const PEOPLE = [WREN, OSKAR, TILDA, JQ];
-const sent = (name: string, day: string, status: AssignmentSubmission["status"], app = "Ask Sunny"): AssignmentSubmission => ({ name, day, status, app });
+const sent = (name: string, day: string, status: AssignmentSubmission["status"], app = "This App"): AssignmentSubmission => ({ name, day, status, app });
 const TODAY = "2026-12-15";
 
 describe(`${REPORT}: the grid follows the submissions in every app`, () => {
@@ -39,12 +39,12 @@ describe(`${REPORT}: the grid follows the submissions in every app`, () => {
     people: PEOPLE,
     marks: [],
     submissions: [
-      sent("Wren Halloway", "2026-11-04", "approved", "Ask Bubbles"),
+      sent("Wren Halloway", "2026-11-04", "approved", "Sibling App"),
       sent("Oskar Penhallow", "2026-11-20", "approved", "Leadership Hub"),
-      sent("Oskar Penhallow", "2026-12-03", "pending", "Ask Sunny"),
-      sent("Tilda R. Marsh", "2026-12-09", "approved", "Ask Sunny"),
+      sent("Oskar Penhallow", "2026-12-03", "pending", "This App"),
+      sent("Tilda R. Marsh", "2026-12-09", "approved", "This App"),
       sent("J.Q. Abernathy", "2026-12-10", "changes_requested", "Leadership Hub"),
-      sent("Someone Else", "2026-12-11", "pending", "Ask Bubbles"),
+      sent("Someone Else", "2026-12-11", "pending", "Sibling App"),
     ],
   };
   const marks = trackerMarks(tracker);
@@ -77,7 +77,7 @@ describe(`${REPORT}: the grid follows the submissions in every app`, () => {
   });
 
   it("someone not on the roster is listed so an editor can add them", () => {
-    expect(unmatchedSubmitters(tracker)).toEqual([{ name: "Someone Else", app: "Ask Bubbles" }]);
+    expect(unmatchedSubmitters(tracker)).toEqual([{ name: "Someone Else", app: "Sibling App" }]);
   });
 
   it("the AI reads the same", () => {

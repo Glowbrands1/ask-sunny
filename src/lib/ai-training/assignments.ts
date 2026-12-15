@@ -377,7 +377,7 @@ export function assignmentTrackerText(tracker: AssignmentTracker, today: string)
     `Still due this half: ${names(now.due)}.`,
     `Asked for more time this half: ${names(now.extended)}.`,
     ...(now.submitted.length ? [`Submitted this half, waiting for approval: ${names(now.submitted)}.`] : []),
-    "Done = an editor marked it done or the person's AI Training submission was approved (in Ask Sunny, Ask Bubbles or the Leadership Hub); Submitted = sent, not approved yet.",
+    "Done = an editor marked it done or the person's AI Training submission was approved (in this app, its sibling app or the Leadership Hub); Submitted = sent, not approved yet.",
     ...(tracker.unreachable?.length ? [`Could not read submissions from ${tracker.unreachable.join(" or ")} just now, so their work may be missing here.`] : []),
     "",
     "Each person, since tracking began (Missing = the half ended and it was not marked done):",
