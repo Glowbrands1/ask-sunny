@@ -1104,9 +1104,18 @@ describe('"stuck in an auto-end meeting message, the only options are to re-open
     expect(screen.getByRole("button", { name: "Start meeting" })).toBeTruthy();
   });
 
-  it("a meeting someone ended offers Close and Start a new meeting (a second End would not replace its recap)", () => {
-    renderView({ initial: autoEnded({ autoSaved: false }) });
+  // Changed on purpose 15 Dec 2026: it offered only Close and Start a new meeting, because a second End did not replace
+  // the recap. Since the Hub's 20270104120000 the latest End replaces it, so a meeting someone ended can be resumed.
+  it("a meeting someone ended offers the same four choices, and Resume carries on the same session", async () => {
+    const save = okSave();
+    renderView({ initial: autoEnded({ autoSaved: false }), save: save as unknown as SaveFn });
     const card = within(screen.getByRole("region", { name: "Meeting over" }));
-    expect(card.getAllByRole("button").map((b) => b.textContent)).toEqual(["Close", "Start a new meeting"]);
+    expect(card.getByRole("heading").textContent).toBe("This meeting was ended and its recap saved");
+    expect(card.getAllByRole("button").map((b) => b.textContent)).toEqual(["Resume this meeting", "End meeting & save recap", "Close", "Start a new meeting"]);
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Resume this meeting" }));
+    });
+    await waitFor(() => expect(save).toHaveBeenCalled());
+    expect(lastSaved(save).timer).toMatchObject({ started: true, running: true, ended: false, sessionId, accum: 45 * 60_000, leader: viewer.id });
   });
 });
