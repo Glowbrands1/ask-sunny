@@ -117,6 +117,9 @@ const KNOWN = new Set([
   // EXIT_TERM_SHORTHAND_ASKS_ENABLED): "show a blank <form>" makes no card; an exit card for someone else in the story
   // than the person the request names, or a name met only after a title; an exit with a termination word filed as a resignation.
   "blank_template_asked", "exit_subject_is_request_name", "exit_subject_is_a_title_mention", "exit_type_unclear",
+  // Added on purpose (silent-failure fix, 15 Dec 2026): an exit card, or a card whose same form may already be with HR,
+  // when the forms on file could not be read: not made as if none were on file.
+  "forms_unchecked",
 ]);
 /** A line that returns a refusal: `error:` followed by a string, a template or a named message (not `error: Boolean(...)`). */
 const REFUSAL = /\berror:\s*(?:["`]|[A-Z][A-Z_]+\b)/;
