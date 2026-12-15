@@ -76,6 +76,14 @@ export const DRAFT_FAILED_WARNING =
 export const NO_NOTES_WARNING =
   "Your draft was created, but there wasn't enough in the conversation for Sunny to prefill it. You can complete it below.";
 
+/** Port of Ask Bubbles' silent-failure audit (29 Nov 2026): the reopened draft could not take what was said since. */
+export const REUSED_FACTS_NOT_ADDED =
+  "I opened your earlier draft, but I couldn't add what you've said since just now. Check the form and add anything that's missing.";
+
+/** Silent-failure check (15 Dec 2026): the draft was made, but a detail from the card or the record did not save on it. */
+export const CREATED_FACTS_NOT_ADDED =
+  "Your draft was created, but some details from the chat didn't save on it. Check the form and add anything that's missing.";
+
 /** The JSON `fetch` wrapper the caller supplies — `formsFetch`, in the app. */
 export type FormsCall = <T>(url: string, init?: RequestInit) => Promise<T>;
 
@@ -187,7 +195,7 @@ export async function createInlineForm({
   if (!proposal.locationId && (proposal.locationResolution === "needs_selection" || proposal.status === "needs_location")) {
     throw new Error(SALON_NEEDED_MESSAGE);
   }
-  const created = await call<{ instance: { id: string }; reused?: boolean; reusedFrom?: string; followUpNotice?: unknown }>("/api/forms/instances", {
+  const created = await call<{ instance: { id: string }; reused?: boolean; reusedFrom?: string; reusedFactsNotAdded?: boolean; createdFactsNotAdded?: boolean; followUpNotice?: unknown }>("/api/forms/instances", {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({
@@ -283,7 +291,8 @@ export async function createInlineForm({
   if (created.reused) {
     return {
       reference,
-      draftWarning: null,
+      // What was said since that draft could not be added (port of Ask Bubbles' audit, 29 Nov 2026): said on the card.
+      draftWarning: created.reusedFactsNotAdded === true ? REUSED_FACTS_NOT_ADDED : null,
       reused: true,
       ...(typeof created.reusedFrom === "string" && created.reusedFrom ? { reusedFrom: created.reusedFrom } : {}),
     };
@@ -325,6 +334,8 @@ export async function createInlineForm({
    * Nov 27 (change it anytime)."). The drafting route says it for any other form whose Action Plan promised one.
    */
   const createdFollowUp = typeof created.followUpNotice === "string" && created.followUpNotice.trim() !== "" ? created.followUpNotice : null;
+  /* A detail Create could not save on the new draft (silent-failure check, 15 Dec 2026): said, unless a bigger warning is. */
+  const createdWarning = created.createdFactsNotAdded === true ? CREATED_FACTS_NOT_ADDED : null;
   if (!draftNotesAreUsable(notes)) {
     return { reference, draftWarning: NO_NOTES_WARNING, ...(createdFollowUp ? { draftNotice: createdFollowUp } : {}) };
   }
@@ -365,7 +376,7 @@ export async function createInlineForm({
     const notice = typeof drafted?.notice === "string" && drafted.notice.trim() !== "" ? drafted.notice : null;
     const draftedFollowUp = typeof drafted?.followUpNotice === "string" && drafted.followUpNotice.trim() !== "" ? drafted.followUpNotice : null;
     const notices = [notice, createdFollowUp ?? draftedFollowUp].filter((line): line is string => Boolean(line));
-    return { reference, draftWarning: null, draftNotice: notices.length > 0 ? notices.join(" ") : null };
+    return { reference, draftWarning: createdWarning, draftNotice: notices.length > 0 ? notices.join(" ") : null };
   } catch {
     // The form exists. Report it, warn about the prefill, change nothing else.
     return { reference, draftWarning: DRAFT_FAILED_WARNING, ...(createdFollowUp ? { draftNotice: createdFollowUp } : {}) };
