@@ -38,7 +38,8 @@ export function CardChangePanel({
   conversation: ChatMessage[];
   /** "Salon" or "Store", as the card labels it. */
   placeLabel: string;
-  onSend: (turn: string) => void;
+  /** False when the turn was not sent: an answer is still in flight. */
+  onSend: (turn: string) => boolean | void;
 }) {
   const [open, setOpen] = React.useState(false);
   const [change, setChange] = React.useState<CardChange>({});
@@ -87,7 +88,15 @@ export function CardChangePanel({
       setProblem("Nothing is changed yet.");
       return;
     }
-    onSend(turn);
+    /*
+     * NOT SENT IS SAID (silent-failure check, 15 Dec 2026): pressed while an answer was still coming, the change was
+     * dropped, the panel closed as if it worked, and Create filed the card's old values. The panel stays open with the
+     * change, and says to wait.
+     */
+    if (onSend(turn) === false) {
+      setProblem("Wait for the current answer to finish, then press Send again.");
+      return;
+    }
     setOpen(false);
     setChange({});
   };

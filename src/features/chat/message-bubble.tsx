@@ -60,7 +60,8 @@ export function MessageBubble({
    * `sourceMessageIds` back into the manager's own words.
    */
   conversation?: ChatMessage[];
-  onSuggestion: (value: string) => void;
+  /** False when the turn was not sent (an answer is still in flight). */
+  onSuggestion: (value: string) => boolean | void;
   /**
    * Choosing a form CARD, as opposed to a follow-up chip.
    *
