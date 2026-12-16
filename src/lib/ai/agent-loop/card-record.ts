@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import { getSupabaseAdmin } from "@/lib/supabase/server";
 import { isWhichFormSlot, type WhichFormRecord } from "./which-form";
 import type { ChatMessage } from "@/types";
+import { withSaveRetry } from "@/lib/forms/save-retry";
 
 /*
  * ============================================================================
@@ -292,9 +293,13 @@ export async function readLoopRecords(conversationId: string | undefined, userId
       const filtered = by === "conversation" ? query.eq("conversation_id", conversationId!) : query.in("message_id", ids);
       return filtered.order("created_at", { ascending: true });
     };
-    const results = await Promise.all([...(conversationId ? [read("conversation")] : []), ...(ids.length > 0 ? [read("messages")] : [])]);
-    const failed = results.find((result) => result.error);
-    if (failed) return recordsReadFailed(failed.error);
+    /* Tried again on a passing failure (`save-retry.ts`, Pau 16 Dec 2026); `unread` only when every try failed (the catch below). */
+    const results = await withSaveRetry(async () => {
+      const all = await Promise.all([...(conversationId ? [read("conversation")] : []), ...(ids.length > 0 ? [read("messages")] : [])]);
+      const failed = all.find((result) => result.error);
+      if (failed) throw failed.error;
+      return all;
+    });
     const seen = new Set<string>();
     /*
      * QA's rule: a row read by message id counts only when its conversation_id is null (turn 1 from the home ask bar) or

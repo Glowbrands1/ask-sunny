@@ -29,7 +29,8 @@ const store: FakeStore = {
   form_template_assets: [],
 };
 
-const faults = vi.hoisted(() => ({ valuesUpsert: false, statedFacts: false }));
+/* `…Once`: how many of the next tries fail, as a passing blip would (Pau, 16 Dec 2026: saved as it should be). */
+const faults = vi.hoisted(() => ({ valuesUpsert: false, statedFacts: false, valuesUpsertOnce: 0, statedFactsOnce: 0 }));
 
 /** `form_instance_values` writes fail while `faults.valuesUpsert`, as an outage would; reads are untouched. */
 vi.mock("@/lib/supabase/server", () => ({
@@ -42,7 +43,7 @@ vi.mock("@/lib/supabase/server", () => ({
         if (table !== "form_instance_values") return query;
         return new Proxy(query, {
           get(target, prop, receiver) {
-            if (prop === "upsert" && faults.valuesUpsert) return async () => ({ data: null, error: { message: "test fault: values unreachable" } });
+            if (prop === "upsert" && (faults.valuesUpsert || (faults.valuesUpsertOnce > 0 && faults.valuesUpsertOnce-- > 0))) return async () => ({ data: null, error: { message: "test fault: values unreachable" } });
             const value = Reflect.get(target, prop, receiver);
             return typeof value === "function" ? value.bind(target) : value;
           },
@@ -58,7 +59,7 @@ vi.mock("@/lib/forms/instances", async (importOriginal) => {
   return {
     ...actual,
     applyStatedFacts: ((...args: Parameters<typeof actual.applyStatedFacts>) =>
-      faults.statedFacts ? Promise.reject(new Error("test fault: stated facts unreachable")) : actual.applyStatedFacts(...args)) as typeof actual.applyStatedFacts,
+      faults.statedFacts || (faults.statedFactsOnce > 0 && faults.statedFactsOnce-- > 0) ? Promise.reject(new Error("test fault: stated facts unreachable")) : actual.applyStatedFacts(...args)) as typeof actual.applyStatedFacts,
   };
 });
 
@@ -153,5 +154,27 @@ describe("Create fails after the form exists", () => {
     expect(second.body.reused).toBe(true);
     expect(second.body.instance!.id).toBe(first.body.instance!.id);
     expect(store.form_instances).toHaveLength(1);
+  });
+});
+
+describe("a save that fails once is tried again and saved (Pau, 16 Dec 2026: \"i want it to be saved as it should\")", () => {
+  it("the record lines fail once: they are saved on the next try, and nothing is said", async () => {
+    faults.valuesUpsertOnce = 1;
+    const first = await create("card-blip-seed-1");
+    expect(faults.valuesUpsertOnce).toBe(0);
+    expect(first.status, JSON.stringify(first.body)).toBe(200);
+    expect(first.body).not.toHaveProperty("createdFactsNotAdded");
+    expect(logged("seeded_fields")).toBe(false);
+    const loaded = (await loadInstance(first.body.instance!.id))!;
+    expect(loaded.values.find((row) => row.fieldKey === "employee_name")?.value).toBe("Wren Ashdown");
+  });
+
+  it("the card's answers fail once: they are saved on the next try, and nothing is said", async () => {
+    faults.statedFactsOnce = 1;
+    const first = await create("card-blip-facts-1");
+    expect(faults.statedFactsOnce).toBe(0);
+    expect(first.status, JSON.stringify(first.body)).toBe(200);
+    expect(first.body).not.toHaveProperty("createdFactsNotAdded");
+    expect(logged("card_facts")).toBe(false);
   });
 });

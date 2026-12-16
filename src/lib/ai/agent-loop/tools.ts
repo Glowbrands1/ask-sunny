@@ -111,6 +111,7 @@ import { adviceNotForm } from "@/lib/ai/agent-loop/advice-not-form";
 import { formAskedOutsideLibrary, formsYouCanCreate } from "@/lib/ai/agent-loop/form-not-in-library";
 import { accountKey, personKey, replyTurns, type CardRecord, type ExitOfferRecord, type NameQuestionRecord, type PersonAskedRecord, type SameIncidentRecord, type TurnRecord } from "@/lib/ai/agent-loop/card-record";
 import { priorFormsUncheckedLine, withHr } from "@/lib/forms/prior-forms-lines";
+import { withSaveRetry } from "@/lib/forms/save-retry";
 
 /**
  * ============================================================================
@@ -3526,7 +3527,8 @@ function priorsReadFailed(step: string, error: unknown): null {
  */
 async function formsOnFileRows(actor: FormsActor, nameWords: readonly string[], reader: string): Promise<Awaited<ReturnType<typeof listInstances>> | null> {
   try {
-    return await listInstances(200, { ...instanceListFilterFor(actor), employeeNameWords: [...nameWords] });
+    // Tried again on a passing failure (`save-retry.ts`, Pau 16 Dec 2026); null only when every try failed.
+    return await withSaveRetry(() => listInstances(200, { ...instanceListFilterFor(actor), employeeNameWords: [...nameWords] }));
   } catch (error) {
     console.error(JSON.stringify({ event: "agent_loop.prior_forms_read_failed", level: "error", reader, reason: error instanceof Error ? error.message : String(error) }));
     return null;

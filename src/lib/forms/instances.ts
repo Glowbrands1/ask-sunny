@@ -78,6 +78,7 @@ import { HELD_FOR_HR, asHrApprovalState, heldForHr, withoutHeldForHr, type HrApp
 import { editableDraftNow, inHrEditScope } from "./hr-edit-scope";
 import { hrHoldLive, releaseStaleHold } from "./hr-approval-approvers";
 import { COACHING_PERMISSION } from "./hr-coaching-hidden";
+import { withSaveRetry } from "@/lib/forms/save-retry";
 
 /** The form's own Date line — the same day as `form_instances.form_date`. */
 const FORM_DATE_KEY = "form_date";
@@ -777,10 +778,11 @@ export async function createInstance(input: NewInstance): Promise<InstanceRow & 
     console.error(JSON.stringify({ event: "forms.create.incomplete", level: "error", step, instanceId: String(data.id), reason: error instanceof Error ? error.message : String(error) }));
   };
   if (Object.keys(seeded).length > 0) {
-    await writeValues(String(data.id), { values: seeded, checked: {} }, "system").catch(notSaved("seeded_fields"));
+    await withSaveRetry(() => writeValues(String(data.id), { values: seeded, checked: {} }, "system")).catch(notSaved("seeded_fields"));
   }
 
-  await recordEvent(String(data.id), "created", input.createdBy, {
+  /* Tried again on a passing failure (`save-retry.ts`); said to the manager only when every try failed. */
+  await withSaveRetry(() => recordEvent(String(data.id), "created", input.createdBy, {
     templateKey: input.templateKey,
     templateVersion: version.version,
     variantKey: input.variantKey,
@@ -788,7 +790,7 @@ export async function createInstance(input: NewInstance): Promise<InstanceRow & 
     seededFromRecord: Object.keys(seeded),
     ...(isProposalId(input.proposalId) ? { proposalId: input.proposalId } : {}),
     ...(input.conversationKey?.trim() ? { conversationKey: input.conversationKey.trim() } : {}),
-  }).catch(notSaved("created_event"));
+  })).catch(notSaved("created_event"));
 
   const loaded = await loadInstance(String(data.id));
   if (!loaded) throw new Error("The form vanished immediately after being created.");

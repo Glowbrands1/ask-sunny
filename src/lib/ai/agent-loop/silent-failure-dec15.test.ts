@@ -10,8 +10,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
  *      failed read answered "none on file", unlogged (`tools.ts`, `formsOnFileRows`).
  */
 const state = vi.hoisted(() => ({
-  traces: { error: null as null | { message: string }, throws: false, rows: [] as unknown[] },
-  list: { throws: false, rows: [] as unknown[] },
+  // `failOnce`: how many of the next reads fail, as a passing blip would (Pau, 16 Dec 2026).
+  traces: { error: null as null | { message: string }, throws: false, rows: [] as unknown[], failOnce: 0 },
+  list: { throws: false, rows: [] as unknown[], failOnce: 0 },
 }));
 
 vi.mock("server-only", () => ({}));
@@ -22,7 +23,13 @@ vi.mock("@/lib/supabase/server", () => ({
       select: () => query,
       eq: () => query,
       in: () => query,
-      order: async () => ({ data: state.traces.error ? null : state.traces.rows, error: state.traces.error }),
+      order: async () => {
+        if (state.traces.failOnce > 0) {
+          state.traces.failOnce -= 1;
+          return { data: null, error: { message: "connection reset" } };
+        }
+        return { data: state.traces.error ? null : state.traces.rows, error: state.traces.error };
+      },
     };
     return { from: () => query };
   },
@@ -31,6 +38,10 @@ vi.mock("@/lib/forms/instances", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/forms/instances")>()),
   listInstances: async () => {
     if (state.list.throws) throw new Error("statement timeout");
+    if (state.list.failOnce > 0) {
+      state.list.failOnce -= 1;
+      throw new Error("connection reset");
+    }
     return state.list.rows;
   },
 }));
@@ -56,8 +67,8 @@ beforeEach(() => {
   vi.spyOn(console, "error").mockImplementation((line: unknown) => {
     errors.push(String(line));
   });
-  state.traces = { error: null, throws: false, rows: [] };
-  state.list = { throws: false, rows: [] };
+  state.traces = { error: null, throws: false, rows: [], failOnce: 0 };
+  state.list = { throws: false, rows: [], failOnce: 0 };
 });
 afterEach(() => vi.restoreAllMocks());
 
@@ -168,6 +179,27 @@ describe("3. a failed forms-on-file read never reads as none on file for the dup
     state.list.rows = [row({}), row({ id: "f-2", templateKey: "ca", templateName: "Corrective Action Form", status: "draft", hrApprovalState: "pending", formDate: "2026-12-10" })];
     expect(await exitFormsOnFile(context, "Wren Halvorsen", "exit")).toEqual([{ status: "finalized", date: "12/01/2026", salon: "Elm Street" }]);
     expect((await ownFormsWithHr(context, ["Wren Halvorsen"]))?.map((form) => [form.instanceId, form.state])).toEqual([["f-2", "pending"]]);
+    expect(errors).toEqual([]);
+  });
+});
+
+describe("4. a read that fails once is tried again (Pau, 16 Dec 2026: \"why cant it read?\")", () => {
+  const context = { actor: { subject: "mgr-dec15", role: "salon_director", verified: true, scope: { level: "salon", locationIds: ["loc-0309"] } }, history: [], question: "" } as unknown as ToolContext;
+
+  it("the chat's own records: read on the next try, never marked unread, nothing logged", async () => {
+    state.traces.failOnce = 1;
+    const records = await readLoopRecords("conv-dec15", "user-dec15");
+    expect(state.traces.failOnce).toBe(0);
+    expect("unread" in records).toBe(false);
+    expect(errors).toEqual([]);
+  });
+
+  it("the forms on file: read on the next try, so the duplicate check runs and no card is held", async () => {
+    state.list.rows = [{ id: "f-1", templateKey: "exit", templateName: "Exit Form", employeeName: "Wren Halvorsen", status: "finalized", formDate: "2026-12-01", locationName: "Elm Street", createdBy: "mgr-dec15", hrApprovalState: null }];
+    state.list.failOnce = 1;
+    expect(await exitFormsOnFile(context, "Wren Halvorsen", "exit")).toEqual([{ status: "finalized", date: "12/01/2026", salon: "Elm Street" }]);
+    state.list.failOnce = 1;
+    expect(await ownFormsWithHr(context, ["Wren Halvorsen"])).toEqual([]);
     expect(errors).toEqual([]);
   });
 });
