@@ -63,6 +63,7 @@ import { withoutAppLines } from "./app-sentences";
 import { callClaudeTool } from "./call-claude";
 import { formDateByRules, managerWords, remapEditLine, remapObservation, withoutSetAsidePolicies } from "./edit-date-rules";
 import { chatTraceDraft } from "./chat-trace-store";
+import { yearForMonthDay } from "@/lib/forms/yearless-year";
 
 /**
  * One structured read of the whole conversation, mapped onto the form.
@@ -742,7 +743,7 @@ function dashedMonthDay(text: string, today: string): string | null {
     const before = text.slice(Math.max(0, index - 16), index);
     if (/\btime\s*[:=]?\s*$/i.test(before)) continue;
     if (dateIsPrior(text, index)) continue;
-    const iso = monthDayIso(year, Number(match[1]), Number(match[2]));
+    const iso = monthDayIso(yearForMonthDay(Number(match[1]), Number(match[2]), today), Number(match[1]), Number(match[2]));
     if (iso) found = iso;
   }
   return found;

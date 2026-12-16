@@ -1,6 +1,7 @@
 import { widerDateReaderEnabled } from "@/lib/config/chat-quality-flags";
 
 import { relativeDates } from "./relative-dates";
+import { yearForMonthDay } from "./yearless-year";
 
 /**
  * WIDER_DATE_READER_ENABLED (QA, the Madeline chain and the variation
@@ -48,11 +49,11 @@ function wider(text: string, today: string): FoundDate[] {
   };
   for (const match of text.matchAll(DAY_FIRST)) {
     const named = MONTHS[match[2]!.toLowerCase()];
-    if (named) push(calendarIso(match[3] ? Number(match[3]) : year, named, Number(match[1])), match.index!, match.index! + match[0].length);
+    if (named) push(calendarIso(match[3] ? Number(match[3]) : yearForMonthDay(named, Number(match[1]), today), named, Number(match[1])), match.index!, match.index! + match[0].length);
   }
   for (const match of text.matchAll(DOTTED)) {
     const at = match.index! + match[0].search(/\d/);
-    push(calendarIso(year, Number(match[1]), Number(match[2])), at, match.index! + match[0].length);
+    push(calendarIso(yearForMonthDay(Number(match[1]), Number(match[2]), today), Number(match[1]), Number(match[2])), at, match.index! + match[0].length);
   }
   for (const match of text.matchAll(ORDINAL)) {
     const wanted = Number(match[1]);

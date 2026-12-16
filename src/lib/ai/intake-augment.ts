@@ -14,6 +14,7 @@ import { placeReadingText } from "@/lib/forms/reason-place";
 import { readSalonMentions, rosterSalonName } from "@/lib/forms/salon-mention";
 import { placeText } from "@/lib/forms/place-from-cue";
 import { statedWarningLevel, warningLevelFromTurns } from "@/lib/forms/warning-level";
+import { yearForMonthDay } from "@/lib/forms/yearless-year";
 
 /**
  * Facts the current turn left out, copied forward from earlier manager turns.
@@ -238,7 +239,7 @@ function lastUnyearDated(text: string, today: string): string | null {
 
 function calendarDay(month: number, day: number, today: string): string | null {
   if (month < 1 || month > 12 || day < 1 || day > 31) return null;
-  const year = Number(today.slice(0, 4));
+  const year = yearForMonthDay(month, day, today);
   const iso = `${year}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
   const probe = new Date(`${iso}T00:00:00Z`);
   if (Number.isNaN(probe.getTime()) || probe.getUTCDate() !== day) return null;

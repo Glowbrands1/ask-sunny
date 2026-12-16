@@ -71,6 +71,7 @@ import type { GroundedPerson } from "./grounded-entities";
 import type { CheckedReading } from "./reader/check";
 import { mergeCheckedReading } from "./reader/merge";
 import { withoutStateCodes } from "./remap-incident";
+import { yearForMonthDay } from "@/lib/forms/yearless-year";
 
 /**
  * Slots read off one turn, then kept only when the roster, the salon list,
@@ -244,7 +245,7 @@ export function normalizeIncidentDate(raw: string, today: string): string | null
   if (!named) return null;
   const month = MONTHS[named[2]!.toLowerCase().replace(/\./g, "")];
   if (!month) return null;
-  const year = named[3] ? Number(named[3]) : Number(today.slice(0, 4));
+  const year = named[3] ? Number(named[3]) : yearForMonthDay(month, Number(named[1]), today);
   return calendarIso(year, month, Number(named[1]));
 }
 
