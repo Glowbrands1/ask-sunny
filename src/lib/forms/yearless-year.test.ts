@@ -1,21 +1,17 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 
 import { monthDayToIso, isoDate } from "@/lib/ai/agent-loop/dates";
 import { incidentDates } from "@/lib/ai/agent-loop/tools";
 
 import { formDateRangeFromQuestion } from "./chat-form-records";
 import { datesInText, extractFormDate } from "./form-date-answer";
-import { yearForMonthDay } from "./yearless-year";
+import { inCalendarYear, yearForMonthDay } from "./yearless-year";
 
 /**
  * Pau, 15 Dec 2026 (port from Ask Bubbles), in their words: "we are approaching 2027, im concerned when they type in 2027, it would still
  * reference as 2026" — "like if they dont type a year on 2027". A year typed is kept; a month and day with no year is
- * this year's in 2027, and around New Year the nearest such day (YEARLESS_NEAREST_YEAR_ENABLED, default on).
+ * this year's in 2027, and around New Year the nearest such day.
  */
-const FLAG = "YEARLESS_NEAREST_YEAR_ENABLED";
-afterEach(() => {
-  delete process.env[FLAG];
-});
 
 const isos = (text: string, today: string) => datesInText(text, today).map((found) => found.iso);
 
@@ -57,10 +53,10 @@ describe("no year typed, in 2027", () => {
     expect(formDateRangeFromQuestion("show me CAs since 12/1", "2027-01-05")?.from).toBe("2026-12-01");
   });
 
-  it("off: this calendar year, as before", () => {
-    process.env[FLAG] = "0";
-    expect(yearForMonthDay(12, 28, "2027-01-04")).toBe(2027);
-    expect(yearForMonthDay(1, 10, "2026-12-20")).toBe(2026);
+  it("a reader that passes 1 January only for the year keeps that calendar year (inCalendarYear)", () => {
+    expect(yearForMonthDay(10, 1, "2026-01-01")).toBe(2025);
+    expect(inCalendarYear(() => yearForMonthDay(10, 1, "2026-01-01"))).toBe(2026);
+    expect(inCalendarYear(() => datesInText("late oct 1", "2026-01-01")).map((found) => found.iso)).toEqual(["2026-10-01"]);
   });
 });
 

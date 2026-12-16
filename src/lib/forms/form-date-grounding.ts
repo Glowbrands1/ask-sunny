@@ -11,6 +11,7 @@ import {
   priorSteps,
   type DateInText,
 } from "./form-date-answer";
+import { inCalendarYear } from "./yearless-year";
 
 /**
  * ============================================================================
@@ -190,7 +191,7 @@ export function formDateBrief(resolved: ResolvedFormDate, givenDates: readonly s
 function noteDateSpellings(notes: string, year: string): string[] {
   // PRIOR_SENTENCE_FIX_ENABLED: "10-15" and "i coached her on 10-16" are dates the manager gave too.
   const read = priorSentenceFixFor(notes) ? managerDatesForDraft : datesInText;
-  return read(notes, `${year}-01-01`)
+  return inCalendarYear(() => read(notes, `${year}-01-01`))
     // RELATIVE_DATE_READER_ENABLED: "last tuesday" read against 1 January is no date the manager gave.
     .filter((found) => !(relativeDateReaderEnabled() && isRelativeDateWord(notes.slice(found.index, found.end).trim())))
     .flatMap((found) => resolveFormDate(found.iso)?.spellings ?? []);
@@ -314,15 +315,15 @@ export function correctDraftedDates(
   // PRIOR_SENTENCE_FIX_ENABLED: with the yearless "10-5", "10-15" and the coaching's "10-16" (QA, 26 Oct 2026).
   const sentenceFix = priorSentenceFixFor(notes);
   const noted = withOrdinalsFromToday(
-    sentenceFix ? managerDatesForDraft(notes, `${year}-01-01`) : datesInText(notes, `${year}-01-01`),
+    sentenceFix ? inCalendarYear(() => managerDatesForDraft(notes, `${year}-01-01`)) : inCalendarYear(() => datesInText(notes, `${year}-01-01`)),
     notes,
     today,
   );
   const given = new Set(noted.map((found) => found.iso));
-  const isoOf = (token: string) => datesInText(token, `${year}-01-01`)[0]?.iso ?? null;
+  const isoOf = (token: string) => inCalendarYear(() => datesInText(token, `${year}-01-01`))[0]?.iso ?? null;
   const isSupplied = (token: string) =>
     supplied.includes(token.toLowerCase()) ||
-    datesInText(token, `${year}-01-01`).some((found) => given.has(found.iso));
+    inCalendarYear(() => datesInText(token, `${year}-01-01`)).some((found) => given.has(found.iso));
   /*
    * THE FORM'S DATE IS ONLY THE MANAGER'S WHEN THEY GAVE IT. A form whose
    * date was left at the day it was created — the manager gave other dates
@@ -337,7 +338,7 @@ export function correctDraftedDates(
    */
   const incidentAt = sentenceFix
     ? draftIncidentOffsets(notes, noted, today ?? `${year}-12-31`)
-    : new Set(listFormDates(notes, `${year}-01-01`).map((found) => found.index));
+    : new Set(inCalendarYear(() => listFormDates(notes, `${year}-01-01`)).map((found) => found.index));
   const incidents = noted.filter((found) => incidentAt.has(found.index));
   const incidentDays = new Set(incidents.map((found) => found.iso));
   const formDateIsTheManagers =
@@ -444,8 +445,8 @@ export function draftBriefDates(notes: string, today: string): string[] {
  */
 function draftIncidentOffsets(notes: string, noted: readonly DateInText[], today: string): Set<number> {
   const year = today.slice(0, 4);
-  const formDates = new Set(listFormDates(notes, `${year}-01-01`).map((found) => found.index));
-  const read = new Set(datesInText(notes, `${year}-01-01`).map((found) => found.index));
+  const formDates = new Set(inCalendarYear(() => listFormDates(notes, `${year}-01-01`)).map((found) => found.index));
+  const read = new Set(inCalendarYear(() => datesInText(notes, `${year}-01-01`)).map((found) => found.index));
   const steps = new Set(priorStepDateOffsets(notes, today, notes));
   return new Set(noted.filter((found) => formDates.has(found.index) || (!read.has(found.index) && !steps.has(found.index))).map((found) => found.index));
 }
@@ -502,7 +503,7 @@ export function withDateMoved(text: string, fromIso: string, toIso: string): str
   const year = fromIso.slice(0, 4);
   DATE_TOKEN.lastIndex = 0;
   return text.replace(DATE_TOKEN, (token) =>
-    datesInText(token, `${year}-01-01`)[0]?.iso === fromIso ? to.long : token,
+    inCalendarYear(() => datesInText(token, `${year}-01-01`))[0]?.iso === fromIso ? to.long : token,
   );
 }
 
@@ -530,7 +531,7 @@ export function withoutUnstatedDates(
   const year = (formDate ?? today).slice(0, 4);
   const reference = `${year}-01-01`;
   const noted = withOrdinalsFromToday(
-    priorSentenceFixFor(notes) ? managerDatesForDraft(notes, reference) : datesInText(notes, reference),
+    inCalendarYear(() => (priorSentenceFixFor(notes) ? managerDatesForDraft(notes, reference) : datesInText(notes, reference))),
     notes,
     today,
   );

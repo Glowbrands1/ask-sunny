@@ -7,7 +7,7 @@ import { evidenceFrom, lastResult, loopStandIn, type LoopDecision, type LoopView
  * Pau, 15 Dec 2026 (port from Ask Bubbles): "we are approaching 2027, im concerned when they type in 2027, it would
  * still reference as 2026" — "like if they dont type a year on 2027" — "it might take 2026 still thats what im saying".
  * The card's date is the year the manager typed, and a month and day alone is placed by today, never pinned to 2026
- * (YEARLESS_NEAREST_YEAR_ENABLED, default on; `forms/yearless-year.ts`, `agent-loop/dates.ts` monthDayToIso). The model
+ * (`forms/yearless-year.ts`, `agent-loop/dates.ts` monthDayToIso). The model
  * here passes no incident_date, so the day comes from the code's own reading of the manager's words. Invented person.
  */
 const NAME = "Odalys Frayne";
@@ -42,7 +42,6 @@ export const DEC15_YEARLESS_DATE_IN_2027_CASES: ReplayCase[] = [
     title: `"verbal CA for ${NAME}, late on 3/5" on 6 Mar 2027: the card is dated 3/5/2027, not 2026`,
     report: "Pau, 15 Dec 2026: \"like if they dont type a year on 2027\" — \"it might take 2026 still thats what im saying\"",
     status: "fixed",
-    fixFlags: ["YEARLESS_NEAREST_YEAR_ENABLED"],
     async run(t) {
       if (!t.loopOn?.()) return;
       expect(await cardDate(t, "2027-03-06T16:00:00Z", `verbal CA for ${NAME}, late on 3/5`)).toBe("2027-03-05");
@@ -53,7 +52,6 @@ export const DEC15_YEARLESS_DATE_IN_2027_CASES: ReplayCase[] = [
     title: `"verbal CA for ${NAME}, late on 12/28" on 4 Jan 2027: the card is dated 12/28/2026, the December just gone`,
     report: "Pau, 15 Dec 2026: \"we are approaching 2027\"",
     status: "fixed",
-    fixFlags: ["YEARLESS_NEAREST_YEAR_ENABLED"],
     async run(t) {
       if (!t.loopOn?.()) return;
       expect(await cardDate(t, "2027-01-04T16:00:00Z", `verbal CA for ${NAME}, late on 12/28`)).toBe("2026-12-28");
@@ -64,7 +62,6 @@ export const DEC15_YEARLESS_DATE_IN_2027_CASES: ReplayCase[] = [
     title: `"verbal CA for ${NAME}, late on 1/5/2027" on 6 Jan 2027: the card keeps 2027 as typed`,
     report: "Pau, 15 Dec 2026: \"im concerned when they type in 2027, it would still reference as 2026\"",
     status: "fixed",
-    fixFlags: ["YEARLESS_NEAREST_YEAR_ENABLED"],
     async run(t) {
       if (!t.loopOn?.()) return;
       expect(await cardDate(t, "2027-01-06T16:00:00Z", `verbal CA for ${NAME}, late on 1/5/2027`)).toBe("2027-01-05");

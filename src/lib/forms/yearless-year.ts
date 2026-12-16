@@ -1,5 +1,3 @@
-import { yearlessNearestYearEnabled } from "@/lib/config/chat-quality-flags";
-
 /**
  * ============================================================================
  * A MONTH AND DAY WITH NO YEAR, AROUND NEW YEAR (Pau, 15 Dec 2026; same file in both apps; ported from Ask Bubbles)
@@ -13,14 +11,31 @@ import { yearlessNearestYearEnabled } from "@/lib/config/chat-quality-flags";
  *     manager was asked about a future date;
  *   - on 20 Dec 2026, "follow up 1/10" or "last day 1/3" read January 2026, a year back.
  *
- * YEARLESS_NEAREST_YEAR_ENABLED (default on; "0" turns it off): the nearest such day, leaning back, since forms record
- * what happened. A day more than half a year ahead is last year's; a day more than 300 days back (so at most about two
+ * Now (no flag: a calendar fix needed before 1 Jan 2027, and the repo's default-on list is only for flags QA has
+ * already turned on in production): the nearest such day, leaning back, since forms record what happened. A day more than half a year ahead is last year's; a day more than 300 days back (so at most about two
  * months ahead) is next year's. Away from New Year nothing changes: in October, "12/20" is still this December and
- * "4/10" this April. Off, the calendar year as before. Pure.
+ * "4/10" this April. Pure.
  */
 const AHEAD_DAYS = 183;
 const BEHIND_DAYS = 300;
 const DAY_MS = 86_400_000;
+
+/*
+ * Readers that pass 1 January only to supply a YEAR (the draft's date grounding reads the manager's dates "in the
+ * form's year", `form-date-grounding.ts`) mean that calendar year, not "today is 1 January": inside `inCalendarYear`
+ * a month and day takes `today`'s year as before. Synchronous, so nothing else runs inside it.
+ */
+let calendarYearReads = 0;
+
+/** `read()` with a month and day alone taking `today`'s calendar year. */
+export function inCalendarYear<T>(read: () => T): T {
+  calendarYearReads += 1;
+  try {
+    return read();
+  } finally {
+    calendarYearReads -= 1;
+  }
+}
 
 function isoOf(year: number, month: number, day: number): string | null {
   if (!Number.isInteger(year) || month < 1 || month > 12 || day < 1) return null;
@@ -35,7 +50,7 @@ function dayNumber(iso: string): number {
 /** The year for a `month`/`day` typed with no year, read on `today` (`YYYY-MM-DD`); NaN when `today` is not a date. */
 export function yearForMonthDay(month: number, day: number, today: string): number {
   const year = Number(/^(\d{4})-\d{2}-\d{2}$/.exec(today ?? "")?.[1]);
-  if (!Number.isFinite(year) || !yearlessNearestYearEnabled()) return year;
+  if (!Number.isFinite(year) || calendarYearReads > 0) return year;
   // 29 February is read in the nearest year that has one only if this year's would be; otherwise this year's rule.
   const thisYear = isoOf(year, month, day) ?? isoOf(year, month, Math.min(day, 28));
   if (!thisYear) return year;

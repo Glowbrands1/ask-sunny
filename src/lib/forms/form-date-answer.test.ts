@@ -38,7 +38,7 @@ describe("extractFormDate", () => {
 
   it("uses the current year when none is given, and a stated year when one is", () => {
     /*
-     * Changed on purpose (Pau, 15 Dec 2026, YEARLESS_NEAREST_YEAR_ENABLED, default on; port from Ask Bubbles): this line
+     * Changed on purpose (Pau, 15 Dec 2026, `yearless-year.ts`; port from Ask Bubbles): this line
      * expected "2027-12-30", a day almost a year ahead, for "12/30" typed on 4 Jan 2027. It is the December just gone.
      */
     expect(extractFormDate("12/30", "2027-01-04")).toBe("2026-12-30");
