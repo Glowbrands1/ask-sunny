@@ -1118,4 +1118,25 @@ describe('"stuck in an auto-end meeting message, the only options are to re-open
     await waitFor(() => expect(save).toHaveBeenCalled());
     expect(lastSaved(save).timer).toMatchObject({ started: true, running: true, ended: false, sessionId, accum: 45 * 60_000, leader: viewer.id });
   });
+
+  // Leadership Hub, 16 Dec 2026: "if i click end and save, it refreshes to this same notification. we need to be able to
+  // update scorecard, rocks, IDS etc during meeting meet times". The card used to replace the meeting page until Close.
+  it("after End meeting & save recap, the scorecard, rocks and IDS stay open under the card, with no new meeting", async () => {
+    const save = okSave();
+    const end = vi.fn(async () => ({ ok: true as const }));
+    renderView({ initial: autoEnded({ autoSaved: false }), save: save as unknown as SaveFn, end: end as unknown as EndFn });
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "End meeting & save recap" }));
+    });
+    await waitFor(() => expect(end).toHaveBeenCalledTimes(1));
+    expect(screen.getByRole("heading", { name: "This meeting was ended and its recap saved" })).toBeTruthy();
+    const agenda = within(screen.getByRole("region", { name: "Agenda" }));
+    expect(agenda.getByRole("button", { name: /Scorecard/ })).toBeTruthy();
+    expect(agenda.getByRole("button", { name: /Rock/ })).toBeTruthy();
+    await act(async () => {
+      fireEvent.click(agenda.getByRole("button", { name: /IDS/ }));
+    });
+    expect(screen.getByText("Short staffed on weekends")).toBeTruthy();
+    await waitFor(() => expect(lastSaved(save).timer).toMatchObject({ ended: true, sessionId }));
+  });
 });
