@@ -216,7 +216,14 @@ database** (same `NEXT_PUBLIC_SUPABASE_URL`), so none of these belong in Preview
 
 ## Cron timing and Vercel
 
-`vercel.json` adds `30 12 * * *` UTC. Apify's entry fires at 11:00 and 12:00 UTC
+**Hourly since the cutover (Pau, 17 Dec 2026: "can we run this hourly?", "i want it to google no more apify").**
+`vercel.json` runs the sync at `45 * * * *` UTC: every hour, about 30 requests (15 listings × 2 pages of
+the newest-updated reviews), so a new review reaches the dashboards within the hour. Apify is off in
+production (`APIFY_SYNC_ENABLED=false`, `APIFY_SCHEDULE_ENABLED=false`) and `GBP_CREATE_NEW_REVIEWS=true`,
+so this is the only source. Live runs take a database lock, so an hourly tick never overlaps an
+admin backfill.
+
+Before the cutover: `vercel.json` added `30 12 * * *` UTC. Apify's entry fires at 11:00 and 12:00 UTC
 (exactly one of which is 06:00 Central). 12:30 UTC is 30–90 minutes after the
 Apify run, so Apify's new rows exist to be linked. There is no shared lock
 between the two; both are idempotent, links are applied in a stable row order,
