@@ -21,7 +21,7 @@ import { runGbpSync, type SyncDeps } from "./sync";
  *
  * These tests pin down that the signed-in source finds what Apify missed, with the real reconciler and period planner:
  * a dry run says how many would start counting (the evidence to check before switching), and a live run after the
- * cutover (Apify off, GBP_CREATE_NEW_REVIEWS on) files them. Reviewer names are invented.
+ * cutover (Apify off, GBP_CREATE_NEW_REVIEWS on) files them. Reviewers are placeholders, not people.
  */
 
 const OVERLAND_PARK = "373";
@@ -61,37 +61,37 @@ const apifyRow = (id: string, at: string, name: string): StoredReview => ({
 });
 
 /** Overland Park: Apify's newest is 1 Dec (the counted-through anchor); Google also has five from the last 2 weeks. */
-const OP_ANCHOR = apifyRow("op-dec01", "2026-12-01T18:00:00.000Z", "Corin Valdez");
+const OP_ANCHOR = apifyRow("op-dec01", "2026-12-01T18:00:00.000Z", "Reviewer 01");
 const OP_GOOGLE = [
-  apiReview(373, "REVOP05", "2026-12-15T17:00:00Z", "Tamsin Ollery"),
-  apiReview(373, "REVOP04", "2026-12-12T16:00:00Z", "Bram Hethering"),
-  apiReview(373, "REVOP03", "2026-12-09T15:00:00Z", "Delphine Arkwright"),
-  apiReview(373, "REVOP02", "2026-12-06T21:00:00Z", "Osric Pennyfeather"),
-  apiReview(373, "REVOP01", "2026-12-04T19:00:00Z", "Willa Strand"),
-  apiReview(373, "REVOPA0", OP_ANCHOR.googleAbsoluteDate!, "Corin Valdez"),
+  apiReview(373, "REVOP05", "2026-12-15T17:00:00Z", "Reviewer 02"),
+  apiReview(373, "REVOP04", "2026-12-12T16:00:00Z", "Reviewer 03"),
+  apiReview(373, "REVOP03", "2026-12-09T15:00:00Z", "Reviewer 04"),
+  apiReview(373, "REVOP02", "2026-12-06T21:00:00Z", "Reviewer 05"),
+  apiReview(373, "REVOP01", "2026-12-04T19:00:00Z", "Reviewer 06"),
+  apiReview(373, "REVOPA0", OP_ANCHOR.googleAbsoluteDate!, "Reviewer 01"),
 ];
 
 /** Lawrence: 5 in the last 5 days and 6 more in the 2 weeks; Apify held 4 of those 11 (16, 12, 11, 11 Dec). */
-const LAW_ANCHOR = apifyRow("law-dec01", "2026-12-01T19:32:00.000Z", "Pippa Lorrimer");
+const LAW_ANCHOR = apifyRow("law-dec01", "2026-12-01T19:32:00.000Z", "Reviewer 07");
 const LAW_HELD = [
-  apifyRow("law-dec16", "2026-12-16T17:43:00.000Z", "Ansel Brightwater"),
-  apifyRow("law-dec12", "2026-12-12T17:10:00.000Z", "Juno Calloway"),
-  apifyRow("law-dec11a", "2026-12-11T19:30:00.000Z", "Fenwick Morrow"),
-  apifyRow("law-dec11b", "2026-12-11T19:13:00.000Z", "Ida Stonebridge"),
+  apifyRow("law-dec16", "2026-12-16T17:43:00.000Z", "Reviewer 08"),
+  apifyRow("law-dec12", "2026-12-12T17:10:00.000Z", "Reviewer 09"),
+  apifyRow("law-dec11a", "2026-12-11T19:30:00.000Z", "Reviewer 10"),
+  apifyRow("law-dec11b", "2026-12-11T19:13:00.000Z", "Reviewer 11"),
 ];
 const LAW_GOOGLE = [
-  apiReview(314, "REVL11", "2026-12-17T14:00:00Z", "Remy Ashdown"),
-  apiReview(314, "REVL10", "2026-12-16T17:43:00Z", "Ansel Brightwater"),
-  apiReview(314, "REVL09", "2026-12-15T20:00:00Z", "Esme Tolliver"),
-  apiReview(314, "REVL08", "2026-12-14T18:00:00Z", "Quill Harrowgate"),
-  apiReview(314, "REVL07", "2026-12-13T16:00:00Z", "Neve Castellan"),
-  apiReview(314, "REVL06", "2026-12-12T17:10:00Z", "Juno Calloway"),
-  apiReview(314, "REVL05", "2026-12-11T19:30:00Z", "Fenwick Morrow"),
-  apiReview(314, "REVL04", "2026-12-11T19:13:00Z", "Ida Stonebridge"),
-  apiReview(314, "REVL03", "2026-12-08T15:00:00Z", "Oberon Fairweather"),
-  apiReview(314, "REVL02", "2026-12-06T22:00:00Z", "Saffi Linden"),
-  apiReview(314, "REVL01", "2026-12-04T13:00:00Z", "Hollis Wren"),
-  apiReview(314, "REVLA0", LAW_ANCHOR.googleAbsoluteDate!, "Pippa Lorrimer"),
+  apiReview(314, "REVL11", "2026-12-17T14:00:00Z", "Reviewer 12"),
+  apiReview(314, "REVL10", "2026-12-16T17:43:00Z", "Reviewer 08"),
+  apiReview(314, "REVL09", "2026-12-15T20:00:00Z", "Reviewer 13"),
+  apiReview(314, "REVL08", "2026-12-14T18:00:00Z", "Reviewer 14"),
+  apiReview(314, "REVL07", "2026-12-13T16:00:00Z", "Reviewer 15"),
+  apiReview(314, "REVL06", "2026-12-12T17:10:00Z", "Reviewer 09"),
+  apiReview(314, "REVL05", "2026-12-11T19:30:00Z", "Reviewer 10"),
+  apiReview(314, "REVL04", "2026-12-11T19:13:00Z", "Reviewer 11"),
+  apiReview(314, "REVL03", "2026-12-08T15:00:00Z", "Reviewer 16"),
+  apiReview(314, "REVL02", "2026-12-06T22:00:00Z", "Reviewer 17"),
+  apiReview(314, "REVL01", "2026-12-04T13:00:00Z", "Reviewer 18"),
+  apiReview(314, "REVLA0", LAW_ANCHOR.googleAbsoluteDate!, "Reviewer 07"),
 ];
 
 function fixture() {
