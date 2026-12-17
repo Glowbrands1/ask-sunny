@@ -99,7 +99,7 @@ export const DEC17_AGENT_LOOP_EXIT_PAYROLL_SAID_BEFORE_NAME_QUESTION_CASES: Repl
     id: "dec17-exit-payroll-said-before-did-you-mean",
     title: "\"…Training Salon Director <D>… No payroll deducation.\" → Did you mean → \"Yes\" → \"terminated due to not approved transfer.\": the card keeps payroll No, the last day and rehire, and Create saves them; Sunny never asks for payroll again",
     report: REPORT,
-    status: { open: `${FLAG} is off in production` },
+    status: "fixed", // CONFIRMED_SPELLING_IS_THIS_PERSON_ENABLED is on in production (17 Dec 2026).
     fixFlags: [FLAG],
     run: (t) => holds(t, true),
   },
@@ -107,7 +107,7 @@ export const DEC17_AGENT_LOOP_EXIT_PAYROLL_SAID_BEFORE_NAME_QUESTION_CASES: Repl
     id: "dec17-exit-payroll-said-before-did-you-mean-model-leaves-payroll-out",
     title: "The same chat when the model leaves payroll out: the exit form's own reader reads \"No payroll deducation.\" from the first message, which is this person's",
     report: REPORT,
-    status: { open: `${FLAG} is off in production` },
+    status: "fixed", // CONFIRMED_SPELLING_IS_THIS_PERSON_ENABLED is on in production (17 Dec 2026).
     fixFlags: [FLAG],
     run: (t) => holds(t, false),
   },
