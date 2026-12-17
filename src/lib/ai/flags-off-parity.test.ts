@@ -1452,6 +1452,12 @@ describe("new flags default off and wrappers are inert", () => {
           // Google sign-in can replace Apify for Google reviews). Two new pages, their shared frame, and the
           // About / Privacy links under the sign-in form. login-screen.tsx is excluded as a whole file, so
           // later edits to it are not checked by this guard.
+          // GOOGLE REVIEWS FROM THE BUSINESS PROFILE API (Pau, 17 Dec 2026: "change apify to actual google log in"; a
+          // salon found Overland Park at 0 of 5 recent reviews). The Integrations → Google Reviews admin screen from #105:
+          // connect, confirm each salon, dry run, sync. Admin page only (manage_integrations); no chat or form behaviour.
+          ":(exclude)src/app/(app)/admin/integrations/google-reviews/page.tsx",
+          ":(exclude)src/features/reviews/gbp/gbp-manager.tsx",
+          ":(exclude)src/features/reviews/gbp/gbp-section.tsx",
           ":(exclude)src/app/about/page.tsx",
           ":(exclude)src/app/privacy/page.tsx",
           ":(exclude)src/features/public/public-page.tsx",
