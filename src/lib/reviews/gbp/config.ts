@@ -152,3 +152,16 @@ export function newReviewCreation(env: NodeJS.ProcessEnv = process.env): NewRevi
   }
   return { allowed: true };
 }
+
+/**
+ * ONCE A DAY THE RUN READS EVERY PAGE. The hourly runs read the newest pages,
+ * which catch new and edited reviews but cannot see a review Google removed.
+ * The run in this UTC hour reads each salon's whole list, so a removed review
+ * is marked out of the counts within a day. It needs GBP_ALLOW_LIVE_BACKFILL,
+ * the same switch as the admin's backfill; without it every run is incremental.
+ */
+export const FULL_READ_UTC_HOUR = 9;
+
+export function cronScope(now: Date, env: NodeJS.ProcessEnv = process.env): "incremental" | "backfill" {
+  return now.getUTCHours() === FULL_READ_UTC_HOUR && liveBackfillAllowed(env) ? "backfill" : "incremental";
+}

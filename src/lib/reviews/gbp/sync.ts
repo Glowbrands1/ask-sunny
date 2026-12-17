@@ -15,7 +15,7 @@ import { GbpApiError } from "./http";
 import { normaliseOfficialReview, toIncoming, type OfficialReview } from "./normalise";
 import { planPeriodAssignment } from "../period-assignment";
 import { buildRunSummary } from "./summary";
-import { reconcileLocation, type Decision, type Discrepancy } from "./reconcile";
+import { reconcileLocation, type Decision, type Discrepancy, type StoredReview } from "./reconcile";
 import type { GbpStore, LinkInput, MappedLocation, ReviewItemInput } from "./store";
 
 /**
@@ -136,6 +136,12 @@ export interface LocationReport {
   newItems: ReviewExcerpt[];
   filed?: { created: number; updated: number; countedIntoPeriod: number; storedAsHistorical: number };
   links?: { linked: number; refreshed: number; conflicts: number };
+  /**
+   * Reviews the app holds that Google's full list no longer shows. Worked out
+   * only when every page was read; written only in live mode. `refused` names
+   * why nothing was marked (the cap), so a bad read cannot empty a salon.
+   */
+  removedFromGoogle?: { toRemove: number; toRestore: number; removed: number; restored: number; refused: string | null };
 }
 
 export interface SyncReport {
@@ -472,9 +478,71 @@ async function syncLocation(
     ? { counted: storePlan.counted, historical: storePlan.historical, finding: storePlan.finding }
     : { counted: 0, historical: 0, finding: null };
 
+  const fullListRead = !fetched.truncated && report.skippedInvalid === 0 && report.resourceMismatch === 0;
+  const removals = removalPlan(plan.decisions, stored, unique, fullListRead);
+  if (removals) {
+    report.removedFromGoogle = {
+      toRemove: removals.remove.length,
+      toRestore: removals.restore.length,
+      removed: 0,
+      restored: 0,
+      refused: removals.refused,
+    };
+  }
+
   if (mode === "dry_run") return;
 
   await fileLive(mapping, report, plan.decisions, deps, fileNew);
+
+  if (removals && report.removedFromGoogle) {
+    const applied = await deps.store.applyRemovals(mapping.locationId, {
+      remove: removals.refused === null ? removals.remove : [],
+      restore: removals.restore,
+    });
+    report.removedFromGoogle.removed = applied.removed;
+    report.removedFromGoogle.restored = applied.restored;
+  }
+}
+
+/** More than this many disappearing at one salon in one run is treated as a bad read, not removals. */
+export const MAX_REMOVED_PER_LOCATION = 40;
+
+/**
+ * WHAT GOOGLE NO LONGER SHOWS. A stored review is removed when Google's full
+ * list was read and nothing in it accounts for the row: it is not linked or
+ * matched to an official review, and it is not a candidate of one waiting for
+ * a person to decide. A stored review Google shows again is restored.
+ *
+ * "Full list" here is every page Google returned with nothing refused. Google's
+ * own `totalReviewCount` is not required to agree: it lags by a review or two
+ * at some salons, and requiring it would leave those salons' removed reviews
+ * counted for ever. The cap stops a short read from emptying a salon.
+ */
+export function removalPlan(
+  decisions: Decision[],
+  stored: StoredReview[],
+  officials: { gbpReviewId: string }[],
+  fullListRead: boolean,
+): { remove: string[]; restore: string[]; refused: string | null } | null {
+  const shown = new Set<string>();
+  for (const decision of decisions) {
+    if (decision.kind === "linked" || decision.kind === "auto_match") shown.add(decision.stored.id);
+    else if (decision.kind === "needs_review") for (const c of decision.candidates) shown.add(c.id);
+  }
+  const restore = stored.filter((s) => s.removed === true && shown.has(s.id)).map((s) => s.id);
+  if (!fullListRead) return restore.length > 0 ? { remove: [], restore, refused: null } : null;
+
+  const officialIds = new Set(officials.map((o) => o.gbpReviewId));
+  const remove = stored
+    .filter((s) => s.removed !== true && !shown.has(s.id))
+    .filter((s) => s.gbpReviewId === null || !officialIds.has(s.gbpReviewId))
+    .map((s) => s.id)
+    .sort();
+  const refused =
+    remove.length > MAX_REMOVED_PER_LOCATION
+      ? `${remove.length} stored reviews are missing from Google's list, more than ${MAX_REMOVED_PER_LOCATION}; none were marked removed.`
+      : null;
+  return { remove, restore, refused };
 }
 
 

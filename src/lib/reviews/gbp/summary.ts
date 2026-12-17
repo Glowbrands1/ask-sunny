@@ -31,6 +31,8 @@ export interface RunLocationSummary {
   missingByMonth: Record<string, number>;
   inWindow: { google: number; alreadyHeld: number; missing: number; needsReview: number } | null;
   projectedIfFull: { counted: number; historical: number; finding: string | null } | null;
+  /** Reviews Google no longer shows, marked out of the counts (and ones restored). Absent in older runs. */
+  removedFromGoogle?: { toRemove: number; toRestore: number; removed: number; restored: number; refused: string | null } | null;
 }
 
 export interface RunSummary {
@@ -64,6 +66,7 @@ export interface ReportLike {
     missingByMonth: Record<string, number>;
     inWindow?: { google: number; alreadyHeld: number; missing: number; needsReview: number };
     projectedIfFull?: { counted: number; historical: number; finding: string | null };
+    removedFromGoogle?: { toRemove: number; toRestore: number; removed: number; restored: number; refused: string | null };
   }[];
 }
 
@@ -92,6 +95,7 @@ export function buildRunSummary(report: ReportLike): RunSummary {
       missingByMonth: l.missingByMonth,
       inWindow: l.inWindow ?? null,
       projectedIfFull: l.projectedIfFull ?? null,
+      removedFromGoogle: l.removedFromGoogle ?? null,
     })),
   };
 }

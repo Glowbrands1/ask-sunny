@@ -216,13 +216,42 @@ database** (same `NEXT_PUBLIC_SUPABASE_URL`), so none of these belong in Preview
 
 ## Cron timing and Vercel
 
-`vercel.json` adds `30 12 * * *` UTC. Apify's entry fires at 11:00 and 12:00 UTC
+**Hourly since the cutover (Pau, 17 Dec 2026: "can we run this hourly?", "i want it to google no more apify").**
+`vercel.json` runs the sync at `45 * * * *` UTC: every hour, about 30 requests (15 listings × 2 pages of
+the newest-updated reviews), so a new review reaches the dashboards within the hour. Apify is off in
+production (`APIFY_SYNC_ENABLED=false`, `APIFY_SCHEDULE_ENABLED=false`) and `GBP_CREATE_NEW_REVIEWS=true`,
+so this is the only source. Live runs take a database lock, so an hourly tick never overlaps an
+admin backfill.
+
+Before the cutover: `vercel.json` added `30 12 * * *` UTC. Apify's entry fires at 11:00 and 12:00 UTC
 (exactly one of which is 06:00 Central). 12:30 UTC is 30–90 minutes after the
 Apify run, so Apify's new rows exist to be linked. There is no shared lock
 between the two; both are idempotent, links are applied in a stable row order,
 and enrich-only never creates rows. The project already runs an hourly cron and
 three cron entries, which Hobby does not allow, so it is on a paid plan; the
 route's `maxDuration` is 300 s. Apply the migration outside 11:00–12:45 UTC.
+
+## Reviews Google no longer shows
+
+Pau, 17 Dec 2026: "i dont want any discrepancies". The app held reviews Google
+had removed (Sept 116 vs Google's 104, Oct 166 vs 155, Nov 105 vs 99), because
+only the Apify path ever set `google_reviews.removed_from_google_at`.
+
+Now, whenever a run reads a listing's **whole** list (every page Google returned,
+nothing refused), a stored review that nothing on Google accounts for is marked
+`removed_from_google_at`, and every count leaves it out. Accounted for means
+linked, auto-matched, or a candidate of a review waiting in needs review (those
+are never marked). A marked review that Google shows again is restored. More than
+`MAX_REMOVED_PER_LOCATION` (40) disappearing at one listing in one run is treated
+as a bad read and nothing is marked; the run summary says so. A dry run reports
+`removedFromGoogle` counts and writes nothing.
+
+Hourly runs read only the newest pages, so they cannot see a removal. The run in
+`FULL_READ_UTC_HOUR` (09 UTC) reads every page when `GBP_ALLOW_LIVE_BACKFILL=true`,
+so removals are caught within a day (`cronScope` in `src/lib/reviews/gbp/config.ts`).
+Google's own `totalReviewCount` is not required to agree: it runs a review or two
+ahead at some listings, and requiring it would leave those listings' removed
+reviews counted for ever.
 
 ## Backfill of September–October 2026 reviews
 

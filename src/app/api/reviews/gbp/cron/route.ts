@@ -3,7 +3,7 @@ import { NextResponse } from "next/server";
 import { authorizeCronRequest } from "@/lib/api/cron-auth";
 import { errorResponse } from "@/lib/api/respond";
 import { SUPABASE_URL_ENV, supabaseSecretKeyConfigured } from "@/lib/config/server-env";
-import { readSyncMode } from "@/lib/reviews/gbp/config";
+import { cronScope, readSyncMode } from "@/lib/reviews/gbp/config";
 import { buildGbpRuntime } from "@/lib/reviews/gbp/runtime";
 import { runGbpSync } from "@/lib/reviews/gbp/sync";
 import { notifyOps } from "@/lib/ops/alerts";
@@ -15,12 +15,12 @@ import { cronThrewAlert, gbpSyncAlert } from "@/lib/ops/cron-alerts";
  * Pub/Sub is the fast path for new and edited reviews; this is the safety net
  * for the notification that never arrived. It reads the newest pages for every
  * CONFIRMED listing and reconciles, so a missed message costs one day, not a
- * review.
+ * review. Once a day it reads every page instead (see FULL_READ_UTC_HOUR).
  *
  * INERT UNTIL SWITCHED ON. With `GBP_SYNC_MODE` unset or `off` it answers 200
  * `disabled` without touching Google or the database. With `dry_run` it reads
- * and reports and writes nothing; only `live` files reviews. It never runs a
- * backfill — that is an admin action — and it has no Apify dependency.
+ * and reports and writes nothing; only `live` files reviews. Its daily full read
+ * runs only with GBP_ALLOW_LIVE_BACKFILL, and it has no Apify dependency.
  *
  * AUTH: `CRON_SECRET`, the same constant-time bearer check the other cron route
  * uses. A deployment without it refuses everyone, Vercel included.
@@ -47,7 +47,7 @@ async function handle(request: Request) {
 
   try {
     const report = await runGbpSync(
-      { requestedMode: "live", scope: "incremental", trigger: "cron" },
+      { requestedMode: "live", scope: cronScope(new Date()), trigger: "cron" },
       await buildGbpRuntime(),
     );
     /* A failed or partial run tells the owner before a manager notices stale reviews (audit, 29 Nov 2026). */

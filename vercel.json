@@ -13,7 +13,7 @@
     },
     {
       "path": "/api/reviews/gbp/cron",
-      "schedule": "30 12 * * *"
+      "schedule": "45 * * * *"
     },
     {
       "path": "/api/knowledge-sync/woven/cron",

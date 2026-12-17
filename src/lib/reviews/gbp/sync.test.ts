@@ -2,12 +2,12 @@ import { describe, expect, it, vi } from "vitest";
 
 import type { IncomingGoogleReview } from "../types";
 import type { GbpClient } from "./client";
-import { DEFAULT_LIMITS } from "./config";
+import { cronScope, DEFAULT_LIMITS, FULL_READ_UTC_HOUR } from "./config";
 import { GbpApiError } from "./http";
 import type { StoredReview } from "./reconcile";
 import type { GbpStore, LinkInput, MappedLocation, ReviewItemInput } from "./store";
 import { planPeriodAssignment } from "../period-assignment";
-import { runGbpSync, type SyncDeps } from "./sync";
+import { MAX_REMOVED_PER_LOCATION, runGbpSync, type SyncDeps } from "./sync";
 
 const T = "2026-10-01T15:00:00.000Z";
 const mapping = (code: string, n: number): MappedLocation => ({
@@ -51,9 +51,11 @@ function fixture(opts: {
   failOn?: Record<string, GbpApiError>;
   anchors?: Record<string, string | null>;
   busy?: boolean;
+  truncated?: boolean;
 }) {
   const writes = { links: [] as LinkInput[], items: [] as ReviewItemInput[], runs: 0, finished: 0 };
   const fetchedLocations: string[] = [];
+  const removals: { locationId: string; remove: string[]; restore: string[] }[] = [];
 
   const client = {
     requestCount: 0,
@@ -61,7 +63,7 @@ function fixture(opts: {
       fetchedLocations.push(location);
       const failure = opts.failOn?.[location];
       if (failure) throw failure;
-      return { reviews: opts.reviews?.[location] ?? [], averageRating: 4.8, totalReviewCount: 10, truncated: false };
+      return { reviews: opts.reviews?.[location] ?? [], averageRating: 4.8, totalReviewCount: 10, truncated: opts.truncated ?? false };
     }),
   } as unknown as GbpClient;
 
@@ -74,6 +76,10 @@ function fixture(opts: {
     applyLinks: vi.fn(async (links) => {
       writes.links.push(...links);
       return { linked: links.length, refreshed: 0, conflicts: 0 };
+    }),
+    applyRemovals: vi.fn(async (locationId: string, input: { remove: string[]; restore: string[] }) => {
+      removals.push({ locationId, ...input });
+      return { removed: input.remove.length, restored: input.restore.length };
     }),
     recordReviewItems: vi.fn(async (items) => {
       writes.items.push(...items);
@@ -105,7 +111,7 @@ function fixture(opts: {
   });
 
   const deps: SyncDeps = { client, store, limits: DEFAULT_LIMITS, ingest: ingest as SyncDeps["ingest"] };
-  return { deps, writes, ingested, ingest, fetchedLocations, store };
+  return { deps, writes, ingested, ingest, fetchedLocations, store, removals };
 }
 
 const dry = { requestedMode: "dry_run", scope: "incremental", trigger: "admin" } as const;
@@ -462,5 +468,104 @@ describe("runGbpSync", () => {
       const report = await runGbpSync(dry, { ...f.deps, env: env("dry_run") });
       expect(report.window).toBeUndefined();
     });
+  });
+});
+
+/*
+ * "i dont want any discrepancies" (Paulyne, 17 Dec 2026): the app held reviews
+ * Google no longer shows (Sept 116 vs 104, Oct 166 vs 155, Nov 105 vs 99), and
+ * the Google sync never marked them, so they kept counting. A full read now
+ * marks them `removed_from_google_at`, which every count leaves out.
+ */
+describe("reviews Google no longer shows", () => {
+  const gone = (id: string) => stored(id, { reviewerName: `Gone ${id}`, reviewText: `Removed ${id}` });
+
+  it("live, full list read: a stored review nothing on Google accounts for is marked removed", async () => {
+    const f = fixture({
+      mappings: [mapping("306", 9)],
+      reviews: { "locations/9": [apiReview("GBP00001")] },
+      storedByLocation: { "loc-306": [stored("a"), gone("b")] },
+    });
+    const report = await runGbpSync(live, { ...f.deps, env: env("live", full) });
+    expect(f.removals).toEqual([{ locationId: "loc-306", remove: ["b"], restore: [] }]);
+    expect(report.locations[0].removedFromGoogle).toMatchObject({ toRemove: 1, removed: 1, refused: null });
+  });
+
+  it("a linked review whose Google id is no longer listed is marked removed too", async () => {
+    const f = fixture({
+      mappings: [mapping("306", 9)],
+      reviews: { "locations/9": [apiReview("GBP00001")] },
+      storedByLocation: { "loc-306": [stored("a", { gbpReviewId: "GBP00001" }), stored("c", { gbpReviewId: "GBP00099", reviewerName: "Other" })] },
+    });
+    await runGbpSync(live, { ...f.deps, env: env("live", full) });
+    expect(f.removals[0].remove).toEqual(["c"]);
+  });
+
+  it("a review Google shows again is restored", async () => {
+    const f = fixture({
+      mappings: [mapping("306", 9)],
+      reviews: { "locations/9": [apiReview("GBP00001")] },
+      storedByLocation: { "loc-306": [stored("a", { removed: true })] },
+    });
+    const report = await runGbpSync(live, { ...f.deps, env: env("live", full) });
+    expect(f.removals).toEqual([{ locationId: "loc-306", remove: [], restore: ["a"] }]);
+    expect(report.locations[0].removedFromGoogle).toMatchObject({ toRestore: 1, restored: 1 });
+  });
+
+  it("a candidate waiting in needs review is never marked removed", async () => {
+    const f = fixture({
+      mappings: [mapping("306", 9)],
+      /* Same person, same day, different rating: a person has to decide. */
+      reviews: { "locations/9": [apiReview("GBP00001", { starRating: "TWO", comment: "Not great" })] },
+      storedByLocation: { "loc-306": [stored("a")] },
+    });
+    const report = await runGbpSync(live, { ...f.deps, env: env("live", full) });
+    expect(report.totals.needsReview).toBe(1);
+    expect(f.removals.flatMap((r) => r.remove)).toEqual([]);
+  });
+
+  it("nothing is marked when the read stopped early (only the newest pages)", async () => {
+    const f = fixture({
+      mappings: [mapping("306", 9)],
+      reviews: { "locations/9": [apiReview("GBP00001")] },
+      storedByLocation: { "loc-306": [stored("a"), gone("b")] },
+      truncated: true,
+    });
+    await runGbpSync(live, { ...f.deps, env: env("live", full) });
+    expect(f.removals).toEqual([]);
+  });
+
+  it("a dry run reports what it would mark and writes nothing", async () => {
+    const f = fixture({
+      mappings: [mapping("306", 9)],
+      reviews: { "locations/9": [apiReview("GBP00001")] },
+      storedByLocation: { "loc-306": [stored("a"), gone("b")] },
+    });
+    const report = await runGbpSync(dry, { ...f.deps, env: env("dry_run") });
+    expect(report.locations[0].removedFromGoogle).toMatchObject({ toRemove: 1, removed: 0 });
+    expect(f.store.applyRemovals).not.toHaveBeenCalled();
+  });
+
+  it(`more than ${MAX_REMOVED_PER_LOCATION} missing at one salon is a bad read: nothing is marked`, async () => {
+    const many = Array.from({ length: MAX_REMOVED_PER_LOCATION + 1 }, (_, i) => gone(`g${String(i).padStart(3, "0")}`));
+    const f = fixture({
+      mappings: [mapping("306", 9)],
+      reviews: { "locations/9": [apiReview("GBP00001")] },
+      storedByLocation: { "loc-306": [stored("a"), ...many] },
+    });
+    const report = await runGbpSync(live, { ...f.deps, env: env("live", full) });
+    expect(f.removals).toEqual([{ locationId: "loc-306", remove: [], restore: [] }]);
+    expect(report.locations[0].removedFromGoogle?.refused).toMatch(/none were marked removed/);
+  });
+});
+
+describe("cronScope", () => {
+  const at = (hour: number) => new Date(Date.UTC(2026, 11, 17, hour, 45));
+  it("reads every page once a day, in FULL_READ_UTC_HOUR, when live backfill is allowed", () => {
+    expect(cronScope(at(FULL_READ_UTC_HOUR), { GBP_ALLOW_LIVE_BACKFILL: "true" } as unknown as NodeJS.ProcessEnv)).toBe("backfill");
+    expect(cronScope(at(FULL_READ_UTC_HOUR + 1), { GBP_ALLOW_LIVE_BACKFILL: "true" } as unknown as NodeJS.ProcessEnv)).toBe("incremental");
+  });
+  it("stays incremental without GBP_ALLOW_LIVE_BACKFILL", () => {
+    expect(cronScope(at(FULL_READ_UTC_HOUR), {} as NodeJS.ProcessEnv)).toBe("incremental");
   });
 });
