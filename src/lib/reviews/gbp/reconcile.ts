@@ -41,6 +41,8 @@ export interface StoredReview {
   googleAbsoluteDate: string | null;
   hasOwnerResponse: boolean;
   ownerResponseText: string | null;
+  /** Marked `removed_from_google_at`: left out of every count until Google shows it again. */
+  removed?: boolean;
 }
 
 export type ReviewReason =

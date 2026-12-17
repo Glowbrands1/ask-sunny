@@ -69,6 +69,12 @@ export interface GbpStore {
   readAnchor(storeCode: string): Promise<string | null>;
   lookupIdsByExternalId(locationId: string, externalIds: string[]): Promise<Map<string, string>>;
   applyLinks(links: LinkInput[]): Promise<{ linked: number; refreshed: number; conflicts: number }>;
+  /**
+   * Marks stored reviews Google no longer shows (`removed_from_google_at`), so
+   * they drop out of every count, and clears the mark on ones Google shows
+   * again. Ids are `google_reviews.id`, all of one listing.
+   */
+  applyRemovals(locationId: string, input: { remove: string[]; restore: string[] }): Promise<{ removed: number; restored: number }>;
   recordReviewItems(items: ReviewItemInput[]): Promise<number>;
   confirmMapping(input: {
     storeCode: string;
@@ -252,7 +258,7 @@ export function createSupabaseStore(): GbpStore {
         const { data, error } = await db()
           .from("google_reviews")
           .select(
-            "id,external_review_id,gbp_review_id,reviewer_name,rating,review_text,google_absolute_date,has_owner_response,owner_response_text",
+            "id,external_review_id,gbp_review_id,reviewer_name,rating,review_text,google_absolute_date,has_owner_response,owner_response_text,removed_from_google_at",
           )
           .eq("location_id", locationId)
           .order("id", { ascending: true })
@@ -270,10 +276,40 @@ export function createSupabaseStore(): GbpStore {
             googleAbsoluteDate: (row.google_absolute_date as string | null) ?? null,
             hasOwnerResponse: row.has_owner_response === true,
             ownerResponseText: (row.owner_response_text as string | null) ?? null,
+            removed: row.removed_from_google_at !== null && row.removed_from_google_at !== undefined,
           });
         }
         if (rows.length < PAGE) return out;
       }
+    },
+
+    async applyRemovals(locationId, { remove, restore }) {
+      const now = new Date().toISOString();
+      let removed = 0;
+      let restored = 0;
+      for (let i = 0; i < remove.length; i += 100) {
+        const { data, error } = await db()
+          .from("google_reviews")
+          .update({ removed_from_google_at: now })
+          .eq("location_id", locationId)
+          .in("id", remove.slice(i, i + 100))
+          .is("removed_from_google_at", null)
+          .select("id");
+        if (error) fail("mark removed reviews", error.code);
+        removed += (data ?? []).length;
+      }
+      for (let i = 0; i < restore.length; i += 100) {
+        const { data, error } = await db()
+          .from("google_reviews")
+          .update({ removed_from_google_at: null })
+          .eq("location_id", locationId)
+          .in("id", restore.slice(i, i + 100))
+          .not("removed_from_google_at", "is", null)
+          .select("id");
+        if (error) fail("restore reviews", error.code);
+        restored += (data ?? []).length;
+      }
+      return { removed, restored };
     },
 
     async readAnchor(storeCode) {

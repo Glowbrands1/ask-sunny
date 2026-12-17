@@ -231,6 +231,28 @@ and enrich-only never creates rows. The project already runs an hourly cron and
 three cron entries, which Hobby does not allow, so it is on a paid plan; the
 route's `maxDuration` is 300 s. Apply the migration outside 11:00–12:45 UTC.
 
+## Reviews Google no longer shows
+
+Pau, 17 Dec 2026: "i dont want any discrepancies". The app held reviews Google
+had removed (Sept 116 vs Google's 104, Oct 166 vs 155, Nov 105 vs 99), because
+only the Apify path ever set `google_reviews.removed_from_google_at`.
+
+Now, whenever a run reads a listing's **whole** list (every page Google returned,
+nothing refused), a stored review that nothing on Google accounts for is marked
+`removed_from_google_at`, and every count leaves it out. Accounted for means
+linked, auto-matched, or a candidate of a review waiting in needs review (those
+are never marked). A marked review that Google shows again is restored. More than
+`MAX_REMOVED_PER_LOCATION` (40) disappearing at one listing in one run is treated
+as a bad read and nothing is marked; the run summary says so. A dry run reports
+`removedFromGoogle` counts and writes nothing.
+
+Hourly runs read only the newest pages, so they cannot see a removal. The run in
+`FULL_READ_UTC_HOUR` (09 UTC) reads every page when `GBP_ALLOW_LIVE_BACKFILL=true`,
+so removals are caught within a day (`cronScope` in `src/lib/reviews/gbp/config.ts`).
+Google's own `totalReviewCount` is not required to agree: it runs a review or two
+ahead at some listings, and requiring it would leave those listings' removed
+reviews counted for ever.
+
 ## Backfill of September–October 2026 reviews
 
 **Goal:** Ask Sunny holds every Google review created between 2026-09-01 and

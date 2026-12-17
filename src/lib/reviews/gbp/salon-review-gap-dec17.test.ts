@@ -117,6 +117,7 @@ function fixture() {
     lookupIdsByExternalId: vi.fn(async (_l: string, ids: string[]) => new Map(ids.map((id) => [id, `row-${id}`] as [string, string]))),
     applyLinks: vi.fn(async (links: unknown[]) => ({ linked: links.length, refreshed: 0, conflicts: 0 })),
     recordReviewItems: vi.fn(async (items: unknown[]) => items.length),
+    applyRemovals: vi.fn(async (_l: string, input: { remove: string[]; restore: string[] }) => ({ removed: input.remove.length, restored: input.restore.length })),
     claimRun: vi.fn(async () => "run-1"),
     finishRun: vi.fn(async () => undefined),
     recordRun: vi.fn(async () => undefined),
