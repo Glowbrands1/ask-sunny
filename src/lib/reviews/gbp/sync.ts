@@ -573,7 +573,7 @@ function buildBatch(mapping: MappedLocation, fileable: Fileable[], withPositions
       });
     }
     const { stored } = decision;
-    /* Stored name and text are kept; rating and a missing reply come from Google. */
+    /* Stored name and text are kept; rating, posting date and a missing reply come from Google. */
     const keepReply = stored.hasOwnerResponse && stored.ownerResponseText !== null;
     const replyText = keepReply ? stored.ownerResponseText : official.replyText;
     return toIncoming(official, {
@@ -583,7 +583,11 @@ function buildBatch(mapping: MappedLocation, fileable: Fileable[], withPositions
       reviewerName: stored.reviewerName,
       rating: official.rating,
       reviewText: stored.reviewText,
-      googleAbsoluteDate: stored.googleAbsoluteDate ?? official.createTime,
+      /*
+       * Google's posting date wins: Apify dated edited reviews by the edit, which
+       * put 307's 31 Oct review in November. The month counts read this date.
+       */
+      googleAbsoluteDate: official.createTime ?? stored.googleAbsoluteDate,
       hasOwnerResponse: keepReply || official.replyText !== null,
       ownerResponseText: replyText,
     });
