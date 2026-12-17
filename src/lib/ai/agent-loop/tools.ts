@@ -21,7 +21,7 @@ import { CURRENT_MESSAGE_ID, holdsPhrase, identifiedTurns, readEvidence, verifyE
 import { personNamedInRequest, requestStart } from "./person-in-request";
 import { keptFormDate } from "./kept-form-date";
 import { formDateGiven } from "@/lib/forms/incident-dates";
-import { answeredNameQuestions, answerNamesSomeoneElse, everKeptOrUsedTyped, isConfirmedSpelling, latestTurnAnswersFor, latestTurnConfirms, latestTurnKeepsOrUsesTyped, latestTurnKeepsTyped, spellingKeysConfirmedFor, spellingKeysConfirmedForName, type NameQuestionView } from "./confirmed-spelling";
+import { answeredNameQuestions, answerNamesSomeoneElse, everKeptOrUsedTyped, isConfirmedSpelling, latestTurnAnswersFor, latestTurnConfirms, latestTurnKeepsOrUsesTyped, latestTurnKeepsTyped, spellingKeysConfirmedFor, spellingsConfirmedFor, spellingKeysConfirmedForName, type NameQuestionView } from "./confirmed-spelling";
 import { AFFIRMATIVE, displayName, editDistance, matchEmployeeName, nameConfirmationQuestion, possessiveRead, readNameConfirmation, rosterSpellingOf, type RosterEmployee } from "@/lib/forms/employee-match";
 import { offRosterTyped } from "@/lib/forms/roster-only-names";
 import { detectTemplateIntent } from "@/lib/forms/template-intent";
@@ -73,6 +73,7 @@ import {
   exitTermShorthandAsksEnabled,
   followUpDateRequiredEnabled,
   followUpAnswerKeepsCreateEnabled,
+  confirmedSpellingIsThisPersonEnabled,
 } from "@/lib/config/chat-quality-flags";
 import { followUpAskLine, followUpRequiredKind } from "@/lib/forms/follow-up-required";
 import { correctedText } from "@/lib/forms/typo-match";
@@ -712,11 +713,18 @@ export function requestTurns(
    * (the 266 re-run's c219 shape). A spelling comparison with the roster, never a reading of the words.
    */
   const nearName = (clean: string): { kind: "this" } | { kind: "ambiguous"; typed: string; others: string[] } | null => {
-    if (!namedInFull || personFirst.length < 3) return null;
-    let ambiguous: { kind: "ambiguous"; typed: string; others: string[] } | null = null;
     // A confirmed spelling of two words (a corrected card's earlier full name) names this person too.
     const allWords = clean.match(/\p{L}+/gu) ?? [];
-    if (allWords.some((word, at) => at > 0 && confirmedTypedKeys.includes(personKey(`${allWords[at - 1]} ${word}`)))) return { kind: "this" };
+    const holdsConfirmedSpelling = allWords.some((word, at) => at > 0 && confirmedTypedKeys.includes(personKey(`${allWords[at - 1]} ${word}`)));
+    /*
+     * CONFIRMED_SPELLING_IS_THIS_PERSON_ENABLED (16–17 Dec 2026): the manager confirmed this spelling as this person in the
+     * chat's own Did-you-mean, so it names them even when they never typed the roster spelling in full (limit (a) is about
+     * guessing from a near first name; a confirmed spelling is no guess). Off, as before: only after the full name.
+     */
+    if (holdsConfirmedSpelling && confirmedSpellingIsThisPersonEnabled()) return { kind: "this" };
+    if (!namedInFull || personFirst.length < 3) return null;
+    let ambiguous: { kind: "ambiguous"; typed: string; others: string[] } | null = null;
+    if (holdsConfirmedSpelling) return { kind: "this" };
     for (const word of new Set(clean.match(/\p{L}{3,}/gu) ?? [])) {
       const token = word.toLowerCase();
       // The manager confirmed this spelling as this person in answer to the app's own question (Pau, 16 Nov 2026).
@@ -5160,7 +5168,16 @@ export async function proposeForm(
    * request that named <T> is <C>'s own turn, so termination, level, payroll, dates and the account read it (it fell to
    * resignation when only the card's name moved).
    */
-  const aliases = nameCorrectedFrom !== null ? [nameCorrectedFrom] : [];
+  /*
+   * CONFIRMED_SPELLING_IS_THIS_PERSON_ENABLED (a Training Salon Director's exit chat, 16–17 Dec 2026): a spelling the
+   * manager confirmed as this person in this chat's own Did-you-mean ("Did you mean <P>?" → "Yes") is this person's name
+   * as a recorded correction is: the turn that typed it, and named the manager herself as the one notice was given to,
+   * is this person's request, so its payroll answer, dates and rehire answer reach the card. Off, as before.
+   */
+  const spellingAliases = confirmedSpellingIsThisPersonEnabled() && read.kind === "read" && employee.id
+    ? spellingsConfirmedFor(nameQuestionView(context, read.roster), employee.id).filter((typed) => !samePerson(typed, employee.name))
+    : [];
+  const aliases = [...(nameCorrectedFrom !== null ? [nameCorrectedFrom] : []), ...spellingAliases];
   const sameAsThisPerson = (named: string, person: string) =>
     samePerson(named, person) || (samePerson(person, employee.name) && (isConfirmedSpelling(named, confirmedKeys) || aliases.some((alias) => samePerson(named, alias))));
   /*
