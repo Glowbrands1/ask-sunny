@@ -1447,6 +1447,15 @@ describe("new flags default off and wrappers are inert", () => {
           ":(exclude)src/features/dashboard/answer-sheet.tsx",
           ":(exclude)src/features/reports/sales-totals/ask-sunny-panel.tsx",
           ":(exclude)src/features/whats-new/whats-new-screen.tsx",
+          // Public /about and /privacy for Google's OAuth consent screen; no chat or form
+          // behavior; requested by Pau (1 Nov 2026, ported from Ask Bubbles; re-applied 17 Dec 2026 so
+          // Google sign-in can replace Apify for Google reviews). Two new pages, their shared frame, and the
+          // About / Privacy links under the sign-in form. login-screen.tsx is excluded as a whole file, so
+          // later edits to it are not checked by this guard.
+          ":(exclude)src/app/about/page.tsx",
+          ":(exclude)src/app/privacy/page.tsx",
+          ":(exclude)src/features/public/public-page.tsx",
+          ":(exclude)src/features/auth/login-screen.tsx",
           `:(exclude)${SIGN_IN_FORM}`,
           // WOVEN_DOCUMENT_KEEP_OUT_ENABLED (QA, 10 Nov 2026): the admin Content tab's per-document "Keep out" button,
           // rendered only when the content route says the flag is on. Off, the tab renders exactly as before.
