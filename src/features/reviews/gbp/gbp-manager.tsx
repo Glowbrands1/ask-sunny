@@ -92,6 +92,7 @@ export function GbpManager({ initial, flash }: { initial: GbpOverview; flash?: s
   const [proposals, setProposals] = useState<Proposal[] | null>(null);
   const [report, setReport] = useState<ReportLike | null>(null);
   const [armed, setArmed] = useState(false);
+  const [armedBackfill, setArmedBackfill] = useState(false);
   const discovered = useRef(false);
 
   const reload = useCallback(async () => {
@@ -108,6 +109,8 @@ export function GbpManager({ initial, flash }: { initial: GbpOverview; flash?: s
   const connected = overview.connection.state === "active";
   const unconfirmed = overview.listings.some((l) => l.mappingStatus !== "confirmed");
   const live = overview.mode === "live";
+  /* A live backfill reads every page and files what is missing; it needs every switch the server checks. */
+  const backfillReady = connected && live && overview.liveBackfillAllowed && overview.creation.allowed;
 
   const discover = useCallback(async () => {
     setBusy("discover");
@@ -179,6 +182,15 @@ export function GbpManager({ initial, flash }: { initial: GbpOverview; flash?: s
     }
     setArmed(false);
     await act("sync", { action: "sync", confirm: true, scope: "incremental" }, "Sync finished.");
+  };
+
+  const runLiveBackfill = async () => {
+    if (!armedBackfill) {
+      setArmedBackfill(true);
+      return;
+    }
+    setArmedBackfill(false);
+    await act("live_backfill", { action: "sync", confirm: true, scope: "backfill" }, "Live backfill finished.");
   };
 
   const proposalFor = (l: OverviewListing) => proposals?.find((p) => p.storeCode === l.storeCode);
@@ -306,10 +318,15 @@ export function GbpManager({ initial, flash }: { initial: GbpOverview; flash?: s
           <Button size="sm" disabled={!connected || overview.mode === "off" || busy !== null} onClick={() => runDry(true)}>
             {busy === "backfill" ? <Loader2 className="animate-spin" /> : <RefreshCw />}Run backfill dry run
           </Button>
-          <Button size="sm" variant="outline" disabled>Run live backfill</Button>
+          <Button size="sm" variant="outline" disabled={!backfillReady || busy !== null} onClick={runLiveBackfill}>
+            {busy === "live_backfill" ? <Loader2 className="animate-spin" /> : null}
+            {armedBackfill ? "Click again to confirm the live backfill" : "Run live backfill"}
+          </Button>
         </div>
         <p className="mt-2 text-[12px] text-muted-foreground">
-          Live backfill is disabled{overview.liveBackfillAllowed ? " until sync is live and creation is allowed" : " — GBP_ALLOW_LIVE_BACKFILL is not enabled"}.
+          {backfillReady
+            ? "Reads every salon's full review list from Google, adds reviews the app is missing, and marks reviews Google no longer shows. The 09:00 UTC hourly run does the same once a day."
+            : `Live backfill is disabled${overview.liveBackfillAllowed ? " until Google is connected, sync is live and creation is allowed" : " — GBP_ALLOW_LIVE_BACKFILL is not enabled"}.`}
         </p>
         {report ? <ReportTable report={report} listings={overview.listings} /> : lastRunSummary ? <SummaryTable summary={lastRunSummary} listings={overview.listings} /> : null}
       </div>

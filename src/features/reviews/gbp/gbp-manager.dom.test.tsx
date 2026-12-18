@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import * as React from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 
 import { buildOverview } from "@/lib/reviews/gbp/overview";
 
@@ -40,5 +40,35 @@ describe("GbpManager", () => {
     expect(screen.getByText(/2 of 3 locations were not measured/)).toBeTruthy();
     expect(screen.getByText("3 / 0")).toBeTruthy();
     expect(screen.getByText("2 / 2")).toBeTruthy();
+  });
+
+  /* "run it now" (Pau, 17 Dec 2026): sync was live but the button was hard-wired off. */
+  it("Run live backfill works once sync is live, creation is allowed and live backfill is on", async () => {
+    const connection = { status: "active", connectedBy: "a@b.test", connectedAt: "2026-12-17T22:51:00Z", lastUsedAt: null, lastErrorCode: null } as Parameters<typeof buildOverview>[0]["connection"];
+    const apifyOff = { ...apify, enabled: false, scheduleEnabled: false };
+    const overview = buildOverview({ listings: [], runs: [], connection }, apifyOff, {
+      env: env({ GBP_SYNC_MODE: "live", GBP_CREATE_NEW_REVIEWS: "true", GBP_ALLOW_LIVE_BACKFILL: "true", APIFY_SYNC_ENABLED: "false" }),
+    });
+    const fetchMock = vi.fn(async () => new Response(JSON.stringify({ status: "ok" }), { status: 200 }));
+    vi.stubGlobal("fetch", fetchMock);
+    render(<GbpManager initial={overview} />);
+    const button = screen.getByRole("button", { name: /Run live backfill/ }) as HTMLButtonElement;
+    expect(button.disabled).toBe(false);
+    fireEvent.click(button);
+    expect(fetchMock).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: /Click again to confirm the live backfill/ }));
+    await waitFor(() => expect(fetchMock).toHaveBeenCalled());
+    const [, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
+    expect(JSON.parse(String(init.body))).toEqual({ action: "sync", confirm: true, scope: "backfill" });
+    vi.unstubAllGlobals();
+  });
+
+  it("Run live backfill stays off while live backfill is not allowed", () => {
+    const connection = { status: "active", connectedBy: "a@b.test", connectedAt: "2026-12-17T22:51:00Z", lastUsedAt: null, lastErrorCode: null } as Parameters<typeof buildOverview>[0]["connection"];
+    const overview = buildOverview({ listings: [], runs: [], connection }, { ...apify, enabled: false, scheduleEnabled: false }, {
+      env: env({ GBP_SYNC_MODE: "live", GBP_CREATE_NEW_REVIEWS: "true", APIFY_SYNC_ENABLED: "false" }),
+    });
+    render(<GbpManager initial={overview} />);
+    expect((screen.getByRole("button", { name: /Run live backfill/ }) as HTMLButtonElement).disabled).toBe(true);
   });
 });

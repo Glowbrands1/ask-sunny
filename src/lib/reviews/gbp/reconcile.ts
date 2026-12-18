@@ -82,7 +82,7 @@ export interface ReconciliationPlan {
 
 /** Tight window: no text to corroborate, so the timestamp must do the work. */
 export const TIGHT_WINDOW_MS = 2 * 60 * 1000;
-/** Wide window: only with identical non-empty text. Absorbs scrapers that derive dates from relative text. */
+/** Wide window: an edited text (same name and rating) must fall inside it. Identical text needs no window (see isStrong). */
 export const WIDE_WINDOW_MS = 48 * 60 * 60 * 1000;
 
 export function normaliseName(value: string): string {
@@ -98,6 +98,8 @@ export function normaliseName(value: string): string {
 export function normaliseText(value: string | null): string {
   if (!value) return "";
   return value
+    /* Apify kept Google's line breaks as <br>; the API sends newlines. */
+    .replace(/<br\s*\/?>/gi, " ")
     .normalize("NFKC")
     .toLowerCase()
     .replace(/[‘’]/g, "'")
@@ -125,6 +127,7 @@ interface Signals {
   ratingEq: boolean;
   textEq: boolean;
   bothTextEmpty: boolean;
+  bothTextPresent: boolean;
   hasTimestamp: boolean;
   deltaMs: number | null;
 }
@@ -142,16 +145,39 @@ function signals(official: OfficialReview, stored: StoredReview): Signals {
     ratingEq: official.rating === stored.rating,
     textEq: officialText !== "" && officialText === storedText,
     bothTextEmpty: officialText === "" && storedText === "",
+    bothTextPresent: officialText !== "" && storedText !== "",
     hasTimestamp: deltaMs !== null,
     deltaMs,
   };
 }
 
+/*
+ * EDITED REVIEWS (Pau, 17 Dec 2026: "i dont want any discrepancies"). Google
+ * allows one review per person per listing, and an edit keeps the review's id
+ * but gives a scraper a new date and, often, new text. So the same exact name
+ * and the same rating, on a stored row that has a timestamp, is the same review:
+ *   - with identical text, at any distance in time (Apify dated 307's 31 Oct
+ *     review by its 26 Nov edit, and 145's 17 Sep review 25 Oct);
+ *   - with edited text, within the wide window.
+ * A different rating or name, two candidates, or no stored timestamp still goes
+ * to a person, and uniqueness is still required on both sides.
+ */
 function isStrong(s: Signals): boolean {
   if (!s.nameEq || !s.ratingEq || s.deltaMs === null) return false;
-  if (s.textEq) return s.deltaMs <= WIDE_WINDOW_MS;
+  if (s.textEq) return true;
   if (s.bothTextEmpty) return s.deltaMs <= TIGHT_WINDOW_MS;
-  return false;
+  return s.bothTextPresent && s.deltaMs <= WIDE_WINDOW_MS;
+}
+
+/*
+ * AN UNDATED TWIN. A row from the 17 Sep 2026 import has no date. It is the
+ * same review only when nothing dated matches, it carries the same exact name
+ * and rating and the same text (or none on both sides), and it is the only
+ * such row for the only such official review. QA, 18 Dec 2026: 143 held one
+ * review only this way, so without this it never counted in September.
+ */
+function isUndatedTwin(s: Signals): boolean {
+  return !s.hasTimestamp && s.nameEq && s.ratingEq && (s.textEq || s.bothTextEmpty);
 }
 
 /** Broad on purpose: anything resembling the review blocks a "new" verdict. */
@@ -161,8 +187,14 @@ function isCandidate(s: Signals): boolean {
 
 function evidenceFor(s: Signals): string[] {
   const evidence = ["same_listing", "name_equal", "rating_equal"];
-  evidence.push(s.textEq ? "text_equal" : "both_text_empty");
-  evidence.push(s.deltaMs !== null && s.deltaMs <= TIGHT_WINDOW_MS ? "timestamp_within_2_minutes" : "timestamp_within_48_hours");
+  evidence.push(s.textEq ? "text_equal" : s.bothTextEmpty ? "both_text_empty" : "text_edited");
+  evidence.push(
+    s.deltaMs !== null && s.deltaMs <= TIGHT_WINDOW_MS
+      ? "timestamp_within_2_minutes"
+      : s.deltaMs !== null && s.deltaMs <= WIDE_WINDOW_MS
+        ? "timestamp_within_48_hours"
+        : "timestamp_differs_review_edited",
+  );
   return evidence;
 }
 
@@ -228,12 +260,20 @@ export function reconcileLocation(
   const strongByStored = new Map<string, OfficialReview[]>();
   const candidatesByOfficial = new Map<string, StoredReview[]>();
 
+  const undatedByOfficial = new Map<string, StoredReview[]>();
+  const undatedByStored = new Map<string, OfficialReview[]>();
+
   for (const official of open) {
     const candidates: StoredReview[] = [];
     const strongs: StoredReview[] = [];
+    const undated: StoredReview[] = [];
     for (const row of pool) {
       const s = signals(official, row);
       if (isCandidate(s)) candidates.push(row);
+      if (isUndatedTwin(s)) {
+        undated.push(row);
+        undatedByStored.set(row.id, [...(undatedByStored.get(row.id) ?? []), official]);
+      }
       if (isStrong(s)) {
         strongs.push(row);
         strongByStored.set(row.id, [...(strongByStored.get(row.id) ?? []), official]);
@@ -241,6 +281,7 @@ export function reconcileLocation(
     }
     candidatesByOfficial.set(official.gbpReviewId, candidates);
     strongByOfficial.set(official.gbpReviewId, strongs);
+    undatedByOfficial.set(official.gbpReviewId, undated);
   }
 
   for (const official of open) {
@@ -259,6 +300,26 @@ export function reconcileLocation(
         official,
         stored: match,
         evidence: evidenceFor(signals(official, match)),
+      });
+      claimedStored.add(match.id);
+      discrepancies.push(...compare(official, match));
+      continue;
+    }
+
+    /* No dated row matches: an undated twin, only when it is the one on both sides. */
+    const undated = undatedByOfficial.get(official.gbpReviewId) ?? [];
+    if (
+      strongs.length === 0 &&
+      undated.length === 1 &&
+      (undatedByStored.get(undated[0].id)?.length ?? 0) === 1 &&
+      !claimedStored.has(undated[0].id)
+    ) {
+      const match = undated[0];
+      decisions.set(official.gbpReviewId, {
+        kind: "auto_match",
+        official,
+        stored: match,
+        evidence: ["same_listing", "name_equal", "rating_equal", signals(official, match).textEq ? "text_equal" : "both_text_empty", "no_timestamp_only_candidate"],
       });
       claimedStored.add(match.id);
       discrepancies.push(...compare(official, match));

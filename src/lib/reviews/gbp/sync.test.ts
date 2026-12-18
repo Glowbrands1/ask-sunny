@@ -196,12 +196,15 @@ describe("runGbpSync", () => {
     const f = fixture({
       mappings: [mapping("306", 9)],
       reviews: { "locations/9": [apiReview("GBP00001")] },
-      storedByLocation: { "loc-306": [stored("a", { googleAbsoluteDate: null })] },
+      /* Two undated copies (QA, 18 Dec 2026: ONE undated twin is now matched on purpose, see reconcile.test.ts). */
+      storedByLocation: { "loc-306": [stored("a", { googleAbsoluteDate: null }), stored("b", { googleAbsoluteDate: null })] },
     });
     const report = await runGbpSync(live, { ...f.deps, env: env("live") });
     expect(report.totals.needsReview).toBe(1);
     expect(f.ingest).not.toHaveBeenCalled();
-    expect(f.writes.items).toEqual([expect.objectContaining({ gbpReviewId: "GBP00001", candidateReviewIds: ["a"], reasons: ["no_timestamp_on_existing"] })]);
+    expect(f.writes.items).toEqual([
+      expect.objectContaining({ gbpReviewId: "GBP00001", candidateReviewIds: ["a", "b"], reasons: expect.arrayContaining(["no_timestamp_on_existing", "multiple_candidates"]) }),
+    ]);
     expect(f.writes.links).toEqual([]);
   });
 
@@ -567,5 +570,18 @@ describe("cronScope", () => {
   });
   it("stays incremental without GBP_ALLOW_LIVE_BACKFILL", () => {
     expect(cronScope(at(FULL_READ_UTC_HOUR), {} as NodeJS.ProcessEnv)).toBe("incremental");
+  });
+});
+
+describe("a matched review takes Google's posting date (QA, 17 Dec 2026)", () => {
+  it("307: held as 26 Nov (the edit), filed as 31 Oct, so it counts in October", async () => {
+    const text = "Amazing customer service. I’m taking that back.";
+    const f = fixture({
+      mappings: [mapping("307", 9)],
+      reviews: { "locations/9": [apiReview("GBP00307", { starRating: "FOUR", comment: text, createTime: "2026-10-31T00:16:22.971Z", updateTime: "2026-11-26T00:32:55.068Z" })] },
+      storedByLocation: { "loc-307": [stored("f2bc", { rating: 4, reviewText: text, googleAbsoluteDate: "2026-11-26T00:32:55.068Z" })] },
+    });
+    await runGbpSync(live, { ...f.deps, env: env("live", full) });
+    expect(f.ingested.flat()[0]).toMatchObject({ googleAbsoluteDate: "2026-10-31T00:16:22.971Z" });
   });
 });

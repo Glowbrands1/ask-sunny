@@ -52,9 +52,25 @@ describe("reconcileLocation", () => {
     expect(kinds(loose)).toEqual(["needs_review"]);
   });
 
-  it("NEVER matches on name, rating and text alone: a stored row without a timestamp goes to a person", () => {
-    const plan = reconcileLocation([official("GBP00001")], [stored("a", { googleAbsoluteDate: null })]);
-    expect(plan.decisions[0]).toMatchObject({ kind: "needs_review", reasons: expect.arrayContaining(["no_timestamp_on_existing"]) });
+  /*
+   * Changed on purpose, QA 18 Dec 2026: an undated row that is the ONLY row with
+   * the same name, rating and text is that review (Google allows one review per
+   * person per listing); 143 held a review only this way. Two such rows, or a
+   * different rating, still go to a person (below).
+   */
+  it("matches an undated row only when it is the one twin on both sides; otherwise a person decides", () => {
+    const one = reconcileLocation([official("GBP00001")], [stored("a", { googleAbsoluteDate: null })]);
+    expect(one.decisions[0]).toMatchObject({ kind: "auto_match", stored: { id: "a" }, evidence: expect.arrayContaining(["no_timestamp_only_candidate"]) });
+    const two = reconcileLocation([official("GBP00001")], [stored("a", { googleAbsoluteDate: null }), stored("b", { googleAbsoluteDate: null })]);
+    expect(two.decisions[0]).toMatchObject({ kind: "needs_review", reasons: expect.arrayContaining(["no_timestamp_on_existing"]) });
+    const rating = reconcileLocation([official("GBP00001", { rating: 4 })], [stored("a", { googleAbsoluteDate: null })]);
+    expect(kinds(rating)).toEqual(["needs_review"]);
+  });
+
+  it("a dated twin wins over an undated copy, which is left for removal", () => {
+    const plan = reconcileLocation([official("GBP00001")], [stored("a"), stored("b", { googleAbsoluteDate: null, reviewText: null })]);
+    expect(plan.decisions[0]).toMatchObject({ kind: "auto_match", stored: { id: "a" } });
+    expect(plan.unmatchedStored.map((r) => r.id)).toEqual(["b"]);
   });
 
   it("declares a review new only when nothing stored resembles it", () => {
@@ -122,5 +138,55 @@ describe("reconcileLocation", () => {
   it("is deterministic: the same inputs give the same plan", () => {
     const args = [[official("GBP00001"), official("GBP00002", { reviewerName: "Zed" })], [stored("a"), stored("b", { reviewerName: "Zed" })]] as const;
     expect(JSON.stringify(reconcileLocation(...args))).toBe(JSON.stringify(reconcileLocation(...args)));
+  });
+});
+
+/*
+ * "i dont want any discrepancies" (Pau, 17 Dec 2026). QA found 102 Google
+ * reviews in needs review that were the review the app already held: Apify had
+ * dated an EDITED review by its edit (307: posted 31 Oct, held as 26 Nov, so it
+ * counted in November), kept Google's line breaks as <br>, or held the text
+ * before the customer edited it. Google allows one review per person per
+ * listing, so the same exact name and rating on a dated row is the same review.
+ */
+describe("edited reviews (QA, 17 Dec 2026)", () => {
+  it("307: identical text, Apify dated it by the 26 Nov edit — matched, not sent to a person", () => {
+    const text = "Amazing customer service. I’m taking that back. Mostly good service";
+    const plan = reconcileLocation(
+      [official("GBP00307", { rating: 4, comment: text, comparableText: text, createTime: "2026-10-31T00:16:22.971Z" })],
+      [stored("f2bc", { rating: 4, reviewText: text, googleAbsoluteDate: "2026-11-26T00:32:55.068Z" })],
+    );
+    expect(plan.decisions[0]).toMatchObject({ kind: "auto_match", stored: { id: "f2bc" } });
+    expect(plan.decisions[0]).toMatchObject({ evidence: expect.arrayContaining(["timestamp_differs_review_edited"]) });
+  });
+
+  it("145: the dated copy is matched and the empty undated copy is left for removal", () => {
+    const text = "I had a great experience, and had a lot of help from Hailey W. She was great!!";
+    const plan = reconcileLocation(
+      [official("GBP00145", { comment: text, comparableText: text, createTime: "2026-09-17T16:55:35.515Z" })],
+      [stored("6a09", { reviewText: text, googleAbsoluteDate: "2026-10-25T17:34:19.515Z" }), stored("b330", { reviewText: null, googleAbsoluteDate: null })],
+    );
+    expect(plan.decisions[0]).toMatchObject({ kind: "auto_match", stored: { id: "6a09" } });
+  });
+
+  it("Apify's <br> line breaks are the API's newlines", () => {
+    const plan = reconcileLocation(
+      [official("GBP00001", { comment: "Outstanding!\n\nI can’t say enough", comparableText: "Outstanding!\n\nI can’t say enough" })],
+      [stored("a", { reviewText: "Outstanding!<br><br>I can’t say enough", googleAbsoluteDate: "2026-10-01T15:02:12.000Z" })],
+    );
+    expect(kinds(plan)).toEqual(["auto_match"]);
+  });
+
+  it("text edited the same day, same person and stars: matched", () => {
+    const plan = reconcileLocation([official("GBP00001", { comment: "Loved it, edited", comparableText: "Loved it, edited" })], [stored("a")]);
+    expect(plan.decisions[0]).toMatchObject({ kind: "auto_match", evidence: expect.arrayContaining(["text_edited"]) });
+  });
+
+  it("text edited AND weeks apart is still a person's call", () => {
+    const plan = reconcileLocation(
+      [official("GBP00001", { comment: "Changed", comparableText: "Changed", createTime: "2026-10-20T15:00:00.000Z" })],
+      [stored("a")],
+    );
+    expect(kinds(plan)).toEqual(["needs_review"]);
   });
 });
