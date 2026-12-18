@@ -131,7 +131,7 @@ const RULES = [
   "- On track means Goal met or On pace above. Behind pace means not on track yet.",
   "- Never state a Google review figure that is not written here, never estimate one, and never send the manager to another tracker for a figure written here.",
   `- The manager can see the same figures on ${PAGE}.`,
-  `- When the figures update (asked "when does it sync", "how often do reviews update"): ${REVIEWS_SYNC_SCHEDULE.replace(" show up here ", ` show up on ${PAGE} `)}`,
+  `- When the figures update (asked "when does it sync", "how often do reviews update"): ${REVIEWS_SYNC_SCHEDULE.replace(" shows up here ", ` shows up on ${PAGE} `)}`,
 ].join("\n");
 
 export function reviewsNotPermittedBlock(): string {
@@ -161,6 +161,13 @@ export function freshnessLines(lastSyncAt: string | null, now: Date): string[] {
  * The block. `locations` are the page's rows, already narrowed to any salon
  * the question names; `ownStoreCodes` are the caller's salons, marked.
  */
+/** The page's "Older reviews — not in the weekly count" tile, per salon (Pau, 18 Dec 2026: "all chat ai in the app"). */
+function olderWords(location: Pick<LocationRollup, "historical">): string {
+  return location.historical > 0
+    ? ` ${location.historical} older reviews held (the page's "Older reviews — not in the weekly count": from before it started counting, kept and searchable, never in a weekly total or the goal).`
+    : "";
+}
+
 export function formatGoogleReviewsBlock(input: {
   readonly goal: ReviewGoalContext;
   readonly locations: readonly LocationRollup[];
@@ -183,13 +190,13 @@ export function formatGoogleReviewsBlock(input: {
     const name = `${salonLabel(location)} (store ${location.storeCode}${own})`;
     const status = goalStatus(location, goal);
     if (status === "not_counting") {
-      lines.push(`- ${name}: not counting yet. No baseline is set, so the page shows no month-to-date figure for it.`);
+      lines.push(`- ${name}: not counting yet. No baseline is set, so the page shows no month-to-date figure for it.${olderWords(location)}`);
       continue;
     }
     const progress = goalProgress(location.qualifyingMonthToDate, goal.target);
     const still = progress.remaining > 0 ? `${progress.remaining} still needed` : "goal reached";
     lines.push(
-      `- ${name}: ${location.qualifyingMonthToDate} qualifying reviews month to date of the ${goal.target} goal, ${still}. Status: ${GOAL_STATUS_LABEL[status]}. ${location.qualifyingThisWeek} this reporting week.`,
+      `- ${name}: ${location.qualifyingMonthToDate} qualifying reviews month to date of the ${goal.target} goal, ${still}. Status: ${GOAL_STATUS_LABEL[status]}. ${location.qualifyingThisWeek} this reporting week.${olderWords(location)}`,
     );
   }
 

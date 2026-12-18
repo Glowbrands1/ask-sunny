@@ -13,6 +13,7 @@ import type { AccessScope, Role } from "@/types";
 
 import { PRODUCTION_SALONS } from "@/data/salons";
 
+import { monthlyProgress } from "@/lib/reviews/monthly-progress";
 import { FIGURES_MAX, OTHERS_NOT_VISIBLE, OUTSIDE_ACCESS, dataToolHandlers, figuresWithin, readAiAssignments, readFollowUps, readFormDeletions, readAiTraining, readKnowledgeDocuments, readManagerResources, readMeeting, readReviews, readStats, readVideos, readWhatsNew, salonsForTurn, type DataToolDeps, type FollowUpQueueRead, type FormDeletionRow } from "./data-tools";
 
 /*
@@ -123,6 +124,37 @@ const ctx = (scope: AccessScope, question: string, role: Role = "salon_director"
 const names = (result: Record<string, unknown>) => (result.salons as { name: string }[]).map((salon) => salon.name);
 
 describe("read_reviews", () => {
+  /*
+   * Pau, 18 Dec 2026: "and the chat picks this google page right" / "everythin gon it" / "all chat ai in the app" /
+   * "even the main or in L10 meeting". The L10 assistant calls this same read_reviews, so one test covers Standard
+   * chat and the L10 meeting: the page's By week view, its "removed by Google" notes, its "Older reviews" tile and
+   * its red sync note all reach the model.
+   */
+  it("gives the model the page's weekly totals, removals, older reviews and sync times", async () => {
+    const progress = monthlyProgress(
+      [
+        { id: "a", store_code: "141", counted_at: "2026-11-10T18:00:00Z" },
+        { id: "b", store_code: "143", counted_at: "2026-11-12T18:00:00Z" },
+      ],
+      ["141", "143"],
+      "2026-11-14",
+    );
+    const withRemovals = { ...progress, rows: progress.rows.map((row) => ({ ...row, removedByGoogle: row.months.map((_, i) => (row.storeCode === "143" && i === row.months.length - 1 ? 2 : 0)) })) };
+    const { deps: d } = deps({
+      loadReviewsSnapshot: async () => ({ ...SNAPSHOT, locations: SNAPSHOT.locations.map((entry) => (entry.storeCode === "143" ? { ...entry, historical: 412 } : entry)) }) as ReviewsSnapshot,
+      loadMonthlyProgress: async () => withRemovals,
+    });
+    const result = await readReviews(ctx(MANAGER, "show me google review totals by week"), {}, d);
+    const kearney = (result.salons as Record<string, unknown>[]).find((salon) => salon.name === "NE Kearney")!;
+    expect(kearney.older_reviews_not_counted).toBe(412);
+    expect(result.sync_schedule).toContain("Checks Google for new reviews every hour");
+    const months = result.months as { salons: { name: string; by_week: Record<string, number>; removed_by_google?: Record<string, number> }[] };
+    const kearneyMonths = months.salons.find((salon) => salon.name === "NE Kearney")!;
+    expect(kearneyMonths.by_week["2026-11-08"]).toBe(1);
+    expect(Object.keys(kearneyMonths.by_week)).toHaveLength(13);
+    expect(kearneyMonths.removed_by_google).toEqual({ "2026-11": 2 });
+  });
+
   it(`Pau: "${PAU_REVIEWS}" — a salon manager sees their primary and additional salons only`, async () => {
     const { deps: d } = deps();
     const result = await readReviews(ctx(MANAGER, PAU_REVIEWS), {}, d);
