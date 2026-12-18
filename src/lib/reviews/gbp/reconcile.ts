@@ -169,6 +169,17 @@ function isStrong(s: Signals): boolean {
   return s.bothTextPresent && s.deltaMs <= WIDE_WINDOW_MS;
 }
 
+/*
+ * AN UNDATED TWIN. A row from the 17 Sep 2026 import has no date. It is the
+ * same review only when nothing dated matches, it carries the same exact name
+ * and rating and the same text (or none on both sides), and it is the only
+ * such row for the only such official review. QA, 18 Dec 2026: 143 held one
+ * review only this way, so without this it never counted in September.
+ */
+function isUndatedTwin(s: Signals): boolean {
+  return !s.hasTimestamp && s.nameEq && s.ratingEq && (s.textEq || s.bothTextEmpty);
+}
+
 /** Broad on purpose: anything resembling the review blocks a "new" verdict. */
 function isCandidate(s: Signals): boolean {
   return s.nameCompat || s.textEq || (s.deltaMs !== null && s.deltaMs <= TIGHT_WINDOW_MS);
@@ -249,12 +260,20 @@ export function reconcileLocation(
   const strongByStored = new Map<string, OfficialReview[]>();
   const candidatesByOfficial = new Map<string, StoredReview[]>();
 
+  const undatedByOfficial = new Map<string, StoredReview[]>();
+  const undatedByStored = new Map<string, OfficialReview[]>();
+
   for (const official of open) {
     const candidates: StoredReview[] = [];
     const strongs: StoredReview[] = [];
+    const undated: StoredReview[] = [];
     for (const row of pool) {
       const s = signals(official, row);
       if (isCandidate(s)) candidates.push(row);
+      if (isUndatedTwin(s)) {
+        undated.push(row);
+        undatedByStored.set(row.id, [...(undatedByStored.get(row.id) ?? []), official]);
+      }
       if (isStrong(s)) {
         strongs.push(row);
         strongByStored.set(row.id, [...(strongByStored.get(row.id) ?? []), official]);
@@ -262,6 +281,7 @@ export function reconcileLocation(
     }
     candidatesByOfficial.set(official.gbpReviewId, candidates);
     strongByOfficial.set(official.gbpReviewId, strongs);
+    undatedByOfficial.set(official.gbpReviewId, undated);
   }
 
   for (const official of open) {
@@ -280,6 +300,26 @@ export function reconcileLocation(
         official,
         stored: match,
         evidence: evidenceFor(signals(official, match)),
+      });
+      claimedStored.add(match.id);
+      discrepancies.push(...compare(official, match));
+      continue;
+    }
+
+    /* No dated row matches: an undated twin, only when it is the one on both sides. */
+    const undated = undatedByOfficial.get(official.gbpReviewId) ?? [];
+    if (
+      strongs.length === 0 &&
+      undated.length === 1 &&
+      (undatedByStored.get(undated[0].id)?.length ?? 0) === 1 &&
+      !claimedStored.has(undated[0].id)
+    ) {
+      const match = undated[0];
+      decisions.set(official.gbpReviewId, {
+        kind: "auto_match",
+        official,
+        stored: match,
+        evidence: ["same_listing", "name_equal", "rating_equal", signals(official, match).textEq ? "text_equal" : "both_text_empty", "no_timestamp_only_candidate"],
       });
       claimedStored.add(match.id);
       discrepancies.push(...compare(official, match));

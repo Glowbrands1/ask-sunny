@@ -52,9 +52,25 @@ describe("reconcileLocation", () => {
     expect(kinds(loose)).toEqual(["needs_review"]);
   });
 
-  it("NEVER matches on name, rating and text alone: a stored row without a timestamp goes to a person", () => {
-    const plan = reconcileLocation([official("GBP00001")], [stored("a", { googleAbsoluteDate: null })]);
-    expect(plan.decisions[0]).toMatchObject({ kind: "needs_review", reasons: expect.arrayContaining(["no_timestamp_on_existing"]) });
+  /*
+   * Changed on purpose, QA 18 Dec 2026: an undated row that is the ONLY row with
+   * the same name, rating and text is that review (Google allows one review per
+   * person per listing); 143 held a review only this way. Two such rows, or a
+   * different rating, still go to a person (below).
+   */
+  it("matches an undated row only when it is the one twin on both sides; otherwise a person decides", () => {
+    const one = reconcileLocation([official("GBP00001")], [stored("a", { googleAbsoluteDate: null })]);
+    expect(one.decisions[0]).toMatchObject({ kind: "auto_match", stored: { id: "a" }, evidence: expect.arrayContaining(["no_timestamp_only_candidate"]) });
+    const two = reconcileLocation([official("GBP00001")], [stored("a", { googleAbsoluteDate: null }), stored("b", { googleAbsoluteDate: null })]);
+    expect(two.decisions[0]).toMatchObject({ kind: "needs_review", reasons: expect.arrayContaining(["no_timestamp_on_existing"]) });
+    const rating = reconcileLocation([official("GBP00001", { rating: 4 })], [stored("a", { googleAbsoluteDate: null })]);
+    expect(kinds(rating)).toEqual(["needs_review"]);
+  });
+
+  it("a dated twin wins over an undated copy, which is left for removal", () => {
+    const plan = reconcileLocation([official("GBP00001")], [stored("a"), stored("b", { googleAbsoluteDate: null, reviewText: null })]);
+    expect(plan.decisions[0]).toMatchObject({ kind: "auto_match", stored: { id: "a" } });
+    expect(plan.unmatchedStored.map((r) => r.id)).toEqual(["b"]);
   });
 
   it("declares a review new only when nothing stored resembles it", () => {

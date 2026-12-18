@@ -196,12 +196,15 @@ describe("runGbpSync", () => {
     const f = fixture({
       mappings: [mapping("306", 9)],
       reviews: { "locations/9": [apiReview("GBP00001")] },
-      storedByLocation: { "loc-306": [stored("a", { googleAbsoluteDate: null })] },
+      /* Two undated copies (QA, 18 Dec 2026: ONE undated twin is now matched on purpose, see reconcile.test.ts). */
+      storedByLocation: { "loc-306": [stored("a", { googleAbsoluteDate: null }), stored("b", { googleAbsoluteDate: null })] },
     });
     const report = await runGbpSync(live, { ...f.deps, env: env("live") });
     expect(report.totals.needsReview).toBe(1);
     expect(f.ingest).not.toHaveBeenCalled();
-    expect(f.writes.items).toEqual([expect.objectContaining({ gbpReviewId: "GBP00001", candidateReviewIds: ["a"], reasons: ["no_timestamp_on_existing"] })]);
+    expect(f.writes.items).toEqual([
+      expect.objectContaining({ gbpReviewId: "GBP00001", candidateReviewIds: ["a", "b"], reasons: expect.arrayContaining(["no_timestamp_on_existing", "multiple_candidates"]) }),
+    ]);
     expect(f.writes.links).toEqual([]);
   });
 
