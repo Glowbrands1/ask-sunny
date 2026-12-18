@@ -30,7 +30,7 @@ export const DEC18_GOOGLE_REVIEWS_SYNC_SCHEDULE_CASES: ReplayCase[] = [
       await t.thread().say(QUESTION);
       const data = t.lastReportData?.() ?? "";
       expect(data).toContain("GOOGLE REVIEWS");
-      expect(data).toContain("Updates every hour at :45");
+      expect(data).toContain("Checks Google for new reviews every hour (1:45, 2:45, 3:45…)") /* reworded on purpose: Pau, 18 Dec 2026, "what does this mean" about ":45" */;
       expect(REVIEWS_SYNC_SCHEDULE).toContain("every hour");
     },
   },
