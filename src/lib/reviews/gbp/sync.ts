@@ -79,6 +79,8 @@ export interface SyncDeps {
   /** The active connection, for recording that it was used. Optional in tests. */
   connectionId?: string;
   env?: NodeJS.ProcessEnv;
+  /** Milliseconds clock; tests pass their own. */
+  now?: () => number;
   ingest?: (
     reviews: IncomingGoogleReview[],
     options: { parserVersion: string; credentialId: string | null; ingestionSource: "gbp_api" },
@@ -219,7 +221,17 @@ function byNewest(a: OfficialReview, b: OfficialReview): number {
   return right - left || a.gbpReviewId.localeCompare(b.gbpReviewId);
 }
 
+/*
+ * A salon is not started once this much of the run has gone: Vercel stops the
+ * function at 300 seconds, and a run it stops stays "running" and holds the
+ * lock (Pau's 9:21 AM PHT backfill, 18 Dec 2026). The salons left are reported
+ * as skipped and the next run reads them.
+ */
+export const RUN_TIME_BUDGET_MS = 200_000;
+
 export async function runGbpSync(options: SyncOptions, deps: SyncDeps): Promise<SyncReport> {
+  const clock = deps.now ?? Date.now;
+  const startedAt = clock();
   const env = deps.env ?? process.env;
   const envMode: GbpSyncMode = readSyncMode(env);
 
@@ -282,6 +294,11 @@ export async function runGbpSync(options: SyncOptions, deps: SyncDeps): Promise<
       report.errorCode = fatal.code;
       continue;
     }
+    if (clock() - startedAt > RUN_TIME_BUDGET_MS) {
+      report.status = "skipped";
+      report.errorCode = "time_budget";
+      continue;
+    }
 
     try {
       await syncLocation(mapping, report, mode, maxPages, deps, fileNew, options.window);
@@ -306,7 +323,10 @@ export async function runGbpSync(options: SyncOptions, deps: SyncDeps): Promise<
         }
       } else {
         report.errorCode = "unexpected_error";
-        console.error("[reviews/gbp/sync] listing failed", mapping.storeCode);
+        /* The store's own messages name only the operation; anything else logs just its type. */
+        const what =
+          error instanceof Error && /^[a-z ]+ failed$/.test(error.message) ? error.message : error instanceof Error ? error.name : typeof error;
+        console.error("[reviews/gbp/sync] listing failed", mapping.storeCode, what);
       }
     }
   }
