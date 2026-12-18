@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { withoutTopicPrefix } from "@/lib/forms/coaching-topic-prefix";
 import { keptPlanSteps, withPlanSteps } from "@/lib/forms/stated-plan-steps";
-import { allFieldsRequiredEnabled, priorFormsUpToTodayEnabled, statedPlanStepsEnabled } from "@/lib/config/chat-quality-flags";
+import { allFieldsRequiredEnabled, policySectionWholeEnabled, priorFormsUpToTodayEnabled, statedPlanStepsEnabled } from "@/lib/config/chat-quality-flags";
 import { loopWriteUpSections } from "@/lib/forms/loop-write-up-sections";
 import { withAccountFactsKept } from "@/lib/forms/account-facts-kept";
 import { TERMINATION_OPTION, withTerminationPlan } from "@/lib/forms/termination-stated";
@@ -233,6 +233,7 @@ import { firstNameNotPronouns, otherRosterPeopleIn } from "@/lib/forms/first-nam
 import { withoutUnsaidPlace } from "@/lib/forms/unsaid-place";
 import { appConfig } from "@/lib/ai/agent-loop/app-config";
 import { accountPassage } from "@/lib/forms/account-passage";
+import { cardSectionQuote } from "@/lib/forms/section-quote";
 import { loopCoachingWriteUp } from "@/lib/forms/loop-coaching-write-up";
 import { cardNotesPayrollAmount } from "@/lib/forms/card-payroll-amount";
 import {
@@ -2561,7 +2562,9 @@ async function postFormsDraft(request: Request, context: { params: Promise<{ id:
         ? policies
         : policies.map((policy) => {
             const section = manualSections.find((entry) => entry.heading === policy.sectionTitle);
-            const passage = section ? accountPassage(manual.chunks, section, cardAccount, loaded.instance.employeeName) : null;
+            /* POLICY_SECTION_WHOLE_ENABLED: a plain heading is quoted across its chunks, never as one bullet (`section-quote.ts`). */
+            const whole = section && policySectionWholeEnabled() ? cardSectionQuote(manual.chunks, section, cardAccount, loaded.instance.employeeName) : null;
+            const passage = section ? (whole ?? accountPassage(manual.chunks, section, cardAccount, loaded.instance.employeeName)) : null;
             return passage ? { ...policy, policyText: passage } : policy;
           });
     const derivedPolicy = applyDerivedPolicyFields({

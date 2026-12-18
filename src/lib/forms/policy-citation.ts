@@ -1,6 +1,8 @@
+import { policySectionWholeEnabled } from "@/lib/config/chat-quality-flags";
 import { GENERIC_LOCATOR } from "@/lib/knowledge/locator";
 
 import { manualDisplayTitle, type ManualChunk, type ManualSection } from "./official-policy-manual";
+import { wholeSectionQuote } from "./section-quote";
 
 /**
  * ============================================================================
@@ -113,6 +115,11 @@ export function verbatimExcerpt(text: string, max = EXCERPT_CHARS): string {
  * from the heading on. Verbatim; only trimmed to a readable length.
  */
 export function sectionWording(chunks: readonly ManualChunk[], section: ManualSection): string {
+  /* POLICY_SECTION_WHOLE_ENABLED: the whole section, across its chunks, never cut inside a list (`section-quote.ts`). */
+  if (policySectionWholeEnabled()) {
+    const whole = wholeSectionQuote(chunks, section);
+    if (whole) return whole;
+  }
   const chunk = chunks.find((c) => c.chunkIndex === section.chunkIndex);
   if (!chunk) return "";
   const content = chunk.content;

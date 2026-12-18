@@ -5791,3 +5791,15 @@ export function followUpAnswerKeepsCreateEnabled(): boolean {
 export function confirmedSpellingIsThisPersonEnabled(): boolean {
   return envFlag("CONFIRMED_SPELLING_IS_THIS_PERSON_ENABLED");
 }
+
+/**
+ * POLICY_SECTION_WHOLE_ENABLED (a Salon Director's note to HR on a Corrective Action, 16 Dec 2026: "Policy was cut off by
+ * ask sunny, I copy and pasted."; default off; QA flips it; same flag in both apps). Direct policy was read from the one
+ * chunk that carries the section's heading, so the Standards of Conduct (four chunks in the pinned manual) was quoted as
+ * its opening rule and one list item, or, on a loop card's Create, as one bullet with none of the rule. On: the section is
+ * read through the chunks that continue it, quoted whole when it fits, and a long list as its opening rule, the items that
+ * fit the account and its closing sentence, never ending inside the list (`forms/section-quote.ts`). Off, as before.
+ */
+export function policySectionWholeEnabled(): boolean {
+  return envFlag("POLICY_SECTION_WHOLE_ENABLED");
+}
