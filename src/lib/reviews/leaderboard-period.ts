@@ -120,6 +120,12 @@ export interface LeaderboardPeriodView {
    * code, the reviews counted in that month that Google removed after it ended.
    */
   removedAfterClose?: Record<string, number>;
+  /**
+   * GOOGLE_REVIEWS_CLOSED_MONTH_CHANGES_ENABLED only: per store code, the reviews counted in the period that Google
+   * has since removed (already left out of the figure). Pau, 18 Dec 2026: "just need note saying this X removed by
+   * google in leaderboard".
+   */
+  removedByGoogle?: Record<string, number>;
 }
 
 /**
@@ -127,7 +133,7 @@ export interface LeaderboardPeriodView {
  * month-by-month figures and they could not be read: the caller says so rather
  * than ranking every salon on 0.
  */
-export function leaderboardPeriodView(
+function periodViewOf(
   period: LeaderboardPeriod,
   locations: LocationRollup[],
   goal: ReviewGoalContext,
@@ -179,5 +185,28 @@ export function leaderboardPeriodView(
     paced: false,
     monthKeys,
     beforeCounting: false,
+  };
+}
+
+/** The board's figures for a period, with what Google removed from it (see `removedByGoogle`). */
+export function leaderboardPeriodView(
+  period: LeaderboardPeriod,
+  locations: LocationRollup[],
+  goal: ReviewGoalContext,
+  monthly: MonthlyProgress | null,
+): LeaderboardPeriodView | null {
+  const view = periodViewOf(period, locations, goal, monthly);
+  if (!view || !monthly || !monthly.rows.some((row) => row.removedByGoogle)) return view;
+  const keys = period === "month" ? [monthly.currentMonth] : view.monthKeys;
+  const positions = keys.map((key) => monthly.months.indexOf(key)).filter((position) => position >= 0);
+  const byCode = new Map(monthly.rows.map((row) => [row.storeCode, row]));
+  return {
+    ...view,
+    removedByGoogle: Object.fromEntries(
+      locations.map((location) => [
+        location.storeCode,
+        positions.reduce((sum, position) => sum + (byCode.get(location.storeCode)?.removedByGoogle?.[position] ?? 0), 0),
+      ]),
+    ),
   };
 }

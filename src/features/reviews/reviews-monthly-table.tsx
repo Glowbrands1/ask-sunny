@@ -1,4 +1,7 @@
+"use client";
+
 import Link from "next/link";
+import { useState } from "react";
 
 import { ScrollTable } from "@/components/ui/layout";
 import { isCounting } from "@/lib/reviews/goal";
@@ -15,6 +18,7 @@ import {
   type MonthlyProgress,
   type MonthlyProgressRow,
 } from "@/lib/reviews/monthly-progress";
+import { formatWeekRange } from "@/lib/reviews/reporting-week";
 import type { LocationRollup } from "@/lib/reviews/types";
 import { cn } from "@/lib/utils/cn";
 import { formatNumber } from "@/lib/utils/format";
@@ -30,10 +34,10 @@ import { formatNumber } from "@/lib/utils/format";
  * reviews behind it, through the same Week filter (`3months`, `6months`,
  * `ytd`) the records view offers, so the number and the list agree.
  *
- * A month at or over the monthly target is set heavier; the current month is
- * marked "to date" because it is not finished. A month before the salon
- * started counting shows the reviews Google dates to it, underlined (see
- * `monthly-progress.ts`), rather than a 0.
+ * A month at or over the monthly target is green, close to it yellow; the
+ * current month is marked "to date" because it is not finished. A month
+ * before the salon started counting shows the reviews Google dates to it (see
+ * `monthly-progress.ts`), rather than a 0; its tooltip says so.
  */
 export function ReviewsMonthlyTable({
   monthly,
@@ -47,21 +51,33 @@ export function ReviewsMonthlyTable({
   /** Qualifying reviews a salon is asked for each month. */
   target: number;
 }) {
+  const [view, setView] = useState<"month" | "week">("month");
   if (!monthly) {
     return (
       <p className="rounded-[var(--radius-lg)] border border-border bg-surface p-4 text-[12px] text-muted-foreground shadow-raised">
-        The month-by-month figures could not be loaded just now. The rest of the page is
-        unaffected; reload to try again.
+        The month-by-month figures could not be loaded just now. The rest of the
+        page is unaffected; reload to try again.
       </p>
     );
   }
 
-  const byCode = new Map(locations.map((location) => [location.storeCode, location]));
+  const weekStarts = monthly.weekStarts ?? [];
+  const byCode = new Map(
+    locations.map((location) => [location.storeCode, location]),
+  );
   const rows = monthly.rows.filter((row) => byCode.has(row.storeCode));
   const firstYear = monthly.months[0].slice(0, 4);
   /* GOOGLE_REVIEWS_CLOSED_MONTH_CHANGES_ENABLED only: the legend line, when a figure on screen carries a removal. */
-  const removedShown = rows.some((row) => row.removedAfterClose?.some((count) => count > 0));
-  const totals: { key: "l3" | "l6" | "ytd"; label: string; detail: string; week: string; months: number }[] = [
+  const removedShown = rows.some((row) =>
+    row.removedAfterClose?.some((count) => count > 0),
+  );
+  const totals: {
+    key: "l3" | "l6" | "ytd";
+    label: string;
+    detail: string;
+    week: string;
+    months: number;
+  }[] = [
     {
       key: "l3",
       label: "L3",
@@ -85,39 +101,69 @@ export function ReviewsMonthlyTable({
     },
   ];
 
+  /*
+   * ONE LOOK (Pau, 18 Dec 2026: "its confusing, can you pls make it easy in the
+   * eyes"). Every month cell is the same small chip: green at or over target,
+   * yellow when close, plain below. A removal is a small red "3 removed" beside the
+   * figure (the words are in its tooltip and for screen readers), so every
+   * month column keeps one width. The total row carries no colour: its target
+   * is not one salon's.
+   */
   const cells = (row: MonthlyProgressRow, storeCode: string | null) => (
     <>
-      {row.months.map((count, position) => (
-        <td key={monthly.months[position]} data-align="right" className="tabular-nums">
-          {row.beforeCounting[position] ? (
-            <span
-              title="Reviews Google dates to this month, before the salon started counting toward its goal"
-              className={cn(
-                "underline decoration-dotted underline-offset-4",
-                count === 0 ? "text-muted-foreground" : "text-foreground/80",
-              )}
-            >
-              {formatNumber(count)}
+      {row.months.map((count, position) => {
+        const removed = row.removedAfterClose?.[position] ?? 0;
+        const removedWords = removed
+          ? `${formatNumber(removed)} removed by Google after ${monthEndLabel(monthly.months[position])}`
+          : "";
+        return (
+          <td
+            key={monthly.months[position]}
+            data-align="right"
+            className="tabular-nums"
+          >
+            <span className="inline-flex items-start justify-end gap-0.5">
+              <span
+                title={
+                  row.beforeCounting[position]
+                    ? "Reviews Google dates to this month, before the salon started counting toward its goal"
+                    : undefined
+                }
+                data-band={storeCode === null ? "total" : band(count, target)}
+                className={cn(
+                  "inline-flex h-7 min-w-8 items-center justify-center rounded-[var(--radius-sm)] px-1.5 text-[13px]",
+                  storeCode === null
+                    ? "font-black text-foreground"
+                    : {
+                        met: "bg-status-outperforming font-black text-status-outperforming-foreground",
+                        close:
+                          "bg-status-attention-bg font-bold text-status-attention",
+                        below:
+                          count === 0
+                            ? "text-muted-foreground"
+                            : "text-foreground",
+                      }[band(count, target)],
+                )}
+              >
+                {formatNumber(count)}
+              </span>
+              {/* GOOGLE_REVIEWS_CLOSED_MONTH_CHANGES_ENABLED only: absent with it off. */}
+              {removed ? (
+                <span
+                  title={removedWords}
+                  className="mt-0.5 whitespace-nowrap text-[10px] font-bold leading-none text-status-failed"
+                >
+                  {/* "1 removed", not "−1": Pau read "28 −1" as 27 (18 Dec 2026). The figure is already after it. */}
+                  <span aria-hidden="true">
+                    {formatNumber(removed)} removed
+                  </span>
+                  <span className="sr-only">{removedWords}</span>
+                </span>
+              ) : null}
             </span>
-          ) : (
-            <span
-              className={cn(
-                count >= target ? "font-black text-foreground" : "text-foreground",
-                count === 0 && "text-muted-foreground",
-              )}
-            >
-              {formatNumber(count)}
-            </span>
-          )}
-          {/* GOOGLE_REVIEWS_CLOSED_MONTH_CHANGES_ENABLED only: absent with it off. */}
-          {row.removedAfterClose?.[position] ? (
-            <span className="block whitespace-nowrap text-[10px] font-normal text-muted-foreground">
-              · {formatNumber(row.removedAfterClose[position])} removed by Google after{" "}
-              {monthEndLabel(monthly.months[position])}
-            </span>
-          ) : null}
-        </td>
-      ))}
+          </td>
+        );
+      })}
       {totals.map((total) => (
         <td key={total.key} data-align="right" className="tabular-nums">
           <Link
@@ -137,59 +183,189 @@ export function ReviewsMonthlyTable({
     </>
   );
 
+  /* By week: plain counts, newest week last, then the weeks added up. There is no weekly target, so no colour. */
+  const weekCells = (row: MonthlyProgressRow) => (
+    <>
+      {weekStarts.map((week, position) => {
+        const count = row.weeks?.[position] ?? 0;
+        return (
+          <td key={week} data-align="right" className="tabular-nums">
+            <span
+              className={cn(
+                "text-[13px]",
+                row.storeCode === "all"
+                  ? "font-black text-foreground"
+                  : count === 0
+                    ? "text-muted-foreground"
+                    : "font-bold text-foreground",
+              )}
+            >
+              {formatNumber(count)}
+            </span>
+          </td>
+        );
+      })}
+      <td
+        data-align="right"
+        className="tabular-nums text-[13px] font-black text-foreground"
+      >
+        {formatNumber((row.weeks ?? []).reduce((sum, count) => sum + count, 0))}
+      </td>
+    </>
+  );
+
   return (
     <section
       aria-labelledby="monthly-progress-heading"
       className="min-w-0 rounded-[var(--radius-lg)] border border-border bg-surface shadow-raised"
     >
       <div className="px-[18px] pt-4 pb-2">
-        <h3 id="monthly-progress-heading" className="eyebrow">
-          Month by month · L3, L6 and YTD
-        </h3>
-        <p className="mt-1 text-[11.5px] text-muted-foreground">
-          Qualifying reviews (3–5★) each month, counted the same way as month to date.
-          L3 and L6 are the last 3 and 6 full months; the current month is not in them.
-          Target {target} a month: {target * 3} for L3, {target * 6} for L6. Months at or
-          over target are bold. Underlined months are before the salon started counting:
-          they show the 3–5★ reviews Google dates to that month. Select a total to see
-          its reviews.
-          {removedShown ? (
-            <>
-              {" "}
-              &ldquo;Removed by Google after&rdquo; counts reviews counted in that month that Google
-              removed after the month ended; the month&rsquo;s figure is after those removals.
-            </>
+        <div className="flex flex-wrap items-center gap-3">
+          {weekStarts.length > 0 ? (
+            <label className="inline-flex items-center gap-2 text-[11.5px] text-muted-foreground">
+              Show totals
+              <select
+                value={view}
+                onChange={(event) =>
+                  setView(event.target.value === "week" ? "week" : "month")
+                }
+                className="h-8 rounded-[var(--radius-md)] border border-border bg-surface px-2 text-[12.5px] font-semibold text-foreground"
+              >
+                <option value="week">By week</option>
+                <option value="month">By month</option>
+              </select>
+            </label>
           ) : null}
-        </p>
+          <h3 id="monthly-progress-heading" className="eyebrow">
+            {view === "month"
+              ? "Month by month · L3, L6 and YTD"
+              : `Week by week · last ${weekStarts.length} weeks`}
+          </h3>
+        </div>
+        {view === "week" ? (
+          <p className="mt-1 text-[11.5px] text-muted-foreground">
+            Qualifying reviews (3–5★) each salon got each week, Sunday to
+            Saturday, Central time. The last week is this week so far.
+          </p>
+        ) : (
+          <>
+            <p className="mt-1 text-[11.5px] text-muted-foreground">
+              Qualifying reviews (3–5★) each salon got each month. Target{" "}
+              {target} a month.
+            </p>
+            <ul
+              aria-label="Key"
+              className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-[11.5px] text-muted-foreground"
+            >
+              <li className="inline-flex items-center gap-1.5">
+                <span className="inline-flex h-5 min-w-6 items-center justify-center rounded-[var(--radius-sm)] bg-status-outperforming px-1 text-[11px] font-black text-status-outperforming-foreground">
+                  {target}+
+                </span>
+                Target met
+              </li>
+              <li className="inline-flex items-center gap-1.5">
+                <span className="inline-flex h-5 min-w-6 items-center justify-center rounded-[var(--radius-sm)] bg-status-attention-bg px-1 text-[11px] font-bold text-status-attention">
+                  {closeFrom(target)}–{target - 1}
+                </span>
+                Close
+              </li>
+              <li className="inline-flex items-center gap-1.5">
+                <span className="inline-flex h-5 min-w-6 items-center justify-center px-1 text-[11px] text-foreground">
+                  0–{closeFrom(target) - 1}
+                </span>
+                Below
+              </li>
+              {removedShown ? (
+                <li className="inline-flex items-center gap-1.5">
+                  <span className="text-[11px] font-bold text-status-failed">
+                    1 removed
+                  </span>
+                  Google took it down after the month closed. The number already
+                  leaves it out.
+                </li>
+              ) : null}
+            </ul>
+            <p className="mt-1.5 text-[11px] text-muted-foreground">
+              L3 and L6 are the last 3 and 6 full months ({target * 3} and{" "}
+              {target * 6} to hit target); YTD is Jan 1 to today. Select a total
+              to see its reviews.
+            </p>
+          </>
+        )}
       </div>
       <ScrollTable>
-        <table aria-label="Qualifying reviews by month" className="data-table min-w-[60rem]">
+        <table
+          aria-label={
+            view === "week"
+              ? "Qualifying reviews by week"
+              : "Qualifying reviews by month"
+          }
+          className="data-table min-w-[60rem]"
+        >
           <thead>
             <tr>
               <th scope="col" className="min-w-[13rem]">
                 Salon
               </th>
-              {monthly.months.map((month) => (
-                <th key={month} scope="col" data-align="right">
-                  {formatProgressMonth(month, month.slice(0, 4) !== firstYear || month === monthly.months[0])}
-                  {month === monthly.currentMonth ? (
-                    <span className="block text-[10px] font-normal text-muted-foreground">to date</span>
-                  ) : null}
-                </th>
-              ))}
-              {totals.map((total) => (
-                <th
-                  key={total.key}
-                  scope="col"
-                  data-align="right"
-                  className="shadow-[inset_0_3px_0_var(--selected)]"
-                >
-                  {total.label}
-                  <span className="block text-[10px] font-normal text-muted-foreground">
-                    {total.detail}
-                  </span>
-                </th>
-              ))}
+              {view === "week" ? (
+                <>
+                  {weekStarts.map((week, position) => (
+                    <th
+                      key={week}
+                      scope="col"
+                      data-align="right"
+                      title={formatWeekRange(week)}
+                    >
+                      {formatWeekRange(week).split(" – ")[0]}
+                      {position === weekStarts.length - 1 ? (
+                        <span className="block text-[10px] font-normal text-muted-foreground">
+                          to date
+                        </span>
+                      ) : null}
+                    </th>
+                  ))}
+                  <th
+                    scope="col"
+                    data-align="right"
+                    className="shadow-[inset_0_3px_0_var(--selected)]"
+                  >
+                    Total
+                    <span className="block text-[10px] font-normal text-muted-foreground">
+                      {weekStarts.length} weeks
+                    </span>
+                  </th>
+                </>
+              ) : (
+                <>
+                  {monthly.months.map((month) => (
+                    <th key={month} scope="col" data-align="right">
+                      {formatProgressMonth(
+                        month,
+                        month.slice(0, 4) !== firstYear ||
+                          month === monthly.months[0],
+                      )}
+                      {month === monthly.currentMonth ? (
+                        <span className="block text-[10px] font-normal text-muted-foreground">
+                          to date
+                        </span>
+                      ) : null}
+                    </th>
+                  ))}
+                  {totals.map((total) => (
+                    <th
+                      key={total.key}
+                      scope="col"
+                      data-align="right"
+                      className="shadow-[inset_0_3px_0_var(--selected)]"
+                    >
+                      {total.label}
+                      <span className="block text-[10px] font-normal text-muted-foreground">
+                        {total.detail}
+                      </span>
+                    </th>
+                  ))}
+                </>
+              )}
             </tr>
           </thead>
           <tbody>
@@ -205,15 +381,19 @@ export function ReviewsMonthlyTable({
                       {isCounting(location) ? "" : " · not counting"}
                     </span>
                   </td>
-                  {cells(row, row.storeCode)}
+                  {view === "week" ? weekCells(row) : cells(row, row.storeCode)}
                 </tr>
               );
             })}
             {/* The total is the last body row, so it takes the same padding and columns. */}
             {rows.length > 1 ? (
               <tr className="bg-surface-muted">
-                <td className="text-[12px] font-black text-foreground">All salons shown</td>
-                {cells(sumRows(rows, monthly.months.length), null)}
+                <td className="text-[12px] font-black text-foreground">
+                  All salons shown
+                </td>
+                {view === "week"
+                  ? weekCells(sumRows(rows, monthly.months.length))
+                  : cells(sumRows(rows, monthly.months.length), null)}
               </tr>
             ) : null}
           </tbody>
@@ -221,6 +401,17 @@ export function ReviewsMonthlyTable({
       </ScrollTable>
     </section>
   );
+}
+
+/** The colour a month cell takes: at or over target, within 30% of it, or below. */
+function band(count: number, target: number): "met" | "close" | "below" {
+  if (count >= target) return "met";
+  return count >= closeFrom(target) ? "close" : "below";
+}
+
+/** The first figure counted as close to target: 7 of 10. */
+function closeFrom(target: number): number {
+  return Math.max(1, Math.ceil(target * 0.7));
 }
 
 /** "Aug – Oct" for a run of `yyyy-mm`, with years when it crosses one. */
@@ -234,18 +425,32 @@ function span(months: readonly string[]): string {
 }
 
 /** The rows on screen added up: the total follows the table, not the estate. Every figure is a real count. */
-function sumRows(rows: readonly MonthlyProgressRow[], length: number): MonthlyProgressRow {
+function sumRows(
+  rows: readonly MonthlyProgressRow[],
+  length: number,
+): MonthlyProgressRow {
   const add = (pick: (row: MonthlyProgressRow) => number) =>
     rows.reduce((total, row) => total + pick(row), 0);
   return {
     storeCode: "all",
-    months: Array.from({ length }, (_, position) => add((row) => row.months[position])),
-    beforeCounting: Array.from({ length }, (_, position) => rows.some((row) => row.beforeCounting[position])),
+    months: Array.from({ length }, (_, position) =>
+      add((row) => row.months[position]),
+    ),
+    beforeCounting: Array.from({ length }, (_, position) =>
+      rows.some((row) => row.beforeCounting[position]),
+    ),
     l3: add((row) => row.l3),
     l6: add((row) => row.l6),
     ytd: add((row) => row.ytd),
+    weeks: Array.from({ length: rows[0]?.weeks?.length ?? 0 }, (_, position) =>
+      add((row) => row.weeks?.[position] ?? 0),
+    ),
     ...(rows.some((row) => row.removedAfterClose)
-      ? { removedAfterClose: Array.from({ length }, (_, position) => add((row) => row.removedAfterClose?.[position] ?? 0)) }
+      ? {
+          removedAfterClose: Array.from({ length }, (_, position) =>
+            add((row) => row.removedAfterClose?.[position] ?? 0),
+          ),
+        }
       : {}),
   };
 }

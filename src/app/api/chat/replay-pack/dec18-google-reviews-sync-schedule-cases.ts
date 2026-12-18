@@ -30,9 +30,24 @@ export const DEC18_GOOGLE_REVIEWS_SYNC_SCHEDULE_CASES: ReplayCase[] = [
       await t.thread().say(QUESTION);
       const data = t.lastReportData?.() ?? "";
       expect(data).toContain("GOOGLE REVIEWS");
-      expect(data).toContain("every hour, at 45 minutes past the hour");
-      expect(data).toContain("3:45 AM Central");
+      expect(data).toContain("Updates every hour at :45");
       expect(REVIEWS_SYNC_SCHEDULE).toContain("every hour");
+    },
+  },
+  {
+    id: "dec18-google-reviews-totals-by-week",
+    title: '"Show me the google review totals by week": the months section carries the page\'s "By week" view per salon',
+    report: 'Pau, 18 Dec 2026: "i need to see totals for the week then the month … maybe a picklist"',
+    status: "fixed",
+    async run(t) {
+      vi.setSystemTime(new Date("2026-12-18T18:00:00Z"));
+      t.directory(STAFF);
+      t.as("salon_director", KEARNEY);
+      t.reviewsOnFile!();
+      await t.thread().say("Show me the google review totals by week for my salon");
+      const data = t.lastReportData?.() ?? "";
+      expect(data).toContain('By week (the page\'s "By week" view');
+      expect(data).toMatch(/\(store 143\): [A-Z][a-z]{2} \d+ \d+, .* 13-week total \d+\./);
     },
   },
 ];

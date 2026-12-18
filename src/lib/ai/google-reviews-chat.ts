@@ -11,7 +11,7 @@ import {
 } from "@/lib/reviews/goal";
 import { monthEndLabel } from "@/lib/reviews/closed-month-changes";
 import { formatProgressMonth, type MonthlyProgress } from "@/lib/reviews/monthly-progress";
-import { formatMonthsWindow } from "@/lib/reviews/reporting-week";
+import { formatMonthsWindow, formatWeekRange } from "@/lib/reviews/reporting-week";
 import { GOOGLE_REVIEW_LOCATIONS } from "@/lib/reviews/store-codes";
 import { REVIEWS_SYNC_SCHEDULE } from "@/lib/reviews/sync-schedule";
 import type { LocationRollup } from "@/lib/reviews/types";
@@ -66,7 +66,7 @@ const GOOGLE_REVIEW_PATTERNS: readonly RegExp[] = [
  */
 const MONTH_NAME = "(?:january|february|march|april|may|june|july|august|september|october|november|december|jan|feb|mar|apr|jun|jul|aug|sept?|oct|nov|dec)";
 const MONTHS_PERIOD = new RegExp(
-  String.raw`\b(?:l3|l6|ytd|year[- ]to[- ]date|this year|per month|by month|month by month|(?:last|past|previous)\s+(?:\d{1,2}|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)\s+(?:full\s+)?(?:months?|mos?)|(?:\d{1,2}|three|six)[- ]months?|(?:last|previous|past)\s+month|${MONTH_NAME})\b`,
+  String.raw`\b(?:l3|l6|ytd|year[- ]to[- ]date|this year|per month|by month|month by month|by week|per week|week by week|weekly totals?|(?:last|past|previous)\s+(?:\d{1,2}|two|three|four|five|six|eight|ten|twelve|thirteen)\s+weeks|(?:last|past|previous)\s+(?:\d{1,2}|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)\s+(?:full\s+)?(?:months?|mos?)|(?:\d{1,2}|three|six)[- ]months?|(?:last|previous|past)\s+month|${MONTH_NAME})\b`,
   "i",
 );
 
@@ -131,7 +131,7 @@ const RULES = [
   "- On track means Goal met or On pace above. Behind pace means not on track yet.",
   "- Never state a Google review figure that is not written here, never estimate one, and never send the manager to another tracker for a figure written here.",
   `- The manager can see the same figures on ${PAGE}.`,
-  `- When the figures update (asked "when does it sync", "how often do reviews update"): ${REVIEWS_SYNC_SCHEDULE.replace(" shows up here ", ` shows up on ${PAGE} `)}`,
+  `- When the figures update (asked "when does it sync", "how often do reviews update"): ${REVIEWS_SYNC_SCHEDULE.replace(" show up here ", ` show up on ${PAGE} `)}`,
 ].join("\n");
 
 export function reviewsNotPermittedBlock(): string {
@@ -377,6 +377,21 @@ export function formatReviewMonthsSection(input: {
       .map((month, i) => `${monthName(month)} ${row.months[i]}${row.beforeCounting[i] ? "*" : ""}`)
       .join(", ");
     lines.push(`- ${salonLabel(location)} (store ${row.storeCode}${own}): L3 ${row.l3}, L6 ${row.l6}, YTD ${row.ytd}. By month: ${months}.`);
+  }
+  /* The table's "By week" view (Pau, 18 Dec 2026): the last weeks, Sunday to Saturday, the last one this week so far. */
+  const weekStarts = progress.weekStarts ?? [];
+  if (weekStarts.length > 0) {
+    const weekName = (week: string) => formatWeekRange(week).split(" – ")[0];
+    lines.push(
+      "",
+      `By week (the page's "By week" view: weeks Sunday to Saturday, Central, oldest first; each named by its Sunday; the last, week of ${weekName(weekStarts[weekStarts.length - 1]!)}, is this week so far):`,
+    );
+    for (const row of rows) {
+      const location = input.locations.find((entry) => entry.storeCode === row.storeCode)!;
+      const weeks = row.weeks ?? [];
+      const total = weeks.reduce((sum, count) => sum + count, 0);
+      lines.push(`- ${salonLabel(location)} (store ${row.storeCode}): ${weekStarts.map((week, i) => `${weekName(week)} ${weeks[i] ?? 0}`).join(", ")}. ${weekStarts.length}-week total ${total}.`);
+    }
   }
   if (rows.some((row) => row.beforeCounting.some(Boolean))) {
     lines.push("* Before this salon counted the whole month: reviews Google dates to that month.");

@@ -403,7 +403,7 @@ function OverviewView({
   return (
     <>
       {/* Pau, 18 Dec 2026: "can we put a red note on top for that" (when the reviews sync). */}
-      <Notice tone="critical" icon={<Info />} title="When these numbers update" className="mb-4">
+      <Notice tone="critical" icon={<Info />} title="Updated hourly from Google" className="mb-4">
         {REVIEWS_SYNC_SCHEDULE}
       </Notice>
 
@@ -496,12 +496,12 @@ function OverviewView({
         />
 
         <MeasureTile
-          label="Historical — not yet counted"
+          label="Older reviews — not in the weekly count"
           value={formatNumber(summary.historicalReviews)}
           detail={
             summary.historicalReviews === 0
               ? "Every review held is assigned to a reporting period"
-              : "Posted before the location started counting, or imported without a date Google confirmed. Stored, visible and searchable — and in no weekly total."
+              : "Posted before this salon started counting toward the goal, or without a date Google confirmed. They are kept and searchable; they just don't count toward the weekly totals or the goal."
           }
           href={reviewsHref({
             ...filters,

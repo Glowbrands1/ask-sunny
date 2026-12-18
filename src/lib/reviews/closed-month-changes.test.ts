@@ -157,6 +157,8 @@ describe("monthlyProgress with and without the closed-month changes", () => {
       l3: 6,
       l6: 6,
       ytd: 7,
+      // Added on purpose (18 Dec 2026): each row now also carries its weekly counts for the table's "By week" view.
+      weeks: expect.any(Array),
     });
   });
 
@@ -273,5 +275,29 @@ describe("the leaderboard's single closed month", () => {
     const on = leaderboardPeriodView("2026-11", locations, goal, monthlyProgress(counted, ["143", "307"], "2026-12-10", undefined, { removed }));
     expect(on!.removedAfterClose).toEqual({ "143": 1, "307": 0 });
     expect(on!.locations[0]!.qualifyingMonthToDate).toBe(6);
+  });
+});
+
+describe('the leaderboard\'s "N removed by Google" note (Pau, 18 Dec 2026: "just need note saying this X removed by google in leaderboard")', () => {
+  it("counts, per salon, the reviews counted in the chosen period that Google has since removed: this month, one month and L3", async () => {
+    const { leaderboardPeriodView } = await import("./leaderboard-period");
+    const { goalContext } = await import("./goal");
+    const counted = [
+      { id: "n1", store_code: "143", counted_at: "2026-11-04T18:00:00Z" },
+      { id: "d1", store_code: "143", counted_at: "2026-12-04T18:00:00Z" },
+    ];
+    const removed: RemovedCountedRow[] = [
+      { id: "r-nov", store_code: "143", counted_at: "2026-11-19T10:02:00Z", removed_from_google_at: "2026-12-05T12:10:00Z" },
+      { id: "r-nov-early", store_code: "143", counted_at: "2026-11-02T10:02:00Z", removed_from_google_at: "2026-11-20T12:10:00Z" },
+      { id: "r-dec", store_code: "307", counted_at: "2026-12-03T10:02:00Z", removed_from_google_at: "2026-12-08T12:10:00Z" },
+    ];
+    const locations = [{ storeCode: "143", qualifyingMonthToDate: 1 }, { storeCode: "307", qualifyingMonthToDate: 0 }] as never;
+    const goal = goalContext("2026-12-10", 10);
+    const monthly = monthlyProgress(counted, ["143", "307"], "2026-12-10", undefined, { removed });
+
+    expect(leaderboardPeriodView("month", locations, goal, monthly)!.removedByGoogle).toEqual({ "143": 0, "307": 1 });
+    expect(leaderboardPeriodView("2026-11", locations, goal, monthly)!.removedByGoogle).toEqual({ "143": 2, "307": 0 });
+    expect(leaderboardPeriodView("l3", locations, goal, monthly)!.removedByGoogle).toEqual({ "143": 2, "307": 0 });
+    expect(leaderboardPeriodView("month", locations, goal, monthlyProgress(counted, ["143", "307"], "2026-12-10"))).not.toHaveProperty("removedByGoogle");
   });
 });

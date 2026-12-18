@@ -1,4 +1,4 @@
-import { lastFullMonthsWindow, yearStart } from "./reporting-week";
+import { lastFullMonthsWindow, recentWeekStarts, weekStartOf, yearStart } from "./reporting-week";
 import { reviewDateOf } from "./timeline";
 import { googleReviewsToday, GOOGLE_REVIEWS_TIMEZONE } from "./timezone";
 import { removedAfterCloseByStore, type RemovedCountedRow } from "./closed-month-changes";
@@ -54,6 +54,19 @@ export interface MonthlyProgressRow {
    * Google removed after it ended (`closed-month-changes.ts`). The open month and months before counting are 0.
    */
   removedAfterClose?: number[];
+  /**
+   * Qualifying reviews counted in each reporting week (Sunday to Saturday,
+   * Central), in the order of `MonthlyProgress.weekStarts`. The table's
+   * "By week" view (Pau, 18 Dec 2026: "i need to see totals for the week then
+   * the month … maybe a picklist").
+   */
+  weeks?: number[];
+  /**
+   * GOOGLE_REVIEWS_CLOSED_MONTH_CHANGES_ENABLED only: per month, the reviews counted in it that Google has since
+   * removed, whenever (the current month included). The leaderboard's "N removed by Google" note (Pau, 18 Dec 2026).
+   * Already left out of `months`.
+   */
+  removedByGoogle?: number[];
 }
 
 export interface MonthlyProgress {
@@ -65,6 +78,8 @@ export interface MonthlyProgress {
   l3Months: string[];
   l6Months: string[];
   ytdMonths: string[];
+  /** The last `WEEKS_SHOWN` week-start dates, oldest first, ending with the current, partial week. */
+  weekStarts?: string[];
   /** One row per store code that was asked for, in the order given. */
   rows: MonthlyProgressRow[];
   /** Every row added up. */
@@ -136,6 +151,9 @@ function shiftMonth(day: string, by: number): string {
   return `${Math.floor(index / 12)}-${String((index % 12) + 1).padStart(2, "0")}-01`;
 }
 
+/** Weeks the "By week" view shows: about a quarter, the current week included. */
+export const WEEKS_SHOWN = 13;
+
 export function monthlyProgress(
   rows: readonly { id: string; store_code: string; counted_at: string }[],
   storeCodes: readonly string[],
@@ -159,10 +177,17 @@ export function monthlyProgress(
   const index = new Map(months.map((month, position) => [month, position]));
   const counts = new Map(storeCodes.map((code) => [code, months.map(() => 0)]));
 
+  const weekStarts = recentWeekStarts(WEEKS_SHOWN, today);
+  const weekIndex = new Map(weekStarts.map((week, position) => [week, position]));
+  const weekCounts = new Map(storeCodes.map((code) => [code, weekStarts.map(() => 0)]));
+
   for (const row of new Map(rows.map((entry) => [entry.id, entry])).values()) {
     const perMonth = counts.get(row.store_code);
     const position = index.get(centralMonthOf(row.counted_at));
     if (perMonth && position !== undefined) perMonth[position] += 1;
+    const perWeek = weekCounts.get(row.store_code);
+    const week = weekIndex.get(weekStartOf(googleReviewsToday(new Date(row.counted_at))));
+    if (perWeek && week !== undefined) perWeek[week] += 1;
   }
 
   const sumOver = (perMonth: number[], subset: string[]) =>
@@ -198,7 +223,7 @@ export function monthlyProgress(
     const perMonth = counts.get(code)!.map((count, position) =>
       beforeCounting[position] ? posted.get(code)![position] : count,
     );
-    return { ...toRow(code, perMonth), beforeCounting };
+    return { ...toRow(code, perMonth), beforeCounting, weeks: weekCounts.get(code)! };
   });
   const totalPerMonth = months.map((_, position) =>
     rowsOut.reduce((total, row) => total + row.months[position], 0),
@@ -207,6 +232,7 @@ export function monthlyProgress(
   const total: MonthlyProgressRow = {
     ...toRow("all", totalPerMonth),
     beforeCounting: months.map((_, position) => rowsOut.some((row) => row.beforeCounting[position])),
+    weeks: weekStarts.map((_, position) => rowsOut.reduce((sum, row) => sum + (row.weeks?.[position] ?? 0), 0)),
   };
   if (closedMonthChanges) {
     const removed = removedAfterCloseByStore(
@@ -217,6 +243,13 @@ export function monthlyProgress(
       new Map(rowsOut.map((row) => [row.storeCode, row.beforeCounting])),
     );
     for (const row of rowsOut) row.removedAfterClose = removed.get(row.storeCode)!;
+    for (const row of rowsOut) row.removedByGoogle = months.map(() => 0);
+    const byCode = new Map(rowsOut.map((row) => [row.storeCode, row]));
+    for (const entry of new Map(closedMonthChanges.removed.map((item) => [item.id, item])).values()) {
+      const position = index.get(centralMonthOf(entry.counted_at));
+      const row = byCode.get(entry.store_code);
+      if (row && position !== undefined && !row.beforeCounting[position]) row.removedByGoogle![position] += 1;
+    }
     total.removedAfterClose = months.map((_, position) =>
       rowsOut.reduce((sum, row) => sum + (row.removedAfterClose?.[position] ?? 0), 0),
     );
@@ -228,6 +261,7 @@ export function monthlyProgress(
     l3Months,
     l6Months,
     ytdMonths,
+    weekStarts,
     rows: rowsOut,
     total,
   };

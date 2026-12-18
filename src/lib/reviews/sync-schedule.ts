@@ -6,5 +6,4 @@
  *
  * Client-safe: plain text, no secret.
  */
-export const REVIEWS_SYNC_SCHEDULE =
-  "Reviews sync from Google every hour, at 45 minutes past the hour. A review posted on Google shows up here within about an hour. Once a day, at 3:45 AM Central (4:45 AM during daylight saving time), every salon’s full review list is re-checked against Google to catch edited and removed reviews.";
+export const REVIEWS_SYNC_SCHEDULE = "Updates every hour at :45. New Google reviews show up here within an hour.";
