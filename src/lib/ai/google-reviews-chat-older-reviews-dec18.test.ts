@@ -6,7 +6,7 @@ import type { LocationRollup } from "@/lib/reviews/types";
 
 /*
  * Pau, 18 Dec 2026: "and the chat picks this google page right" / "all chat ai in the app" / "even the main or in L10
- * meeting". The main chat's Google reviews block gives each salon's "Older reviews — not in the weekly count" figure
+ * meeting". The main chat's Google reviews block gives each salon's older reviews (the page's tile for them was removed the same day)
  * and when the numbers update, as the page shows them. (Standard chat and the L10 meeting: data-tools.test.ts.)
  */
 const salon = (storeCode: string, historical: number) =>
@@ -30,7 +30,7 @@ describe("the main chat's Google reviews block", () => {
       now: new Date("2026-12-18T12:00:00Z"),
     });
     expect(block).toContain("412 older reviews held");
-    expect(block).toContain("Older reviews — not in the weekly count");
+    expect(block).toContain("never in a weekly total or the goal");
     expect(block.match(/older reviews held/g)).toHaveLength(1);
     expect(block).toContain("Checks Google for new reviews every hour (1:45, 2:45, 3:45…)");
   });

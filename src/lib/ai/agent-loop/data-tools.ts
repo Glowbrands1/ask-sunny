@@ -464,7 +464,7 @@ export async function readReviews(context: DataToolContext, input: { salon?: unk
       average: location.averageRating === null ? null : Math.round(location.averageRating * 100) / 100,
       goal: goal.target,
       vs_goal: GOAL_STATUS_LABEL[status],
-      /* The page's "Older reviews — not in the weekly count" tile, per salon (Pau, 18 Dec 2026: "all chat ai in the app"). */
+      /* Older reviews, per salon (Pau, 18 Dec 2026: "all chat ai in the app"). The page dropped its tile the same day; they are in "All imported reviews" and the Google Reviews view. */
       older_reviews_not_counted: location.historical,
     };
   });
@@ -567,7 +567,7 @@ export async function readReviews(context: DataToolContext, input: { salon?: unk
     /* The page's red note (Pau, 18 Dec 2026): when the figures update. */
     sync_schedule: REVIEWS_SYNC_SCHEDULE,
     ...(restricted && RANKING.test(context.question) ? { others: OTHERS_NOT_VISIBLE } : {}),
-    note: "count is qualifying (3, 4 or 5 star) reviews month to date; goal is per salon per month. older_reviews_not_counted is the page's \"Older reviews — not in the weekly count\": reviews from before the salon started counting (or with no date Google confirmed), kept and searchable but never in a weekly total or the goal. sync_schedule says when the figures update. this_week and last_week are qualifying reviews in that reporting week; *_all_ratings count every star rating. Give only figures written here, with the period and salon each is for, and never say there are no review figures when they are written here.",
+    note: "count is qualifying (3, 4 or 5 star) reviews month to date; goal is per salon per month. older_reviews_not_counted: reviews held from before the salon started counting (or with no date Google confirmed), kept and searchable in the Google Reviews view and part of All imported reviews, but never in a weekly total or the goal. sync_schedule says when the figures update. this_week and last_week are qualifying reviews in that reporting week; *_all_ratings count every star rating. Give only figures written here, with the period and salon each is for, and never say there are no review figures when they are written here.",
   };
 }
 

@@ -492,7 +492,7 @@ function OverviewView({
       */}
       <SectionRule label="Everything ASK Sunny holds" />
 
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
         <MeasureTile
           label="All imported reviews"
           value={formatNumber(summary.totalReviews)}
@@ -500,22 +500,12 @@ function OverviewView({
           href={reviewsHref({ ...filters, tab: "reviews", week: "all", assignment: "all" })}
         />
 
-        <MeasureTile
-          label="Older reviews — not in the weekly count"
-          value={formatNumber(summary.historicalReviews)}
-          detail={
-            summary.historicalReviews === 0
-              ? "Every review held is assigned to a reporting period"
-              : "Posted before this salon started counting toward the goal, or without a date Google confirmed. They are kept and searchable; they just don't count toward the weekly totals or the goal."
-          }
-          href={reviewsHref({
-            ...filters,
-            tab: "reviews",
-            week: "all",
-            assignment: "historical",
-          })}
-        />
-
+        {/*
+          "Older reviews — not in the weekly count" was here. Removed (Pau, 18 Dec 2026: "should we remove this or nto" /
+          "yes"): nothing to act on, and it read as contradicting the month table, which counts Jan–Aug by Google's date.
+          Those reviews stay in the Google Reviews view (assignment=historical still filters them), the tile beside this
+          one still totals them, and the chat still gives the figure.
+        */}
         <MeasureTile
           label="Average rating"
           value={summary.averageRating === null ? "—" : summary.averageRating.toFixed(2)}
