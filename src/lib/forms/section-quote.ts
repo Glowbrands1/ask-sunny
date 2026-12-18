@@ -48,8 +48,16 @@ function escaped(text: string): string {
   return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
+/**
+ * The headings a chunk starts. An older indexed manual has no `sections` list, only the chunk's `section` label (as
+ * `findManualSection` reads it), so that label counts too (Codex review, 18 Dec 2026: without it Late Opening ran on
+ * into the Texting and Dress Code sections).
+ */
 function headingsOf(chunk: ManualChunk): string[] {
-  return (chunk.sections ?? []).map((entry) => entry.heading.trim()).filter((heading) => heading !== "");
+  const listed = (chunk.sections ?? []).map((entry) => entry.heading.trim()).filter((heading) => heading !== "");
+  if (listed.length > 0) return listed;
+  const label = chunk.section?.trim() ?? "";
+  return label === "" ? [] : [label];
 }
 
 function withoutFooters(text: string): string {
@@ -104,9 +112,12 @@ export function wholeSectionText(chunks: readonly ManualChunk[], section: Pick<M
   for (const chunk of ordered.slice(at + 1, at + MAX_CHUNKS)) {
     const theirs = headingsOf(chunk).filter((heading) => heading.toLowerCase() !== own);
     if (theirs.length > 0) {
-      /* A chunk that opens another section may still begin with this one's tail. */
+      /*
+       * A chunk that opens another section may still begin with this one's tail. Where the other heading is not printed
+       * in it (a chunk labelled with another section), none of it is this section's.
+       */
       const cut = nextIn(chunk, 0);
-      if (cut > 0) text = joined(text, withoutFooters(chunk.content.slice(0, cut)));
+      if (cut > 0 && cut < chunk.content.length) text = joined(text, withoutFooters(chunk.content.slice(0, cut)));
       break;
     }
     text = joined(text, withoutFooters(chunk.content));

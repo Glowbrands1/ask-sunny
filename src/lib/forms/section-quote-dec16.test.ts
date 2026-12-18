@@ -103,3 +103,22 @@ describe("POLICY_SECTION_WHOLE_ENABLED on: a list with no closing sentence", () 
     expect(quoted.length).toBeLessThanOrEqual(SECTION_QUOTE_CHARS);
   });
 });
+
+describe("POLICY_SECTION_WHOLE_ENABLED on: an older indexed manual with only each chunk's `section` label", () => {
+  /* Codex review (18 Dec 2026): with no `sections` list, Late Opening ran on into Texting and the Dress Code. */
+  const LABELLED_ONLY: ManualChunk[] = CHUNKS.map((chunk) => ({ ...chunk, sections: undefined }));
+
+  it("Late Opening stops where Texting as General Work communications starts", () => {
+    const lateOpening = LABELLED_ONLY.find((chunk) => chunk.section === "Late Opening")!;
+    const text = wholeSectionText(LABELLED_ONLY, { heading: "Late Opening", chunkIndex: lateOpening.chunkIndex })!;
+    expect(text).toMatch(/^When an employee assigned to open a location is unable to open/);
+    expect(text).not.toMatch(/Texting|Dress Code/);
+  });
+
+  it("the Standards of Conduct still runs through its labelled continuation chunks", () => {
+    const text = wholeSectionText(LABELLED_ONLY, CONDUCT)!;
+    expect(text).toMatch(OPENING);
+    expect(text).toMatch(CLOSING);
+    expect(text).not.toMatch(/Disciplinary Action/);
+  });
+});
