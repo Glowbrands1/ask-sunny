@@ -4,6 +4,7 @@ import production from "@/test/fixtures/jba-manual-production-151.json";
 
 import { accountPassage } from "./account-passage";
 import type { ManualChunk } from "./official-policy-manual";
+import { findManualSection, manualSectionHeadings } from "./official-policy-manual";
 import { sectionWording } from "./policy-citation";
 import { cardSectionQuote, SECTION_QUOTE_CHARS, sectionQuote, wholeSectionText } from "./section-quote";
 
@@ -56,14 +57,18 @@ describe("POLICY_SECTION_WHOLE_ENABLED on", () => {
     expect(text.match(/o Fighting or threatening violence/g)).toHaveLength(1);
   });
 
-  it("the loop card's Create quotes the opening rule, the items that fit, and the closing sentence", () => {
+  it("the loop card's Create quotes the whole section: opening rule, every item, closing sentence", () => {
+    // Was "the items that fit" in 1,200 characters, with "…" between them. The cap is now above every section of the
+    // manual (QA, 18 Dec 2026: "make sure policy doesnt get cut off"), so the 3,580-character Standards of Conduct is
+    // quoted whole and the unrelated items are in it too.
     const quoted = cardSectionQuote(CHUNKS, CONDUCT, ACCOUNT, NAME)!;
+    expect(quoted).toBe(wholeSectionText(CHUNKS, CONDUCT));
     expect(quoted).toMatch(OPENING);
     expect(quoted).toContain("o Failing to follow the policies and procedures of The Company");
     expect(quoted).toContain("o Insubordination -the refusal to follow the directions of the manager.");
+    expect(quoted).toContain("o Fighting or threatening violence");
     expect(quoted).toMatch(CLOSING);
-    expect(quoted.length).toBeLessThanOrEqual(SECTION_QUOTE_CHARS);
-    expect(quoted, "an unrelated item").not.toMatch(/sales performance|Smoking/);
+    expect(quoted).not.toContain("…");
   });
 
   it("sectionWording never ends inside the list", () => {
@@ -132,9 +137,45 @@ describe("POLICY_SECTION_WHOLE_ENABLED on: Codex review (18 Dec 2026)", () => {
     expect(text).not.toMatch(/reimburse|Late Opening/);
   });
 
-  it("a list too long to quote whole or fitted leaves a loop card to accountPassage (Harassment: the hostile work environment item)", () => {
+  it("Harassment, the manual's longest section, is quoted whole on a loop card", () => {
+    // Was null (left to accountPassage) when the cap was 1,200: the list did not fit. At 3,790 characters it now fits.
     const harassment = CHUNKS.find((chunk) => /^Sexual and Other Forms of Harassment\n/.test(chunk.content))!;
     const section = { heading: "Sexual and Other Forms of Harassment", chunkIndex: harassment.chunkIndex };
-    expect(cardSectionQuote(CHUNKS, section, "Remy engaged in hostile physical conduct", NAME)).toBeNull();
+    const quoted = cardSectionQuote(CHUNKS, section, "Remy engaged in hostile physical conduct", NAME)!;
+    expect(quoted).toBe(wholeSectionText(CHUNKS, section));
+    expect(quoted.length).toBeGreaterThan(3500);
+  });
+});
+
+describe("POLICY_SECTION_WHOLE_ENABLED on: no section of production's manual is cut off (QA, 18 Dec 2026)", () => {
+  /* QA, after the merge: "go ahead and test it make sure policy doesnt get cut off". Every heading of the manual. */
+  const SECTIONS = manualSectionHeadings(CHUNKS)
+    .map((heading) => findManualSection(CHUNKS, [heading]))
+    .filter((section): section is NonNullable<typeof section> => section !== null)
+    .filter((section) => (wholeSectionText(CHUNKS, section) ?? "").length > 0);
+
+  it("reads dozens of sections, the long ones among them", () => {
+    expect(SECTIONS.length).toBeGreaterThan(100);
+    expect(SECTIONS.some((section) => wholeSectionText(CHUNKS, section)!.length > 3000)).toBe(true);
+  });
+
+  it("sectionWording quotes every section whole", () => {
+    vi.stubEnv("POLICY_SECTION_WHOLE_ENABLED", "true");
+    const cut = SECTIONS.filter((section) => sectionWording(CHUNKS, section).replace(/\s+/g, " ").trim() !== wholeSectionText(CHUNKS, section)!.replace(/\s+/g, " ").trim());
+    expect(cut.map((section) => section.heading)).toEqual([]);
+  });
+
+  it("a loop card's Create quotes every section it answers whole", () => {
+    const cut = SECTIONS.filter((section) => {
+      const quoted = cardSectionQuote(CHUNKS, section, ACCOUNT, NAME);
+      return quoted !== null && quoted !== wholeSectionText(CHUNKS, section);
+    });
+    expect(cut.map((section) => section.heading)).toEqual([]);
+  });
+
+  it("flag off, as before: long sections are still cut (what the flag fixes)", () => {
+    vi.stubEnv("POLICY_SECTION_WHOLE_ENABLED", "false");
+    const cut = SECTIONS.filter((section) => sectionWording(CHUNKS, section).replace(/\s+/g, " ").trim() !== wholeSectionText(CHUNKS, section)!.replace(/\s+/g, " ").trim());
+    expect(cut.map((section) => section.heading)).toContain("Standards of Conduct");
   });
 });
