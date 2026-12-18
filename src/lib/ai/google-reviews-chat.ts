@@ -131,7 +131,7 @@ const RULES = [
   "- On track means Goal met or On pace above. Behind pace means not on track yet.",
   "- Never state a Google review figure that is not written here, never estimate one, and never send the manager to another tracker for a figure written here.",
   `- The manager can see the same figures on ${PAGE}.`,
-  `- When the figures update (asked "when does it sync", "how often do reviews update"): ${REVIEWS_SYNC_SCHEDULE.replace(" show up here ", ` show up on ${PAGE} `)}`,
+  `- When the figures update (asked "when does it sync", "how often do reviews update"): ${REVIEWS_SYNC_SCHEDULE.replace(" shows up here ", ` shows up on ${PAGE} `)}`,
 ].join("\n");
 
 export function reviewsNotPermittedBlock(): string {

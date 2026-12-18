@@ -250,7 +250,7 @@ describe("the page's shape", () => {
   it("Pau, 18 Dec 2026 (\"can we put a red note on top for that\"): says when the numbers update, above the goal", () => {
     draw();
     const note = screen.getByText("Updated hourly from Google");
-    expect(note.parentElement?.textContent).toContain("Updates every hour at :45");
+    expect(note.parentElement?.textContent).toContain("Checks Google for new reviews every hour (1:45, 2:45, 3:45…)") /* reworded on purpose: Pau, 18 Dec 2026, "what does this mean" about ":45" */;
     const goal = screen.getAllByRole("heading", { level: 2 }).find((node) => node.textContent?.includes("review goal"));
     expect(goal && note.compareDocumentPosition(goal) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });

@@ -6,4 +6,4 @@
  *
  * Client-safe: plain text, no secret.
  */
-export const REVIEWS_SYNC_SCHEDULE = "Updates every hour at :45. New Google reviews show up here within an hour.";
+export const REVIEWS_SYNC_SCHEDULE = "Checks Google for new reviews every hour (1:45, 2:45, 3:45…). A new review shows up here within about an hour.";
