@@ -349,13 +349,30 @@ export function createSupabaseStore(): GbpStore {
     },
 
     async closeLinkedReviewItems(links) {
-      let closed = 0;
-      const now = new Date().toISOString();
-      for (const link of links) {
+      /*
+       * Only the few links with an open item are written. One update per link
+       * (#1515) made a full read of every salon about 4,900 requests and ran
+       * past Vercel's 300 seconds (Pau's 9:21 AM PHT backfill, 18 Dec 2026).
+       */
+      const reviewFor = new Map(links.map((l) => [l.gbpReviewId, l.reviewId]));
+      const ids = [...reviewFor.keys()];
+      const open: { id: string; gbp_review_id: string }[] = [];
+      for (let i = 0; i < ids.length; i += LOOKUP_BATCH) {
         const { data, error } = await db()
           .from("google_review_reconciliation_items")
-          .update({ status: "resolved_linked", resolved_review_id: link.reviewId, resolved_by: "sync", resolved_at: now })
-          .eq("gbp_review_id", link.gbpReviewId)
+          .select("id,gbp_review_id")
+          .eq("status", "needs_review")
+          .in("gbp_review_id", ids.slice(i, i + LOOKUP_BATCH));
+        if (error) fail("find linked review items", error.code);
+        open.push(...((data ?? []) as { id: string; gbp_review_id: string }[]));
+      }
+      let closed = 0;
+      const now = new Date().toISOString();
+      for (const item of open) {
+        const { data, error } = await db()
+          .from("google_review_reconciliation_items")
+          .update({ status: "resolved_linked", resolved_review_id: reviewFor.get(item.gbp_review_id), resolved_by: "sync", resolved_at: now })
+          .eq("id", item.id)
           .eq("status", "needs_review")
           .select("id");
         if (error) fail("close linked review items", error.code);
