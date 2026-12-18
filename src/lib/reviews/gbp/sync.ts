@@ -1,6 +1,6 @@
 import "server-only";
 
-import { ingestGoogleReviews } from "../ingest";
+import { ingestGoogleReviews, MAX_REVIEWS_PER_SYNC } from "../ingest";
 import type { IncomingGoogleReview, ReviewSyncResult } from "../types";
 import type { GbpClient } from "./client";
 import {
@@ -651,17 +651,25 @@ async function fileLive(
   const batch = buildBatch(mapping, fileable, fileNew);
 
   const ingest = deps.ingest ?? ingestGoogleReviews;
-  if (batch.length > 0) {
-    const result = await ingest(batch, {
+  /*
+   * Filed MAX_REVIEWS_PER_SYNC at a time, newest first: filing refuses a larger
+   * batch, and 231 Liberty lists 556 reviews (the 09:45 UTC full read, 18 Dec
+   * 2026, failed it as "unexpected_error"). The newest chunk holds the anchor;
+   * an older chunk without it is stored as history, as it would be anyway.
+   */
+  const ordered = [...batch].sort((a, b) => (a.feedPosition ?? Infinity) - (b.feedPosition ?? Infinity));
+  for (let i = 0; i < ordered.length; i += MAX_REVIEWS_PER_SYNC) {
+    const result = await ingest(ordered.slice(i, i + MAX_REVIEWS_PER_SYNC), {
       parserVersion: GBP_PARSER_VERSION,
       credentialId: GBP_CREDENTIAL_ID,
       ingestionSource: "gbp_api",
     });
+    const filed = report.filed ?? { created: 0, updated: 0, countedIntoPeriod: 0, storedAsHistorical: 0 };
     report.filed = {
-      created: result.created,
-      updated: result.updated,
-      countedIntoPeriod: result.countedIntoPeriod,
-      storedAsHistorical: result.storedAsHistorical,
+      created: filed.created + result.created,
+      updated: filed.updated + result.updated,
+      countedIntoPeriod: filed.countedIntoPeriod + result.countedIntoPeriod,
+      storedAsHistorical: filed.storedAsHistorical + result.storedAsHistorical,
     };
   }
 
