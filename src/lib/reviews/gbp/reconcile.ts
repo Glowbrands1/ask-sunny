@@ -170,14 +170,26 @@ function isStrong(s: Signals): boolean {
 }
 
 /*
- * AN UNDATED TWIN. A row from the 17 Sep 2026 import has no date. It is the
- * same review only when nothing dated matches, it carries the same exact name
- * and rating and the same text (or none on both sides), and it is the only
- * such row for the only such official review. QA, 18 Dec 2026: 143 held one
- * review only this way, so without this it never counted in September.
+ * A TWIN: the same exact name and rating, and nothing else on either side.
+ * Google allows one review per person per listing, so that is the same review
+ * however far its dates or text drift. QA, 18 Dec 2026:
+ *   - 143 held a review only as an undated row from the 17 Sep import (an
+ *     undated twin also needs the same text, or none on both sides);
+ *   - Apify took EDITED OLD reviews for new ones: 254's review Google dates
+ *     28 Mar 2025 was held as 24 Nov 2026 and counted in November.
+ * Used only when nothing dated matches strongly, and only when it is the one
+ * twin on both sides; two of them still go to a person.
  */
-function isUndatedTwin(s: Signals): boolean {
-  return !s.hasTimestamp && s.nameEq && s.ratingEq && (s.textEq || s.bothTextEmpty);
+function isTwin(s: Signals): boolean {
+  if (!s.nameEq || !s.ratingEq) return false;
+  return s.hasTimestamp || s.textEq || s.bothTextEmpty;
+}
+
+function twinEvidence(s: Signals): string[] {
+  const evidence = ["same_listing", "name_equal", "rating_equal"];
+  evidence.push(s.textEq ? "text_equal" : s.bothTextEmpty ? "both_text_empty" : "text_edited");
+  evidence.push(s.hasTimestamp ? "only_review_by_this_person" : "no_timestamp_only_candidate");
+  return evidence;
 }
 
 /** Broad on purpose: anything resembling the review blocks a "new" verdict. */
@@ -270,7 +282,7 @@ export function reconcileLocation(
     for (const row of pool) {
       const s = signals(official, row);
       if (isCandidate(s)) candidates.push(row);
-      if (isUndatedTwin(s)) {
+      if (isTwin(s)) {
         undated.push(row);
         undatedByStored.set(row.id, [...(undatedByStored.get(row.id) ?? []), official]);
       }
@@ -306,7 +318,7 @@ export function reconcileLocation(
       continue;
     }
 
-    /* No dated row matches: an undated twin, only when it is the one on both sides. */
+    /* Nothing matches strongly: a twin, only when it is the one on both sides. */
     const undated = undatedByOfficial.get(official.gbpReviewId) ?? [];
     if (
       strongs.length === 0 &&
@@ -319,7 +331,7 @@ export function reconcileLocation(
         kind: "auto_match",
         official,
         stored: match,
-        evidence: ["same_listing", "name_equal", "rating_equal", signals(official, match).textEq ? "text_equal" : "both_text_empty", "no_timestamp_only_candidate"],
+        evidence: twinEvidence(signals(official, match)),
       });
       claimedStored.add(match.id);
       discrepancies.push(...compare(official, match));

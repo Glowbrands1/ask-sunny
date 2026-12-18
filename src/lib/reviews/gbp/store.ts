@@ -76,6 +76,8 @@ export interface GbpStore {
    */
   applyRemovals(locationId: string, input: { remove: string[]; restore: string[] }): Promise<{ removed: number; restored: number }>;
   recordReviewItems(items: ReviewItemInput[]): Promise<number>;
+  /** Closes open needs-review items whose Google review a later run linked (`resolved_linked`, by `sync`). */
+  closeLinkedReviewItems(links: { gbpReviewId: string; reviewId: string }[]): Promise<number>;
   confirmMapping(input: {
     storeCode: string;
     accountName: string;
@@ -161,6 +163,9 @@ function fail(operation: string, code: string | undefined): never {
 }
 
 const PAGE = 1000;
+
+/** Ids per lookup request: each is in the URL, so a whole backfill's worth does not fit. */
+export const LOOKUP_BATCH = 100;
 
 export function createSupabaseStore(): GbpStore {
   const db = () => getSupabaseAdmin();
@@ -324,17 +329,39 @@ export function createSupabaseStore(): GbpStore {
 
     async lookupIdsByExternalId(locationId, externalIds) {
       const map = new Map<string, string>();
-      if (externalIds.length === 0) return map;
-      const { data, error } = await db()
-        .from("google_reviews")
-        .select("id,external_review_id")
-        .eq("location_id", locationId)
-        .in("external_review_id", externalIds);
-      if (error) fail("look up filed reviews", error.code);
-      for (const row of (data ?? []) as { id: string; external_review_id: string }[]) {
-        map.set(row.external_review_id, row.id);
+      /*
+       * IN BATCHES. The ids go in the request URL; a backfill filing 394 new
+       * reviews at 409 and 450 at 231 (18 Dec 2026) made one URL too long, the
+       * lookup failed and neither salon's reviews were linked.
+       */
+      for (let i = 0; i < externalIds.length; i += LOOKUP_BATCH) {
+        const { data, error } = await db()
+          .from("google_reviews")
+          .select("id,external_review_id")
+          .eq("location_id", locationId)
+          .in("external_review_id", externalIds.slice(i, i + LOOKUP_BATCH));
+        if (error) fail("look up filed reviews", error.code);
+        for (const row of (data ?? []) as { id: string; external_review_id: string }[]) {
+          map.set(row.external_review_id, row.id);
+        }
       }
       return map;
+    },
+
+    async closeLinkedReviewItems(links) {
+      let closed = 0;
+      const now = new Date().toISOString();
+      for (const link of links) {
+        const { data, error } = await db()
+          .from("google_review_reconciliation_items")
+          .update({ status: "resolved_linked", resolved_review_id: link.reviewId, resolved_by: "sync", resolved_at: now })
+          .eq("gbp_review_id", link.gbpReviewId)
+          .eq("status", "needs_review")
+          .select("id");
+        if (error) fail("close linked review items", error.code);
+        closed += (data ?? []).length;
+      }
+      return closed;
     },
 
     async applyLinks(links) {
