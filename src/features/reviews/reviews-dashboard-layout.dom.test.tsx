@@ -247,6 +247,14 @@ describe("the page's shape", () => {
     expect(at("September review goal")).toBeLessThan(at("Everything ASK Sunny holds"));
   });
 
+  it("Pau, 18 Dec 2026 (\"can we put a red note on top for that\"): says when the numbers update, above the goal", () => {
+    draw();
+    const note = screen.getByText("When these numbers update");
+    expect(note.parentElement?.textContent).toContain("every hour, at 45 minutes past the hour");
+    const goal = screen.getAllByRole("heading", { level: 2 }).find((node) => node.textContent?.includes("review goal"));
+    expect(goal && note.compareDocumentPosition(goal) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
   it("keeps the queue, the ranked leaderboard and the records off the Overview", () => {
     draw({ reviews: [review()] });
 

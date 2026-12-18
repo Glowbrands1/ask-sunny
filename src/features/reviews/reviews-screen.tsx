@@ -27,6 +27,7 @@ import {
   type ReviewGoalContext,
 } from "@/lib/reviews/goal";
 import { formatWeekRange } from "@/lib/reviews/reporting-week";
+import { REVIEWS_SYNC_SCHEDULE } from "@/lib/reviews/sync-schedule";
 import type { ReviewTimeline } from "@/lib/reviews/timeline";
 import type {
   DashboardReview,
@@ -401,6 +402,11 @@ function OverviewView({
 
   return (
     <>
+      {/* Pau, 18 Dec 2026: "can we put a red note on top for that" (when the reviews sync). */}
+      <Notice tone="critical" icon={<Info />} title="When these numbers update" className="mb-4">
+        {REVIEWS_SYNC_SCHEDULE}
+      </Notice>
+
       {/* -------------------------------------------------- the month goal -- */}
       <SectionRule
         label={`${month} review goal`}
