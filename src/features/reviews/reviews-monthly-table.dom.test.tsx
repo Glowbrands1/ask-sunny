@@ -181,6 +181,11 @@ describe("the month-by-month table", () => {
     expect(bandOf(/Brookside Sun/)).toBe("close");
     expect(bandOf(/Cedar Point/)).toBe("below");
     expect(bandOf(/All salons shown/)).toBe("total");
+    /* Pau, 18 Dec 2026: "green bubble looks weird can just the font number be green". Coloured figures, no fill. */
+    const cellOf = (name: RegExp) => within(table).getByRole("row", { name }).querySelectorAll("td")[nov]!.querySelector("[data-band]")!;
+    expect(cellOf(/Lakeview Glow/).className).toContain("text-status-outperforming");
+    expect(cellOf(/Brookside Sun/).className).toContain("text-status-attention");
+    for (const name of [/Lakeview Glow/, /Brookside Sun/]) expect(cellOf(name).className).not.toMatch(/\bbg-/);
     const key = screen.getByRole("list", { name: "Key" });
     expect(key.textContent).toContain("10+Target met");
     expect(key.textContent).toContain("7–9Close");

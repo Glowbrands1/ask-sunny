@@ -119,8 +119,8 @@ export function ReviewsMonthlyTable({
 
   /*
    * ONE LOOK (Pau, 18 Dec 2026: "its confusing, can you pls make it easy in the
-   * eyes"). Every month cell is the same small chip: green at or over target,
-   * yellow when close, plain below. A removal is a small red "3 removed" under the
+   * eyes"). Every month cell is a coloured figure: green at or over target,
+   * amber when close, plain below (no bubbles since 18 Dec 2026). A removal is a small red "3 removed" under the
    * figure (the words are in its tooltip and for screen readers), so every
    * month column keeps one width. The total row carries no colour: its target
    * is not one salon's.
@@ -155,13 +155,13 @@ export function ReviewsMonthlyTable({
                 }
                 data-band={storeCode === null ? "total" : band(count, target)}
                 className={cn(
-                  "inline-flex h-7 min-w-8 items-center justify-center rounded-[var(--radius-sm)] px-1.5 text-[13px]",
+                  "inline-flex h-7 min-w-8 items-center justify-center px-1.5 text-[13px]",
                   storeCode === null
                     ? "font-black text-foreground"
                     : {
-                        met: "bg-status-outperforming font-black text-status-outperforming-foreground",
-                        close:
-                          "bg-status-attention-bg font-bold text-status-attention",
+                        /* Coloured figures, no bubbles (Pau, 18 Dec 2026: "green bubble looks weird can just the font number be green"). */
+                        met: "font-black text-status-outperforming",
+                        close: "font-bold text-status-attention",
                         below:
                           count === 0
                             ? "text-muted-foreground"
@@ -291,13 +291,13 @@ export function ReviewsMonthlyTable({
               className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-[11.5px] text-muted-foreground"
             >
               <li className="inline-flex items-center gap-1.5">
-                <span className="inline-flex h-5 min-w-6 items-center justify-center rounded-[var(--radius-sm)] bg-status-outperforming px-1 text-[11px] font-black text-status-outperforming-foreground">
+                <span className="inline-flex h-5 min-w-6 items-center justify-center px-1 text-[12px] font-black text-status-outperforming">
                   {target}+
                 </span>
                 Target met
               </li>
               <li className="inline-flex items-center gap-1.5">
-                <span className="inline-flex h-5 min-w-6 items-center justify-center rounded-[var(--radius-sm)] bg-status-attention-bg px-1 text-[11px] font-bold text-status-attention">
+                <span className="inline-flex h-5 min-w-6 items-center justify-center px-1 text-[12px] font-bold text-status-attention">
                   {closeFrom(target)}–{target - 1}
                 </span>
                 Close
