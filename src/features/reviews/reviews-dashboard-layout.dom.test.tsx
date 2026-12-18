@@ -255,6 +255,16 @@ describe("the page's shape", () => {
     expect(goal && note.compareDocumentPosition(goal) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
+  it('Pau, 18 Dec 2026 ("can we also mention the time here in CT the last refresh pls"): the note gives the last refresh in Central', () => {
+    draw();
+    const note = screen.getByText("Updated hourly from Google").parentElement!;
+    /* 09:00 UTC on 17 Sep is 4:00 AM Central (CDT). */
+    expect(note.textContent).toContain("Last refreshed Sep 17, 4:00 AM CT.");
+    cleanup();
+    draw({ snapshotOverrides: { lastSyncAt: null } });
+    expect(screen.getByText("Updated hourly from Google").parentElement!.textContent).toContain("No refresh recorded yet.");
+  });
+
   it("keeps the queue, the ranked leaderboard and the records off the Overview", () => {
     draw({ reviews: [review()] });
 

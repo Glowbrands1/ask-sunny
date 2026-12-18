@@ -10,6 +10,7 @@ import {
 } from "@/components/ui/marquee";
 import { ReportBand } from "@/features/reports/report-frame";
 import { formatReviewsInstant } from "@/lib/reviews/display-time";
+import { formatBusinessTime } from "@/lib/business-date";
 import {
   reviewSetupHref,
   reviewsHref,
@@ -405,6 +406,10 @@ function OverviewView({
       {/* Pau, 18 Dec 2026: "can we put a red note on top for that" (when the reviews sync). */}
       <Notice tone="critical" icon={<Info />} title="Updated hourly from Google" className="mb-4">
         {REVIEWS_SYNC_SCHEDULE}
+        {/* Pau, 18 Dec 2026: "can we also mention the time here in CT the last refresh pls". */}
+        <span className="mt-1 block font-bold">
+          {snapshot.lastSyncAt ? `Last refreshed ${formatBusinessTime(snapshot.lastSyncAt)}.` : "No refresh recorded yet."}
+        </span>
       </Notice>
 
       {/* -------------------------------------------------- the month goal -- */}
