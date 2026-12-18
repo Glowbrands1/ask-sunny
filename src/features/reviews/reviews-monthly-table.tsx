@@ -39,6 +39,15 @@ import { formatNumber } from "@/lib/utils/format";
  * before the salon started counting shows the reviews Google dates to it (see
  * `monthly-progress.ts`), rather than a 0; its tooltip says so.
  */
+/**
+ * Column positions, newest first (Pau, 18 Dec 2026: "can we do recent months
+ * first and the later just go inside ... im looking at january 2026 and its
+ * december"). The data stays oldest first; only the columns are reversed.
+ */
+function newestFirst(length: number): number[] {
+  return Array.from({ length }, (_, index) => length - 1 - index);
+}
+
 export function ReviewsMonthlyTable({
   monthly,
   locations,
@@ -66,7 +75,6 @@ export function ReviewsMonthlyTable({
     locations.map((location) => [location.storeCode, location]),
   );
   const rows = monthly.rows.filter((row) => byCode.has(row.storeCode));
-  const firstYear = monthly.months[0].slice(0, 4);
   /* GOOGLE_REVIEWS_CLOSED_MONTH_CHANGES_ENABLED only: the legend line, when a figure on screen carries a removal. */
   const removedShown = rows.some((row) =>
     row.removedAfterClose?.some((count) => count > 0),
@@ -104,14 +112,15 @@ export function ReviewsMonthlyTable({
   /*
    * ONE LOOK (Pau, 18 Dec 2026: "its confusing, can you pls make it easy in the
    * eyes"). Every month cell is the same small chip: green at or over target,
-   * yellow when close, plain below. A removal is a small red "3 removed" beside the
+   * yellow when close, plain below. A removal is a small red "3 removed" under the
    * figure (the words are in its tooltip and for screen readers), so every
    * month column keeps one width. The total row carries no colour: its target
    * is not one salon's.
    */
   const cells = (row: MonthlyProgressRow, storeCode: string | null) => (
     <>
-      {row.months.map((count, position) => {
+      {newestFirst(row.months.length).map((position) => {
+        const count = row.months[position];
         const removed = row.removedAfterClose?.[position] ?? 0;
         const removedWords = removed
           ? `${formatNumber(removed)} removed by Google after ${monthEndLabel(monthly.months[position])}`
@@ -119,10 +128,11 @@ export function ReviewsMonthlyTable({
         return (
           <td
             key={monthly.months[position]}
-            data-align="right"
+            data-align="center"
             className="tabular-nums"
           >
-            <span className="inline-flex items-start justify-end gap-0.5">
+            {/* Centred, the marker UNDER the figure (Pau, 18 Dec 2026: "the alignment is off"): beside it, it pushed the figure off its column's centre. */}
+            <span className="inline-flex flex-col items-center gap-0.5">
               <span
                 title={
                   row.beforeCounting[position]
@@ -151,7 +161,7 @@ export function ReviewsMonthlyTable({
               {removed ? (
                 <span
                   title={removedWords}
-                  className="mt-0.5 whitespace-nowrap text-[10px] font-bold leading-none text-status-failed"
+                  className="whitespace-nowrap text-[10px] font-bold leading-none text-status-failed"
                 >
                   {/* "1 removed", not "−1": Pau read "28 −1" as 27 (18 Dec 2026). The figure is already after it. */}
                   <span aria-hidden="true">
@@ -186,10 +196,11 @@ export function ReviewsMonthlyTable({
   /* By week: plain counts, newest week last, then the weeks added up. There is no weekly target, so no colour. */
   const weekCells = (row: MonthlyProgressRow) => (
     <>
-      {weekStarts.map((week, position) => {
+      {newestFirst(weekStarts.length).map((position) => {
+        const week = weekStarts[position];
         const count = row.weeks?.[position] ?? 0;
         return (
-          <td key={week} data-align="right" className="tabular-nums">
+          <td key={week} data-align="center" className="tabular-nums">
             <span
               className={cn(
                 "text-[13px]",
@@ -245,7 +256,7 @@ export function ReviewsMonthlyTable({
         {view === "week" ? (
           <p className="mt-1 text-[11.5px] text-muted-foreground">
             Qualifying reviews (3–5★) each salon got each week, Sunday to
-            Saturday, Central time. The last week is this week so far.
+            Saturday, Central time. The first week is this week so far.
           </p>
         ) : (
           <>
@@ -309,15 +320,15 @@ export function ReviewsMonthlyTable({
               </th>
               {view === "week" ? (
                 <>
-                  {weekStarts.map((week, position) => (
+                  {newestFirst(weekStarts.length).map((position) => weekStarts[position]).map((week, shown) => (
                     <th
                       key={week}
                       scope="col"
-                      data-align="right"
+                      data-align="center"
                       title={formatWeekRange(week)}
                     >
                       {formatWeekRange(week).split(" – ")[0]}
-                      {position === weekStarts.length - 1 ? (
+                      {shown === 0 ? (
                         <span className="block text-[10px] font-normal text-muted-foreground">
                           to date
                         </span>
@@ -337,12 +348,12 @@ export function ReviewsMonthlyTable({
                 </>
               ) : (
                 <>
-                  {monthly.months.map((month) => (
-                    <th key={month} scope="col" data-align="right">
+                  {[...monthly.months].reverse().map((month, shown, list) => (
+                    <th key={month} scope="col" data-align="center">
                       {formatProgressMonth(
                         month,
-                        month.slice(0, 4) !== firstYear ||
-                          month === monthly.months[0],
+                        shown === 0 ||
+                          month.slice(0, 4) !== list[shown - 1].slice(0, 4),
                       )}
                       {month === monthly.currentMonth ? (
                         <span className="block text-[10px] font-normal text-muted-foreground">

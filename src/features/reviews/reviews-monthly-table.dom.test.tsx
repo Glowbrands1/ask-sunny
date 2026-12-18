@@ -49,8 +49,10 @@ describe("the month-by-month table", () => {
     );
     const table = screen.getByRole("table", { name: "Qualifying reviews by month" });
     const headers = within(table).getAllByRole("columnheader").map((th) => th.textContent);
-    expect(headers[1]).toBe("Jan 2026");
-    expect(headers).toContain("Novto date");
+    /* CHANGED ON PURPOSE (Pau, 18 Dec 2026: "can we do recent months first ... im looking at january 2026 and its december"): newest month first, the year on it. */
+    expect(headers[1]).toBe("Nov 2026to date");
+    expect(headers[2]).toBe("Oct");
+    expect(headers.at(-4)).toBe("Jan");
     expect(headers.slice(-3)).toEqual(["L3Aug – Oct 2026", "L6May – Oct 2026", "YTDJan – Nov 2026, to date"]);
 
     const row = within(table).getByRole("row", { name: /Lakeview Glow/ });
@@ -204,13 +206,17 @@ describe("the month-by-month table", () => {
     fireEvent.change(screen.getByRole("combobox", { name: /Show totals/ }), { target: { value: "week" } });
     const table = screen.getByRole("table", { name: "Qualifying reviews by week" });
     const heads = [...table.querySelectorAll("thead th")].map((th) => th.textContent);
-    expect(heads.at(-2)).toBe("Dec 13to date");
-    expect(heads.at(-3)).toBe("Dec 6");
+    /* Newest week first (Pau, 18 Dec 2026: "recent months first and the later just go inside"). */
+    expect(heads[1]).toBe("Dec 13to date");
+    expect(heads[2]).toBe("Dec 6");
     expect(heads.at(-1)).toBe("Total13 weeks");
-    const cellsOf = (name: RegExp) => [...within(table).getByRole("row", { name }).querySelectorAll("td")].map((td) => td.textContent);
-    expect(cellsOf(/Lakeview Glow/).slice(-3)).toEqual(["1", "2", "3"]);
-    expect(cellsOf(/Brookside Sun/).slice(-3)).toEqual(["0", "1", "1"]);
-    expect(cellsOf(/All salons shown/).slice(-3)).toEqual(["1", "3", "4"]);
+    const cellsOf = (name: RegExp) => {
+      const tds = [...within(table).getByRole("row", { name }).querySelectorAll("td")].map((td) => td.textContent);
+      return [tds[1], tds[2], tds.at(-1)];
+    };
+    expect(cellsOf(/Lakeview Glow/)).toEqual(["2", "1", "3"]);
+    expect(cellsOf(/Brookside Sun/)).toEqual(["1", "0", "1"]);
+    expect(cellsOf(/All salons shown/)).toEqual(["3", "1", "4"]);
   });
 
   it("says so when the figures could not be loaded", () => {
