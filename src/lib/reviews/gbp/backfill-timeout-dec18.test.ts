@@ -114,3 +114,59 @@ describe("run time budget", () => {
     expect(finishRun).toHaveBeenCalledTimes(1);
   });
 });
+
+describe("filing a listing longer than one ingest batch", () => {
+  it("231 Liberty (556 reviews on Google, 18 Dec 09:45 UTC full read): filed in batches of 500, newest first, salon ok", async () => {
+    const reviews = Array.from({ length: 556 }, (_, i) => ({
+      name: `accounts/1/locations/7/reviews/REVIEW${String(i).padStart(4, "0")}`,
+      reviewId: `REVIEW${String(i).padStart(4, "0")}`,
+      reviewer: { displayName: `Guest ${i}` },
+      starRating: "FIVE",
+      comment: `Visit ${i}`,
+      createTime: new Date(Date.UTC(2026, 11, 17) - i * 86_400_000).toISOString(),
+      updateTime: new Date(Date.UTC(2026, 11, 17) - i * 86_400_000).toISOString(),
+    }));
+    const client = {
+      requestCount: 0,
+      listReviews: vi.fn(async () => ({ reviews, averageRating: 4.8, totalReviewCount: 556, truncated: false })),
+    } as unknown as GbpClient;
+    const batches: { size: number; firstPosition: number | null }[] = [];
+    const ingest = vi.fn(async (batch: { feedPosition: number | null }[]) => {
+      if (batch.length > 500) throw new Error("A single sync may carry at most 500 reviews.");
+      batches.push({ size: batch.length, firstPosition: batch[0].feedPosition });
+      return { runId: "r", received: batch.length, created: batch.length, updated: 0, duplicates: 0, ignoredNonStc: 0, invalid: 0, countedIntoPeriod: 0, storedAsHistorical: batch.length, storeFindings: [], problems: [] };
+    });
+    const store = {
+      readConfirmedMappings: vi.fn(async () => [
+        { locationId: "loc-231", storeCode: "231", label: "Salon 231", accountName: "accounts/1", gbpLocationName: "locations/7", gbpPlaceId: null, verifiedPlaceId: null },
+      ]),
+      readStoredReviews: vi.fn(async () => []),
+      readAnchor: vi.fn(async () => null),
+      lookupIdsByExternalId: vi.fn(async (_l: string, ids: string[]) => new Map(ids.map((id) => [id, `row-${id}`]))),
+      applyLinks: vi.fn(async (links: unknown[]) => ({ linked: links.length, refreshed: 0, conflicts: 0 })),
+      closeLinkedReviewItems: vi.fn(async () => 0),
+      applyRemovals: vi.fn(async () => ({ removed: 0, restored: 0 })),
+      recordReviewItems: vi.fn(async () => 0),
+      claimRun: vi.fn(async () => "run-1"),
+      touchConnection: vi.fn(async () => undefined),
+      finishRun: vi.fn(async () => undefined),
+      recordRun: vi.fn(async () => undefined),
+    } as unknown as GbpStore;
+    const report = await runGbpSync(
+      { requestedMode: "live", scope: "backfill", trigger: "cron" },
+      {
+        client,
+        store,
+        limits: DEFAULT_LIMITS,
+        env: { GBP_SYNC_MODE: "live", VERCEL_ENV: "production", GBP_ALLOW_LIVE_BACKFILL: "true", GBP_CREATE_NEW_REVIEWS: "true" } as unknown as NodeJS.ProcessEnv,
+        ingest: ingest as unknown as SyncDeps["ingest"],
+      },
+    );
+    expect(report.locations[0]).toMatchObject({ storeCode: "231", status: "ok" });
+    expect(batches).toEqual([
+      { size: 500, firstPosition: 0 },
+      { size: 56, firstPosition: 500 },
+    ]);
+    expect(report.locations[0].filed).toMatchObject({ created: 556 });
+  });
+});
