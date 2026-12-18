@@ -44,6 +44,14 @@ import { formatNumber } from "@/lib/utils/format";
  * first and the later just go inside ... im looking at january 2026 and its
  * december"). The data stays oldest first; only the columns are reversed.
  */
+/**
+ * The current, partial month or week, highlighted down its whole column (Pau, 18 Dec 2026: "can we highlight the
+ * current to date?"): a soft tint on every cell and the totals' top bar on its heading.
+ */
+const CURRENT_CELL = "bg-[color-mix(in_srgb,var(--selected)_9%,transparent)]";
+const CURRENT_HEAD =
+  "bg-[color-mix(in_srgb,var(--selected)_12%,transparent)] shadow-[inset_0_3px_0_var(--selected)]";
+
 function newestFirst(length: number): number[] {
   return Array.from({ length }, (_, index) => length - 1 - index);
 }
@@ -129,7 +137,13 @@ export function ReviewsMonthlyTable({
           <td
             key={monthly.months[position]}
             data-align="center"
-            className="tabular-nums"
+            data-current={
+              monthly.months[position] === monthly.currentMonth || undefined
+            }
+            className={cn(
+              "tabular-nums",
+              monthly.months[position] === monthly.currentMonth && CURRENT_CELL,
+            )}
           >
             {/* Centred, the marker UNDER the figure (Pau, 18 Dec 2026: "the alignment is off"): beside it, it pushed the figure off its column's centre. */}
             <span className="inline-flex flex-col items-center gap-0.5">
@@ -200,7 +214,15 @@ export function ReviewsMonthlyTable({
         const week = weekStarts[position];
         const count = row.weeks?.[position] ?? 0;
         return (
-          <td key={week} data-align="center" className="tabular-nums">
+          <td
+            key={week}
+            data-align="center"
+            data-current={position === weekStarts.length - 1 || undefined}
+            className={cn(
+              "tabular-nums",
+              position === weekStarts.length - 1 && CURRENT_CELL,
+            )}
+          >
             <span
               className={cn(
                 "text-[13px]",
@@ -320,21 +342,25 @@ export function ReviewsMonthlyTable({
               </th>
               {view === "week" ? (
                 <>
-                  {newestFirst(weekStarts.length).map((position) => weekStarts[position]).map((week, shown) => (
-                    <th
-                      key={week}
-                      scope="col"
-                      data-align="center"
-                      title={formatWeekRange(week)}
-                    >
-                      {formatWeekRange(week).split(" – ")[0]}
-                      {shown === 0 ? (
-                        <span className="block text-[10px] font-normal text-muted-foreground">
-                          to date
-                        </span>
-                      ) : null}
-                    </th>
-                  ))}
+                  {newestFirst(weekStarts.length)
+                    .map((position) => weekStarts[position])
+                    .map((week, shown) => (
+                      <th
+                        key={week}
+                        scope="col"
+                        data-align="center"
+                        data-current={shown === 0 || undefined}
+                        className={shown === 0 ? CURRENT_HEAD : undefined}
+                        title={formatWeekRange(week)}
+                      >
+                        {formatWeekRange(week).split(" – ")[0]}
+                        {shown === 0 ? (
+                          <span className="block text-[10px] font-normal text-muted-foreground">
+                            to date
+                          </span>
+                        ) : null}
+                      </th>
+                    ))}
                   <th
                     scope="col"
                     data-align="right"
@@ -349,7 +375,17 @@ export function ReviewsMonthlyTable({
               ) : (
                 <>
                   {[...monthly.months].reverse().map((month, shown, list) => (
-                    <th key={month} scope="col" data-align="center">
+                    <th
+                      key={month}
+                      scope="col"
+                      data-align="center"
+                      data-current={month === monthly.currentMonth || undefined}
+                      className={
+                        month === monthly.currentMonth
+                          ? CURRENT_HEAD
+                          : undefined
+                      }
+                    >
                       {formatProgressMonth(
                         month,
                         shown === 0 ||

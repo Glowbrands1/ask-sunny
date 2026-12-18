@@ -127,7 +127,7 @@ describe("read_reviews", () => {
   /*
    * Pau, 18 Dec 2026: "and the chat picks this google page right" / "everythin gon it" / "all chat ai in the app" /
    * "even the main or in L10 meeting". The L10 assistant calls this same read_reviews, so one test covers Standard
-   * chat and the L10 meeting: the page's By week view, its "removed by Google" notes, its "Older reviews" tile and
+   * chat and the L10 meeting: the page's By week view, its "removed by Google" notes, its older reviews and
    * its red sync note all reach the model.
    */
   it("gives the model the page's weekly totals, removals, older reviews and sync times", async () => {

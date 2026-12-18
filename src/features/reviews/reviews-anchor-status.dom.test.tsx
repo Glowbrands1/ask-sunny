@@ -225,20 +225,17 @@ describe("holdings and weekly counting are two different questions", () => {
     expect(href).toContain("#review-feed");
   });
 
-  it("gives historical reviews their own figure and drill-down", () => {
+  /*
+   * CHANGED ON PURPOSE (Pau, 18 Dec 2026: "should we remove this or nto" / "yes"): the Overview no longer has a tile
+   * for historical reviews (it was "Historical — not yet counted", then "Older reviews — not in the weekly count").
+   * They are still in "All imported reviews", and still reachable with assignment=historical.
+   */
+  it("shows no tile for historical reviews, and still counts them in All imported reviews", () => {
     draw([unanchored], false, {}, "overview");
 
-    const link = screen
-      /* Renamed from "Historical — not yet counted": a manager asked "wdym not
-         yet counted" (18 Dec 2026). These reviews never count; they are older
-         than the salon's counting start. */
-      .getByText("Older reviews — not in the weekly count")
-      .closest("a") as HTMLAnchorElement;
-
-    expect(link.getAttribute("href")).toContain("assignment=historical");
-    expect(link.textContent).toContain("24");
-    expect(link.textContent).not.toMatch(/not yet counted/i);
-    expect(link.textContent).toContain("don't count toward the weekly totals or the goal");
+    expect(screen.queryByText(/Older reviews|not yet counted/i)).toBeNull();
+    const all = screen.getByText("All imported reviews").closest("a") as HTMLAnchorElement;
+    expect(all.textContent).toContain("24");
   });
 
   it("keeps the weekly figure at zero and says what it counts", () => {

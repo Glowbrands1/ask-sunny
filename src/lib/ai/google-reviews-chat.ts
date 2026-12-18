@@ -161,10 +161,10 @@ export function freshnessLines(lastSyncAt: string | null, now: Date): string[] {
  * The block. `locations` are the page's rows, already narrowed to any salon
  * the question names; `ownStoreCodes` are the caller's salons, marked.
  */
-/** The page's "Older reviews — not in the weekly count" tile, per salon (Pau, 18 Dec 2026: "all chat ai in the app"). */
+/** Older reviews, per salon (Pau, 18 Dec 2026: "all chat ai in the app"). The page dropped its tile the same day; they are in "All imported reviews". */
 function olderWords(location: Pick<LocationRollup, "historical">): string {
   return location.historical > 0
-    ? ` ${location.historical} older reviews held (the page's "Older reviews — not in the weekly count": from before it started counting, kept and searchable, never in a weekly total or the goal).`
+    ? ` ${location.historical} older reviews held (from before it started counting toward the goal: kept and searchable in the Google Reviews view and part of All imported reviews, never in a weekly total or the goal).`
     : "";
 }
 

@@ -219,6 +219,29 @@ describe("the month-by-month table", () => {
     expect(cellsOf(/All salons shown/)).toEqual(["3", "1", "4"]);
   });
 
+  it('Pau, 18 Dec 2026 ("can we highlight the current to date?"): the current month and week are marked down their whole column', () => {
+    render(
+      <ReviewsMonthlyTable
+        monthly={monthly}
+        locations={[salon("TX001", "Lakeview Glow"), salon("TX002", "Brookside Sun")]}
+        filters={EMPTY_REVIEW_FILTERS}
+        target={10}
+      />,
+    );
+    const table = screen.getByRole("table", { name: "Qualifying reviews by month" });
+    const current = [...table.querySelectorAll("[data-current]")];
+    /* The heading and one cell per salon and the total row: Nov, the month to date. */
+    expect(current.map((node) => node.tagName)).toEqual(["TH", "TD", "TD", "TD"]);
+    expect(current[0].textContent).toBe("Nov 2026to date");
+    for (const node of current) expect(node.className).toContain("var(--selected)");
+
+    fireEvent.change(screen.getByRole("combobox", { name: /Show totals/ }), { target: { value: "week" } });
+    const weeks = screen.getByRole("table", { name: "Qualifying reviews by week" });
+    const currentWeek = [...weeks.querySelectorAll("[data-current]")];
+    expect(currentWeek).toHaveLength(4);
+    expect(currentWeek[0].textContent).toContain("to date");
+  });
+
   it("says so when the figures could not be loaded", () => {
     render(<ReviewsMonthlyTable monthly={null} locations={[]} filters={EMPTY_REVIEW_FILTERS} target={10} />);
     expect(screen.getByText(/could not be loaded/)).toBeTruthy();
