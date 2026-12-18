@@ -174,7 +174,7 @@ export function ReviewsFilterBar({
 
   /*
    * A CONTROL THE VIEW DID NOT ASK FOR STILL APPEARS WHEN IT IS IN FORCE.
-   * Somebody arriving from "Historical — not yet counted" is looking at a
+   * Somebody arriving from "Older reviews — not in the weekly count" is looking at a
    * narrowed page; the control that narrowed it has to be on screen and has to
    * be clearable, whichever view they landed on.
    */

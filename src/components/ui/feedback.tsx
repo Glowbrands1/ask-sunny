@@ -93,7 +93,7 @@ export function Notice({
   action,
   className,
 }: {
-  tone?: "neutral" | "accent" | "attention" | "primary";
+  tone?: "neutral" | "accent" | "attention" | "primary" | "critical";
   icon?: React.ReactNode;
   title?: string;
   children: React.ReactNode;
@@ -107,6 +107,8 @@ export function Notice({
       "border-[color-mix(in_srgb,var(--status-attention)_24%,transparent)] bg-status-attention-bg text-status-attention",
     primary:
       "border-[color-mix(in_srgb,var(--primary)_20%,transparent)] bg-primary-soft text-primary-soft-foreground",
+    critical:
+      "border-[color-mix(in_srgb,var(--status-failed)_28%,transparent)] bg-status-failed-bg text-status-failed",
   }[tone];
 
   return (

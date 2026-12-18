@@ -425,7 +425,7 @@ describe("the filter toolbar", () => {
 
   it("shows a filter that is in force even on a view that does not lead with it", () => {
     /*
-     * Somebody arriving from "Historical — not yet counted" is looking at a
+     * Somebody arriving from "Older reviews — not in the weekly count" is looking at a
      * narrowed page. The control that narrowed it has to be on screen and has
      * to be clearable, or the page is quietly lying about what it is showing.
      */

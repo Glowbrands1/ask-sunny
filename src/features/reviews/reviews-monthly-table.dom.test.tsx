@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("next/link", () => ({
@@ -147,10 +147,70 @@ describe("the month-by-month table", () => {
     const table = screen.getByRole("table", { name: "Qualifying reviews by month" });
     const nov = [...table.querySelectorAll("thead th")].findIndex((th) => th.textContent === "Nov");
     const row = within(table).getByRole("row", { name: /Lakeview Glow/ });
-    expect(row.querySelectorAll("td")[nov]!.textContent).toBe("6· 5 removed by Google after Nov 30");
+    /*
+     * Changed on purpose (Pau, 18 Dec 2026: "make it easy in the eyes"): the removal is now a red "5 removed" beside the
+     * figure, with the same words in its tooltip and for screen readers, instead of a line under it.
+     */
+    const cell = row.querySelectorAll("td")[nov]!;
+    expect(cell.textContent).toBe("65 removed5 removed by Google after Nov 30");
+    expect(cell.querySelector('[title="5 removed by Google after Nov 30"]')).toBeTruthy();
     const total = within(table).getByRole("row", { name: /All salons shown/ });
-    expect(total.querySelectorAll("td")[nov]!.textContent).toBe("6· 5 removed by Google after Nov 30");
-    expect(screen.getByText(/Google removed after the month ended; the month’s figure is after those removals/)).toBeTruthy();
+    expect(total.querySelectorAll("td")[nov]!.textContent).toBe("65 removed5 removed by Google after Nov 30");
+    expect(screen.getByText(/Google took it down after the month closed. The number already leaves it out./)).toBeTruthy();
+  });
+
+  it("one look: green at or over target, yellow when close, plain below, and a key that says so (Pau, 18 Dec 2026)", () => {
+    const counted = [
+      ...Array.from({ length: 10 }, (_, i) => ({ id: `a${i}`, store_code: "TX001", counted_at: `2026-11-${String(2 + i).padStart(2, "0")}T18:00:00Z` })),
+      ...Array.from({ length: 8 }, (_, i) => ({ id: `b${i}`, store_code: "TX002", counted_at: `2026-11-${String(2 + i).padStart(2, "0")}T18:00:00Z` })),
+    ];
+    render(
+      <ReviewsMonthlyTable
+        monthly={monthlyProgress(counted, ["TX001", "TX002", "TX003"], "2026-12-10")}
+        locations={[salon("TX001", "Lakeview Glow"), salon("TX002", "Brookside Sun"), salon("TX003", "Cedar Point")]}
+        filters={EMPTY_REVIEW_FILTERS}
+        target={10}
+      />,
+    );
+    const table = screen.getByRole("table", { name: "Qualifying reviews by month" });
+    const nov = [...table.querySelectorAll("thead th")].findIndex((th) => th.textContent === "Nov");
+    const bandOf = (name: RegExp) => within(table).getByRole("row", { name }).querySelectorAll("td")[nov]!.querySelector("[data-band]")!.getAttribute("data-band");
+    expect(bandOf(/Lakeview Glow/)).toBe("met");
+    expect(bandOf(/Brookside Sun/)).toBe("close");
+    expect(bandOf(/Cedar Point/)).toBe("below");
+    expect(bandOf(/All salons shown/)).toBe("total");
+    const key = screen.getByRole("list", { name: "Key" });
+    expect(key.textContent).toContain("10+Target met");
+    expect(key.textContent).toContain("7–9Close");
+    expect(key.textContent).toContain("0–6Below");
+  });
+
+  it('Pau, 18 Dec 2026 ("i need to see totals for the week then the month … maybe a picklist"): a picklist switches to weekly totals', () => {
+    const counted = [
+      { id: "w1", store_code: "TX001", counted_at: "2026-12-14T18:00:00Z" },
+      { id: "w2", store_code: "TX001", counted_at: "2026-12-15T18:00:00Z" },
+      { id: "w3", store_code: "TX001", counted_at: "2026-12-08T18:00:00Z" },
+      { id: "w4", store_code: "TX002", counted_at: "2026-12-16T18:00:00Z" },
+    ];
+    render(
+      <ReviewsMonthlyTable
+        monthly={monthlyProgress(counted, ["TX001", "TX002"], "2026-12-18")}
+        locations={[salon("TX001", "Lakeview Glow"), salon("TX002", "Brookside Sun")]}
+        filters={EMPTY_REVIEW_FILTERS}
+        target={10}
+      />,
+    );
+    expect(screen.getByRole("table", { name: "Qualifying reviews by month" })).toBeTruthy();
+    fireEvent.change(screen.getByRole("combobox", { name: /Show totals/ }), { target: { value: "week" } });
+    const table = screen.getByRole("table", { name: "Qualifying reviews by week" });
+    const heads = [...table.querySelectorAll("thead th")].map((th) => th.textContent);
+    expect(heads.at(-2)).toBe("Dec 13to date");
+    expect(heads.at(-3)).toBe("Dec 6");
+    expect(heads.at(-1)).toBe("Total13 weeks");
+    const cellsOf = (name: RegExp) => [...within(table).getByRole("row", { name }).querySelectorAll("td")].map((td) => td.textContent);
+    expect(cellsOf(/Lakeview Glow/).slice(-3)).toEqual(["1", "2", "3"]);
+    expect(cellsOf(/Brookside Sun/).slice(-3)).toEqual(["0", "1", "1"]);
+    expect(cellsOf(/All salons shown/).slice(-3)).toEqual(["1", "3", "4"]);
   });
 
   it("says so when the figures could not be loaded", () => {

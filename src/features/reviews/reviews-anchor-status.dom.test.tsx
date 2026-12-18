@@ -229,11 +229,16 @@ describe("holdings and weekly counting are two different questions", () => {
     draw([unanchored], false, {}, "overview");
 
     const link = screen
-      .getByText("Historical — not yet counted")
+      /* Renamed from "Historical — not yet counted": a manager asked "wdym not
+         yet counted" (18 Dec 2026). These reviews never count; they are older
+         than the salon's counting start. */
+      .getByText("Older reviews — not in the weekly count")
       .closest("a") as HTMLAnchorElement;
 
     expect(link.getAttribute("href")).toContain("assignment=historical");
     expect(link.textContent).toContain("24");
+    expect(link.textContent).not.toMatch(/not yet counted/i);
+    expect(link.textContent).toContain("don't count toward the weekly totals or the goal");
   });
 
   it("keeps the weekly figure at zero and says what it counts", () => {

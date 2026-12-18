@@ -23,7 +23,6 @@ import {
   leaderboardPeriodWeek,
 } from "@/lib/reviews/leaderboard-period";
 import { formatProgressMonth, type MonthlyProgress } from "@/lib/reviews/monthly-progress";
-import { monthEndLabel } from "@/lib/reviews/closed-month-changes";
 import type { LocationRollup } from "@/lib/reviews/types";
 import { cn } from "@/lib/utils/cn";
 import { formatNumber } from "@/lib/utils/format";
@@ -428,10 +427,12 @@ export function ReviewsLeaderboard({
                     </span>
                   )}
                   {/* GOOGLE_REVIEWS_CLOSED_MONTH_CHANGES_ENABLED only: absent with it off. */}
-                  {counting && singleMonth && view.removedAfterClose?.[location.storeCode] ? (
-                    <span className="block text-[10.5px] text-muted-foreground">
-                      · {view.removedAfterClose[location.storeCode]} removed by Google after{" "}
-                      {monthEndLabel(period)}
+                  {counting && view.removedByGoogle?.[location.storeCode] ? (
+                    <span
+                      title="Reviews counted in this period that Google has since taken down. The figure already leaves them out."
+                      className="block text-[10.5px] font-bold text-status-failed"
+                    >
+                      {view.removedByGoogle[location.storeCode]} removed by Google
                     </span>
                   ) : null}
                 </div>
