@@ -120,6 +120,12 @@ export function wholeSectionText(chunks: readonly ManualChunk[], section: Pick<M
       if (cut > 0 && cut < chunk.content.length) text = joined(text, withoutFooters(chunk.content.slice(0, cut)));
       break;
     }
+    /*
+     * Only a chunk whose rows say it continues this section is read on (Codex review, 18 Dec 2026): a `sections` list (an
+     * empty one: no heading starts in it) or this section's own `section` label. A chunk with neither, from a manual
+     * indexed before either was kept, may start a heading nobody recorded, so the section ends before it.
+     */
+    if (!Array.isArray(chunk.sections) && (chunk.section?.trim().toLowerCase() ?? "") !== own) break;
     text = joined(text, withoutFooters(chunk.content));
   }
   return text.trim();
@@ -154,15 +160,17 @@ function listShape(text: string): ListShape | null {
   return lead === "" ? null : { lead, items, closing };
 }
 
+function normalized(text: string): string {
+  return text.replace(/[ \t]+\n/g, "\n").replace(/\n{3,}/g, "\n\n").trim();
+}
+
 /**
- * The quote Direct policy carries for a section's text: whole when it fits; a long list as its opening rule, first
- * item, the items that fit the account, and its closing; anything else to a sentence. Every word is the manual's.
+ * A long list's quote: its opening rule, first item, the items that fit the account, and its closing, within
+ * `SECTION_QUOTE_CHARS`. Null when the text is not a list, or when its opening, first item and closing alone are longer.
  */
-export function sectionQuote(text: string, account?: string | null, employeeName?: string | null): string {
-  const clean = text.replace(/[ \t]+\n/g, "\n").replace(/\n{3,}/g, "\n\n").trim();
-  if (clean.length <= SECTION_QUOTE_CHARS) return clean;
+function listQuote(clean: string, account?: string | null, employeeName?: string | null): string | null {
   const list = listShape(clean);
-  if (!list) return verbatimExcerpt(clean, SECTION_QUOTE_CHARS);
+  if (!list) return null;
   const skip = stems(employeeName ?? "", new Set());
   const said = stems(account ?? "", skip);
   const scored = list.items.map((item, index) => ({ index, score: [...stems(item, skip)].filter((stem) => said.has(stem)).length }));
@@ -187,7 +195,17 @@ export function sectionQuote(text: string, account?: string | null, employeeName
     kept = kept.filter((item) => item !== drop);
     quote = build(kept.map((item) => item.index));
   }
-  return quote.length <= SECTION_QUOTE_CHARS ? quote : verbatimExcerpt(clean, SECTION_QUOTE_CHARS);
+  return quote.length <= SECTION_QUOTE_CHARS ? quote : null;
+}
+
+/**
+ * The quote Direct policy carries for a section's text: whole when it fits; a long list as its opening rule, first
+ * item, the items that fit the account, and its closing; anything else to a sentence. Every word is the manual's.
+ */
+export function sectionQuote(text: string, account?: string | null, employeeName?: string | null): string {
+  const clean = normalized(text);
+  if (clean.length <= SECTION_QUOTE_CHARS) return clean;
+  return listQuote(clean, account, employeeName) ?? verbatimExcerpt(clean, SECTION_QUOTE_CHARS);
 }
 
 /** The section's quote from the manual's rows, or null when the heading is not found. */
@@ -204,8 +222,8 @@ export function wholeSectionQuote(
 
 /**
  * A loop card's Create (`draft/route.ts`): the quote for a PLAIN heading ("Standards of Conduct"), fitted to the card's
- * account. A heading printed as a list title ("All Locations Dress Code:") keeps `accountPassage`, which picks its
- * sub-item; null for it, and when the heading is not found.
+ * account. Null, so the card keeps `accountPassage`, for a heading printed as a list title ("All Locations Dress Code:"),
+ * a heading not found, and a long section that cannot be quoted whole or as a list within the limit.
  */
 export function cardSectionQuote(
   chunks: readonly ManualChunk[],
@@ -217,5 +235,14 @@ export function cardSectionQuote(
   if (!chunk) return null;
   const printed = new RegExp(`${section.heading.trim().split(/\s+/).map(escaped).join("\\s+")}[ \\t]*:`, "i");
   if (printed.test(chunk.content)) return null;
-  return wholeSectionQuote(chunks, section, account, employeeName);
+  const text = wholeSectionText(chunks, section);
+  if (text === null || text === "") return null;
+  const clean = normalized(text);
+  if (clean.length <= SECTION_QUOTE_CHARS) return clean;
+  /*
+   * Codex review (18 Dec 2026): a list whose opening, first item and closing alone pass the limit (Sexual and Other Forms
+   * of Harassment) is not cut to its start here, which would drop the passage that fits the account: null, so the card
+   * keeps `accountPassage`'s pick. Likewise a long section that is not a list.
+   */
+  return listQuote(clean, account, employeeName);
 }

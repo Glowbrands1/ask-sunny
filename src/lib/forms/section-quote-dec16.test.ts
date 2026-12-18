@@ -122,3 +122,19 @@ describe("POLICY_SECTION_WHOLE_ENABLED on: an older indexed manual with only eac
     expect(text).not.toMatch(/Disciplinary Action/);
   });
 });
+
+describe("POLICY_SECTION_WHOLE_ENABLED on: Codex review (18 Dec 2026)", () => {
+  it("a chunk with neither a `sections` list nor a `section` label ends the section (Attendance never runs into Late Opening)", () => {
+    const BARE: ManualChunk[] = CHUNKS.map((chunk) => ({ ...chunk, sections: undefined, section: null }));
+    const attendance = BARE.find((chunk) => /^Attendance\n/.test(chunk.content))!;
+    const text = wholeSectionText(BARE, { heading: "Attendance", chunkIndex: attendance.chunkIndex })!;
+    expect(text).toMatch(/^It is the responsibility of each employee/);
+    expect(text).not.toMatch(/reimburse|Late Opening/);
+  });
+
+  it("a list too long to quote whole or fitted leaves a loop card to accountPassage (Harassment: the hostile work environment item)", () => {
+    const harassment = CHUNKS.find((chunk) => /^Sexual and Other Forms of Harassment\n/.test(chunk.content))!;
+    const section = { heading: "Sexual and Other Forms of Harassment", chunkIndex: harassment.chunkIndex };
+    expect(cardSectionQuote(CHUNKS, section, "Remy engaged in hostile physical conduct", NAME)).toBeNull();
+  });
+});
