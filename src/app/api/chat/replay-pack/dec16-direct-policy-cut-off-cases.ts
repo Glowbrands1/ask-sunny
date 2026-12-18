@@ -48,7 +48,8 @@ async function directPolicy(t: ReplayContext): Promise<string> {
   vi.setSystemTime(new Date("2026-12-16T16:01:00Z"));
   t.directory([...STAFF]);
   t.as("salon_director", KEARNEY);
-  t.manualAlsoHas?.(CONDUCT_ROWS);
+  // In place: the pack's own Standards of Conduct rows would otherwise sit beside production's, a manual with two.
+  t.manualAlsoHas?.(CONDUCT_ROWS, { inPlace: true });
   let turn = 0;
   t.loopModel!(
     loopStandIn((view): LoopDecision => {
@@ -78,7 +79,7 @@ export const DEC16_DIRECT_POLICY_CUT_OFF_CASES: ReplayCase[] = [
     id: "dec16-direct-policy-standards-of-conduct-not-cut-off",
     title: `"${SECOND}": Direct policy quotes the Standards of Conduct's rule and closing, not one bullet of its list`,
     report: REPORT,
-    status: { open: `${FLAG} is off in production` },
+    status: "fixed",
     fixFlags: [FLAG],
     async run(t) {
       if (!t.loopOn?.() || !offline) return;
@@ -87,6 +88,9 @@ export const DEC16_DIRECT_POLICY_CUT_OFF_CASES: ReplayCase[] = [
       expect(quoted, `Direct policy has no opening rule:\n${quoted}`).toMatch(/The Company expects Employees to follow rules of conduct/);
       expect(quoted, `Direct policy has no closing sentence:\n${quoted}`).toMatch(/with or without cause\./);
       expect(quoted).toMatch(/Insubordination -the refusal to follow the directions of the manager/);
+      // QA, 18 Dec 2026, "make sure policy doesnt get cut off": the whole section, every item, nothing left out.
+      expect(quoted, `Direct policy left items out:\n${quoted}`).toMatch(/o Fighting or threatening violence/);
+      expect(quoted, `Direct policy left items out:\n${quoted}`).not.toMatch(/^…$/m);
       expect(quoted).toMatch(/Source: .*Standards of Conduct/);
     },
   },

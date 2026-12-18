@@ -74,6 +74,12 @@ export const NOV21_DIRECT_POLICY_PLAIN_HEADING_CASES: ReplayCase[] = [
   fixed("nov21-direct-policy-phone-guest-not-a-random-list", `"${PHONE_SAID}", the card citing Standards of Conduct: Direct policy is never an unrelated list block`, async (t) => {
     const language = await quoted(t, "Standards of Conduct", PHONE_SAID, "Remy was on the phone while a guest waited, 11/18.");
     expect(language, "no Direct policy was saved (the case proves nothing)").not.toBe("");
-    expect(language, `Direct policy quotes an unrelated list block:\n${language}`).not.toMatch(/sales performance|Indecent or immoral|Theft, inappropriate removal/i);
+    // Was: none of these items at all. With POLICY_SECTION_WHOLE_ENABLED on (QA, 18 Dec 2026: "make sure policy doesnt
+    // get cut off", after a manager's "Policy was cut off by ask sunny, I copy and pasted"), Direct policy is the whole
+    // Standards of Conduct, so the items are in it. What QA2 reported stays out: a list block quoted in the rule's place.
+    const block = /sales performance|Indecent or immoral|Theft, inappropriate removal/i.test(language);
+    const whole = /^The Company expects Employees to follow rules of conduct/.test(language) && /with or without cause\./.test(language);
+    expect(block && !whole, `Direct policy quotes an unrelated list block:\n${language}`).toBe(false);
+    expect(language, `Direct policy lost the section's opening wording:\n${language}`).toMatch(/The Company expects Employees to follow rules of conduct/);
   }),
 ];

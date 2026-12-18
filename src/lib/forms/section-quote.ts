@@ -26,7 +26,14 @@ import type { ManualChunk, ManualSection } from "./official-policy-manual";
  * is the manual's own. Off, as before.
  */
 
-export const SECTION_QUOTE_CHARS = 1200;
+/*
+ * Every section of the JBA manual fits (the longest, Sexual and Other Forms of Harassment, is 3,790 characters), so
+ * Direct policy is the whole section. Was 1,200 (18 Dec 2026): a sweep of every section of production's manual found
+ * about twenty long ones (Harassment, Problem Resolution, Bereavement Leave, …) still cut at a sentence — the same
+ * "policy was cut off" the manager reported. The field and the form hold any length (production holds 1,374). The
+ * list fitting and sentence cut below are only for a section longer than any the manual has today.
+ */
+export const SECTION_QUOTE_CHARS = 4000;
 /** How many chunks a section may run across. */
 const MAX_CHUNKS = 8;
 /** The shortest tail the chunker repeats at the top of the next chunk. */
