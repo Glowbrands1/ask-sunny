@@ -48,8 +48,18 @@ describe("reconcileLocation", () => {
     const noText = { comment: null, comparableText: null };
     const tight = reconcileLocation([official("GBP00001", noText)], [stored("a", { reviewText: null, googleAbsoluteDate: "2026-10-01T15:01:00.000Z" })]);
     expect(kinds(tight)).toEqual(["auto_match"]);
+    /*
+     * Changed on purpose (QA, 18 Dec 2026): 6 hours off is no longer a person's
+     * call when it is the one same-name, same-rating row (a twin, see below).
+     * Two such rows still are.
+     */
     const loose = reconcileLocation([official("GBP00001", noText)], [stored("a", { reviewText: null, googleAbsoluteDate: "2026-10-01T09:00:00.000Z" })]);
-    expect(kinds(loose)).toEqual(["needs_review"]);
+    expect(loose.decisions[0]).toMatchObject({ kind: "auto_match", evidence: expect.arrayContaining(["only_review_by_this_person"]) });
+    const two = reconcileLocation(
+      [official("GBP00001", noText)],
+      [stored("a", { reviewText: null, googleAbsoluteDate: "2026-10-01T09:00:00.000Z" }), stored("b", { reviewText: null, googleAbsoluteDate: "2026-10-03T09:00:00.000Z" })],
+    );
+    expect(kinds(two)).toEqual(["needs_review"]);
   });
 
   /*
@@ -182,11 +192,24 @@ describe("edited reviews (QA, 17 Dec 2026)", () => {
     expect(plan.decisions[0]).toMatchObject({ kind: "auto_match", evidence: expect.arrayContaining(["text_edited"]) });
   });
 
-  it("text edited AND weeks apart is still a person's call", () => {
+  /*
+   * Changed on purpose the same day it was written (QA, 18 Dec 2026): the live
+   * backfill showed Apify took EDITED OLD reviews for new ones. With the same
+   * name and rating and no other such row on either side it is the same review.
+   */
+  it("text edited AND weeks apart: the one twin on both sides is matched; two twins go to a person", () => {
+    const edited = { comment: "Changed", comparableText: "Changed", createTime: "2026-10-20T15:00:00.000Z" };
+    const one = reconcileLocation([official("GBP00001", edited)], [stored("a")]);
+    expect(one.decisions[0]).toMatchObject({ kind: "auto_match", evidence: expect.arrayContaining(["only_review_by_this_person"]) });
+    const two = reconcileLocation([official("GBP00001", edited)], [stored("a"), stored("b", { reviewText: "Other" })]);
+    expect(kinds(two)).toEqual(["needs_review"]);
+  });
+
+  it("254: an edited 2025 review Apify held as 24 Nov 2026 is matched to Google's review", () => {
     const plan = reconcileLocation(
-      [official("GBP00001", { comment: "Changed", comparableText: "Changed", createTime: "2026-10-20T15:00:00.000Z" })],
-      [stored("a")],
+      [official("GBP00254", { comment: null, comparableText: null, createTime: "2025-03-28T18:00:00.000Z" })],
+      [stored("r254", { reviewText: null, googleAbsoluteDate: "2026-11-24T16:00:00.000Z" })],
     );
-    expect(kinds(plan)).toEqual(["needs_review"]);
+    expect(plan.decisions[0]).toMatchObject({ kind: "auto_match", stored: { id: "r254" } });
   });
 });

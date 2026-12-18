@@ -76,6 +76,8 @@ export interface GbpStore {
    */
   applyRemovals(locationId: string, input: { remove: string[]; restore: string[] }): Promise<{ removed: number; restored: number }>;
   recordReviewItems(items: ReviewItemInput[]): Promise<number>;
+  /** Closes open needs-review items whose Google review a later run linked (`resolved_linked`, by `sync`). */
+  closeLinkedReviewItems(links: { gbpReviewId: string; reviewId: string }[]): Promise<number>;
   confirmMapping(input: {
     storeCode: string;
     accountName: string;
@@ -344,6 +346,22 @@ export function createSupabaseStore(): GbpStore {
         }
       }
       return map;
+    },
+
+    async closeLinkedReviewItems(links) {
+      let closed = 0;
+      const now = new Date().toISOString();
+      for (const link of links) {
+        const { data, error } = await db()
+          .from("google_review_reconciliation_items")
+          .update({ status: "resolved_linked", resolved_review_id: link.reviewId, resolved_by: "sync", resolved_at: now })
+          .eq("gbp_review_id", link.gbpReviewId)
+          .eq("status", "needs_review")
+          .select("id");
+        if (error) fail("close linked review items", error.code);
+        closed += (data ?? []).length;
+      }
+      return closed;
     },
 
     async applyLinks(links) {

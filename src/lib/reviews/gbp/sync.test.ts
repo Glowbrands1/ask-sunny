@@ -56,6 +56,7 @@ function fixture(opts: {
   const writes = { links: [] as LinkInput[], items: [] as ReviewItemInput[], runs: 0, finished: 0 };
   const fetchedLocations: string[] = [];
   const removals: { locationId: string; remove: string[]; restore: string[] }[] = [];
+  const closedItems: { gbpReviewId: string; reviewId: string }[] = [];
 
   const client = {
     requestCount: 0,
@@ -76,6 +77,10 @@ function fixture(opts: {
     applyLinks: vi.fn(async (links) => {
       writes.links.push(...links);
       return { linked: links.length, refreshed: 0, conflicts: 0 };
+    }),
+    closeLinkedReviewItems: vi.fn(async (links: { gbpReviewId: string; reviewId: string }[]) => {
+      closedItems.push(...links);
+      return links.length;
     }),
     applyRemovals: vi.fn(async (locationId: string, input: { remove: string[]; restore: string[] }) => {
       removals.push({ locationId, ...input });
@@ -111,7 +116,7 @@ function fixture(opts: {
   });
 
   const deps: SyncDeps = { client, store, limits: DEFAULT_LIMITS, ingest: ingest as SyncDeps["ingest"] };
-  return { deps, writes, ingested, ingest, fetchedLocations, store, removals };
+  return { deps, writes, ingested, ingest, fetchedLocations, store, removals, closedItems };
 }
 
 const dry = { requestedMode: "dry_run", scope: "incremental", trigger: "admin" } as const;
@@ -583,5 +588,42 @@ describe("a matched review takes Google's posting date (QA, 17 Dec 2026)", () =>
     });
     await runGbpSync(live, { ...f.deps, env: env("live", full) });
     expect(f.ingested.flat()[0]).toMatchObject({ googleAbsoluteDate: "2026-10-31T00:16:22.971Z" });
+  });
+});
+
+describe("needs-review items close when a later run links them (QA, 18 Dec 2026)", () => {
+  /* Pau: "Reviews needing a person: 102 → 107", though most of those had been linked by the backfill. */
+  it("a linked Google review closes its open item", async () => {
+    const f = fixture({
+      mappings: [mapping("307", 9)],
+      reviews: { "locations/9": [apiReview("GBP00307")] },
+      storedByLocation: { "loc-307": [stored("f2bc")] },
+    });
+    const report = await runGbpSync(live, { ...f.deps, env: env("live", full) });
+    expect(f.closedItems).toEqual([{ gbpReviewId: "GBP00307", reviewId: "f2bc" }]);
+    expect(report.locations[0].closedReviewItems).toBe(1);
+  });
+});
+
+describe("a far-off candidate does not keep a review counting (QA, 18 Dec 2026)", () => {
+  it("144: held 20 Oct, only 'candidate' is another name's May 2025 review: marked removed", async () => {
+    const f = fixture({
+      mappings: [mapping("144", 9)],
+      reviews: { "locations/9": [apiReview("GBP00144", { reviewer: { displayName: "Sarah M" }, comment: "Never anywhere else", createTime: "2025-05-20T15:00:00Z", updateTime: "2025-05-20T15:00:00Z" })] },
+      storedByLocation: { "loc-144": [stored("r144", { reviewerName: "Sarah Miller", reviewText: "Cleanest location", googleAbsoluteDate: "2026-10-20T15:00:00Z" })] },
+    });
+    const report = await runGbpSync(live, { ...f.deps, env: env("live", full) });
+    expect(report.totals.needsReview).toBe(1);
+    expect(f.removals[0].remove).toEqual(["r144"]);
+  });
+
+  it("a candidate of the same name, or within two days, still keeps its row", async () => {
+    const f = fixture({
+      mappings: [mapping("306", 9)],
+      reviews: { "locations/9": [apiReview("GBP00001", { starRating: "TWO", comment: "Not great" })] },
+      storedByLocation: { "loc-306": [stored("a")] },
+    });
+    await runGbpSync(live, { ...f.deps, env: env("live", full) });
+    expect(f.removals.flatMap((r) => r.remove)).toEqual([]);
   });
 });

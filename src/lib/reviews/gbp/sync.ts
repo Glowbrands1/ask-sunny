@@ -15,7 +15,7 @@ import { GbpApiError } from "./http";
 import { normaliseOfficialReview, toIncoming, type OfficialReview } from "./normalise";
 import { planPeriodAssignment } from "../period-assignment";
 import { buildRunSummary } from "./summary";
-import { reconcileLocation, type Decision, type Discrepancy, type StoredReview } from "./reconcile";
+import { normaliseName, reconcileLocation, WIDE_WINDOW_MS, type Decision, type Discrepancy, type StoredReview } from "./reconcile";
 import type { GbpStore, LinkInput, MappedLocation, ReviewItemInput } from "./store";
 
 /**
@@ -136,6 +136,8 @@ export interface LocationReport {
   newItems: ReviewExcerpt[];
   filed?: { created: number; updated: number; countedIntoPeriod: number; storedAsHistorical: number };
   links?: { linked: number; refreshed: number; conflicts: number };
+  /** Open needs-review items closed because this run linked their Google review. */
+  closedReviewItems?: number;
   /**
    * Reviews the app holds that Google's full list no longer shows. Worked out
    * only when every page was read; written only in live mode. `refused` names
@@ -504,6 +506,19 @@ async function syncLocation(
   }
 }
 
+/*
+ * A needs-review candidate keeps a stored row from being marked removed only if
+ * it could be that review: the same exact name, or a date within two days, or
+ * no stored date to compare. QA, 18 Dec 2026: 144 counted a review held as
+ * 20 Oct whose only "candidate" on Google was another name's review from May
+ * 2025, so Google's full list had nothing for it, yet it kept counting.
+ */
+function couldBeThisReview(official: { reviewerName: string; createTime: string | null }, stored: StoredReview): boolean {
+  if (normaliseName(official.reviewerName) === normaliseName(stored.reviewerName)) return true;
+  if (!stored.googleAbsoluteDate || !official.createTime) return true;
+  return Math.abs(Date.parse(stored.googleAbsoluteDate) - Date.parse(official.createTime)) <= WIDE_WINDOW_MS;
+}
+
 /** More than this many disappearing at one salon in one run is treated as a bad read, not removals. */
 export const MAX_REMOVED_PER_LOCATION = 40;
 
@@ -527,7 +542,9 @@ export function removalPlan(
   const shown = new Set<string>();
   for (const decision of decisions) {
     if (decision.kind === "linked" || decision.kind === "auto_match") shown.add(decision.stored.id);
-    else if (decision.kind === "needs_review") for (const c of decision.candidates) shown.add(c.id);
+    else if (decision.kind === "needs_review") {
+      for (const c of decision.candidates) if (couldBeThisReview(decision.official, c)) shown.add(c.id);
+    }
   }
   const restore = stored.filter((s) => s.removed === true && shown.has(s.id)).map((s) => s.id);
   if (!fullListRead) return restore.length > 0 ? { remove: [], restore, refused: null } : null;
@@ -655,6 +672,13 @@ async function fileLive(
   /* A stable order, so two writers touching the same rows lock them in the same sequence. */
   links.sort((a, b) => a.reviewId.localeCompare(b.reviewId));
   report.links = await deps.store.applyLinks(links);
+  /*
+   * A review a person was asked about, linked by a later run, is no longer
+   * theirs to decide (QA, 18 Dec 2026: the list read 107 while most were linked).
+   */
+  report.closedReviewItems = await deps.store.closeLinkedReviewItems(
+    links.map((l) => ({ gbpReviewId: l.gbpReviewId, reviewId: l.reviewId })),
+  );
 
   const items: ReviewItemInput[] = decisions
     .filter((d): d is Extract<Decision, { kind: "needs_review" }> => d.kind === "needs_review")
