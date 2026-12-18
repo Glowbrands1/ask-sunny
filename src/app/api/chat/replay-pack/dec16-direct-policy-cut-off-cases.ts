@@ -79,7 +79,7 @@ export const DEC16_DIRECT_POLICY_CUT_OFF_CASES: ReplayCase[] = [
     id: "dec16-direct-policy-standards-of-conduct-not-cut-off",
     title: `"${SECOND}": Direct policy quotes the Standards of Conduct's rule and closing, not one bullet of its list`,
     report: REPORT,
-    status: { open: `${FLAG} is off in production` },
+    status: "fixed",
     fixFlags: [FLAG],
     async run(t) {
       if (!t.loopOn?.() || !offline) return;
