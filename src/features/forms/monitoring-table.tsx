@@ -94,7 +94,7 @@ export interface MonitoredForm {
    * server when it was created, not a guess from the employee's name.
    */
   isDemo: boolean;
-  /** HR approved it, shown only to its creator, its senders and HR (the page decides, `mayReadHrDecision`). */
+  /** HR approved it: to its creator, its senders and HR, or to every reader with FORMS_HR_APPROVED_SHOWN_TO_ALL_ENABLED (the page decides, `mayReadHrApproved`). */
   hrApproved?: boolean;
   /** The creator handed the follow-up to this account (the owner, 27 Nov 2026); null: the creator does it. */
   followUpOwner?: string | null;

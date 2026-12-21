@@ -12,6 +12,7 @@ import {
   WEEK_YEAR_TO_DATE,
   type ReviewFilters,
 } from "@/lib/reviews/filters";
+import { closingLabel } from "@/lib/reviews/close-buffer";
 import { monthEndLabel } from "@/lib/reviews/closed-month-changes";
 import {
   formatProgressMonth,
@@ -394,6 +395,16 @@ export function ReviewsMonthlyTable({
                       {month === monthly.currentMonth ? (
                         <span className="block text-[10px] font-normal text-muted-foreground">
                           to date
+                        </span>
+                      ) : null}
+                      {/* GOOGLE_REVIEWS_CLOSE_BUFFER_ENABLED only: absent with it off, and once the month is final. */}
+                      {month === monthly.closing?.month ? (
+                        <span
+                          data-closing={monthly.closing.state}
+                          title="This month is not final yet: Google can still remove a review counted in it until the closing sync has run."
+                          className="block text-[10px] font-normal text-status-attention"
+                        >
+                          {closingLabel(monthly.closing)}
                         </span>
                       ) : null}
                     </th>

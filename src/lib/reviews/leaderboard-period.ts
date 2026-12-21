@@ -7,6 +7,7 @@ import {
 } from "./filters";
 import type { ReviewGoalContext } from "./goal";
 import { monthlyProgressStart, monthsBetween, type MonthlyProgress } from "./monthly-progress";
+import type { ClosingMonth } from "./close-buffer";
 import { googleReviewsToday } from "./timezone";
 import type { LocationRollup } from "./types";
 
@@ -126,6 +127,11 @@ export interface LeaderboardPeriodView {
    * google in leaderboard".
    */
   removedByGoogle?: Record<string, number>;
+  /**
+   * One month only, and only with GOOGLE_REVIEWS_CLOSE_BUFFER_ENABLED (absent with it off, and once the month is
+   * final): the month is closing, "Closing — final on Dec 3" (`close-buffer.ts`).
+   */
+  closing?: ClosingMonth;
 }
 
 /**
@@ -168,6 +174,7 @@ function periodViewOf(
             ),
           }
         : {}),
+      ...(monthly.closing?.month === period ? { closing: monthly.closing } : {}),
     };
   }
 

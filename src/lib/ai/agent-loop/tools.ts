@@ -2,7 +2,7 @@ import { editDistance as closeEditDistance } from "@/lib/forms/close-spelling";
 import { whichFormChoice, whichFormEntry, type WhichFormEntry, type WhichFormRecord } from "./which-form";
 import "server-only";
 import type { FormsActor } from "@/lib/forms/access";
-import { heldForHr, WAITING_FOR_HR_CHAT_REPLY } from "@/lib/forms/hr-approval-rules";
+import { heldForHr, hrApprovedShownToAllEnabled, mayReadHrApproved, WAITING_FOR_HR_CHAT_REPLY } from "@/lib/forms/hr-approval-rules";
 import { inHrEditScope } from "@/lib/forms/hr-edit-scope";
 
 import { keptPlanSteps } from "@/lib/forms/stated-plan-steps";
@@ -2225,6 +2225,8 @@ async function findFormsInPeriod(context: ToolContext, input: { form?: unknown; 
         status: row.status,
         form_date: row.formDate,
         salon: salonLabel(row.locationId, row.locationName) ?? `no ${locationWord()}`,
+        // FORMS_HR_APPROVED_SHOWN_TO_ALL_ENABLED: the AI says "approved by HR" where Form Monitoring shows it.
+        ...(hrApprovedShownToAllEnabled() && mayReadHrApproved(actor, row) ? { approved_by_hr: true } : {}),
       })),
       complete,
       counts,
@@ -2574,6 +2576,8 @@ async function findPastFormsRead(context: ToolContext, input: { employee_name?: 
         /* G4 follow-up (QA, 15 Nov 2026): "no salon" in words, so the manager's "the one with no salon" can single it out. */
         salon: salonLabel(row.locationId, row.locationName) ?? `no ${locationWord()}`,
         ...(levelText(row.id) ? { level: levelText(row.id) } : {}),
+        // FORMS_HR_APPROVED_SHOWN_TO_ALL_ENABLED: the AI says "approved by HR" where Form Monitoring shows it.
+        ...(hrApprovedShownToAllEnabled() && mayReadHrApproved(actor, row) ? { approved_by_hr: true } : {}),
         choice: choices.get(row)!,
       }));
     /* "Draw me up a coaching document … she already has one" (the live re-run's sun-late-date): none on file is no reason to stop. */

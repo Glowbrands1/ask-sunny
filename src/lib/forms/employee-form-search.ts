@@ -5,7 +5,7 @@ import { ADMIN_CONSOLE_ROLES } from "@/lib/permissions";
 import type { Role } from "@/types";
 
 import type { FormsActor } from "./access";
-import { mayReadHrDecision } from "./hr-approval-rules";
+import { mayReadHrApproved, mayReadHrDecision } from "./hr-approval-rules";
 import { listInstances, type InstanceListFilter, type InstanceRow } from "./instances";
 
 /**
@@ -91,7 +91,7 @@ export interface EmployeeFormResult {
   formName: string;
   variantKey: string | null;
   status: InstanceRow["status"];
-  /** "Waiting for HR", "Sent back", "Rejected", "Approved by HR" — only for a reader who may know (`mayReadHrDecision`). */
+  /** "Waiting for HR", "Sent back", "Rejected", "Approved by HR" — only for a reader who may know (`mayReadHrDecision`); "Approved by HR" also for every reader with FORMS_HR_APPROVED_SHOWN_TO_ALL_ENABLED (`mayReadHrApproved`). */
   hrNote: string | null;
   formDate: string;
   createdAt: string;
@@ -173,7 +173,11 @@ export async function searchFormsByEmployee(
       formName: row.templateShortName || row.templateName,
       variantKey: row.variantKey,
       status: row.status,
-      hrNote: row.hrApprovalState && mayReadHrDecision(actor, row) ? HR_NOTE[row.hrApprovalState] : null,
+      hrNote: row.hrApprovalState && mayReadHrDecision(actor, row)
+        ? HR_NOTE[row.hrApprovalState]
+        : mayReadHrApproved(actor, row) // FORMS_HR_APPROVED_SHOWN_TO_ALL_ENABLED: "Approved by HR" to every reader
+          ? HR_NOTE.approved
+          : null,
       formDate: row.formDate,
       createdAt: row.createdAt,
       locationName: row.locationName,

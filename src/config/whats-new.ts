@@ -86,6 +86,28 @@ export interface WhatsNewRelease {
 
 export const WHATS_NEW: readonly WhatsNewRelease[] = [
   {
+    // Live in production on 21 Dec 2026 (FORMS_HR_APPROVED_SHOWN_TO_ALL_ENABLED and GOOGLE_REVIEWS_CLOSE_BUFFER_ENABLED on;
+    // HR and Google Reviews meetings, 9–18 Dec 2026).
+    date: "2026-12-21",
+    summary: "Approved CAs say \"Approved by HR\" for everyone who can see them, and last month's Google reviews show as closing for 2 days before they are final.",
+    entries: [
+      {
+        tag: "Improved",
+        title: "\"Approved by HR\" for everyone",
+        before: "Only the manager who made a form, whoever sent it to HR, and HR could see that HR approved it.",
+        now: "A form HR approved says \"Approved by HR\" on Form Monitoring for everyone who can see the form, and Sunny tells you too. Forms still waiting for HR, sent back or rejected stay private, and so do HR's notes.",
+        howToUse: "On Form Monitoring, look for the green \"Approved by HR\" label, or narrow the list to Approved by HR. You can also ask Sunny: \"did Jane's CA get approved?\"",
+      },
+      {
+        tag: "Improved",
+        title: "Google reviews: last month closes after 2 days",
+        before: "Last month's Google review figure was final at midnight on the 1st, and reviews Google removed in the first days of the new month showed up as removed after the month closed.",
+        now: "For the first 2 days of a new month, last month shows \"Closing — final on\" the 3rd, because Google can still add or remove reviews. It becomes final once the next full Google sync has run. Only reviews Google removes after that show as removed after the month closed.",
+        howToUse: "Check the Month by month table on the Google Reviews page, or ask Sunny: \"is November final for Google reviews yet?\"",
+      },
+    ],
+  },
+  {
     // Live in production on 11 Dec 2026 (OFFER_PAY_BOXES_ENABLED on; owner: "switch on", HR meeting 9 Dec).
     date: "2026-12-11",
     summary: "Offer letters have two pay boxes, hourly or annual, so the pay always prints correctly; MSB CAs ask for the month and year.",

@@ -764,6 +764,10 @@ const NEW_FLAGS = [
   // Google review figures changed after November closed (two District Managers and a Regional Director, 10 Dec 2026; default off).
   "GOOGLE_REVIEWS_RECHECK_RECENT_MONTHS_ENABLED",
   "GOOGLE_REVIEWS_CLOSED_MONTH_CHANGES_ENABLED",
+  // "Approved" for everyone who can see the form (HR and a manager, 9–11 Dec 2026; default off).
+  "FORMS_HR_APPROVED_SHOWN_TO_ALL_ENABLED",
+  // Managers, 11 and 18 Dec 2026 ("a 1–2 day buffer / month-end close sync"; default off).
+  "GOOGLE_REVIEWS_CLOSE_BUFFER_ENABLED",
 ] as const;
 
 const PROTECTED = [

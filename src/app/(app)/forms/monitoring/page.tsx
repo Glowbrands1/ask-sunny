@@ -34,7 +34,7 @@ import type { Permission } from "@/types";
 import { HrApprovalTabs, HrApprovedList, HrQueueList, MyFormsWithHr, SiblingHrQueueList } from "@/features/forms/hr-approval-lists";
 import { fetchSiblingHrQueue, type SiblingHrQueue } from "@/lib/partner/sibling-hr-queue";
 import { hrQueueSummary, listHrApproved, listHrQueue, listMyFormsWithHr, type HrApprovedRow, type HrQueueRow, type MyHrFormRow } from "@/lib/forms/hr-approval";
-import { mayReadHrDecision } from "@/lib/forms/hr-approval-rules";
+import { mayReadHrApproved } from "@/lib/forms/hr-approval-rules";
 import { ACTIVE_BRAND } from "@/lib/brand";
 import { mayUseEmployeeFormSearch, parseEmployeeSearchStatus, searchFormsByEmployee, type EmployeeFormSearch } from "@/lib/forms/employee-form-search";
 import { EmployeeFormSearchBox, EmployeeFormSearchResults } from "@/form-revisions/employee-form-search";
@@ -225,9 +225,10 @@ export default async function FormMonitoringPage({
       isDemo: isDemoInstance(instance),
       /*
        * "Approved by HR" for the form's creator, its senders and HR (owner, 24 Nov 2026: "the manager will be able to see
-       * that in form monitoring with a note "approved""). Nobody else is told it went through HR (`mayReadHrDecision`).
+       * that in form monitoring with a note "approved""). With FORMS_HR_APPROVED_SHOWN_TO_ALL_ENABLED on, every reader of
+       * the row is told it was approved (a manager, Dec 2026: a colleague could not see that a CA was approved; `mayReadHrApproved`).
        */
-      hrApproved: instance.hrApprovalState === "approved" && mayReadHrDecision(access.actor, instance),
+      hrApproved: mayReadHrApproved(access.actor, instance),
       followUpOwner: instance.followUpOwner ?? null,
       updatedAt: instance.updatedAt,
     });

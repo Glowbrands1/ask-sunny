@@ -1,3 +1,4 @@
+import { monthClosesAt } from "./close-buffer";
 import { GOOGLE_REVIEWS_TIMEZONE } from "./timezone";
 
 const CENTRAL_MONTH = new Intl.DateTimeFormat("en-CA", { timeZone: GOOGLE_REVIEWS_TIMEZONE, year: "numeric", month: "2-digit" });
@@ -84,6 +85,12 @@ export function removedAfterCloseByStore(
   months: readonly string[],
   currentMonth: string,
   beforeCounting: ReadonlyMap<string, readonly boolean[]> = new Map(),
+  /**
+   * GOOGLE_REVIEWS_CLOSE_BUFFER_ENABLED only (`close-buffer.ts`): the buffer's days. A removal then counts only at or
+   * after the month's closing instant (00:00 Central on the 1st plus the days); one inside the buffer simply lowered
+   * the figure before it was final. Absent: after the month ended, as before.
+   */
+  closeBufferDays?: number,
 ): Map<string, number[]> {
   const index = new Map(months.map((month, position) => [month, position]));
   const out = new Map(storeCodes.map((code) => [code, months.map(() => 0)]));
@@ -93,7 +100,11 @@ export function removedAfterCloseByStore(
     const position = index.get(month);
     if (!perMonth || position === undefined || month >= currentMonth) continue;
     if (beforeCounting.get(row.store_code)?.[position]) continue;
-    if (centralMonthOf(row.removed_from_google_at) > month) perMonth[position] += 1;
+    const afterClose =
+      closeBufferDays === undefined
+        ? centralMonthOf(row.removed_from_google_at) > month
+        : Date.parse(row.removed_from_google_at) >= Date.parse(monthClosesAt(month, closeBufferDays));
+    if (afterClose) perMonth[position] += 1;
   }
   return out;
 }

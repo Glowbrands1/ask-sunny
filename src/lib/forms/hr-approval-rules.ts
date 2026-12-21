@@ -124,6 +124,33 @@ export function mayReadHrDecision(
 
 /**
  * ============================================================================
+ * "APPROVED" IS SHOWN TO EVERYONE WHO CAN SEE THE FORM (HR and Pau, 9–11 Dec 2026)
+ * ============================================================================
+ *
+ * A Salon Director could not tell that a Corrective Action another manager made had been approved: "Approved by HR"
+ * went only to the creator, its senders and HR (`mayReadHrDecision`), so to everybody else an approved CA read as an
+ * ordinary finalized form. With FORMS_HR_APPROVED_SHOWN_TO_ALL_ENABLED on, a form HR APPROVED says so to every reader
+ * who may see the form at all (Form Monitoring's row and filter, the employee search, the API's row and the AI's
+ * find_past_forms). Only the outcome: who sent it, when, HR's notes and the approval record page stay with the
+ * creator, the senders and HR. Waiting, sent back and rejected stay private as before. Off, nothing changes.
+ */
+export const HR_APPROVED_SHOWN_TO_ALL_FLAG = "FORMS_HR_APPROVED_SHOWN_TO_ALL_ENABLED";
+
+export function hrApprovedShownToAllEnabled(): boolean {
+  return envFlag(HR_APPROVED_SHOWN_TO_ALL_FLAG);
+}
+
+/** Whether this reader is told this form was approved by HR (the outcome only; `mayReadHrDecision` for the rest). */
+export function mayReadHrApproved(
+  reader: HrReader,
+  instance: { createdBy: string; hrApprovalState?: HrApprovalState | null; hrApprovalRequestedBy?: string | null; hrApprovalSenders?: readonly string[] },
+): boolean {
+  if (instance.hrApprovalState !== "approved") return false;
+  return mayReadHrDecision(reader, instance) || hrApprovedShownToAllEnabled();
+}
+
+/**
+ * ============================================================================
  * APPROVE FROM "SENT BACK", ONCE THE MANAGER HAS REPLIED (Pau, via QA, 23 Nov 2026)
  * ============================================================================
  *
@@ -336,6 +363,10 @@ export interface HrApprovalColumns {
 
 export function redactHrApproval<T extends HrApprovalColumns>(reader: HrReader, row: T): T {
   if (mayReadHrDecision(reader, row)) return row;
+  // FORMS_HR_APPROVED_SHOWN_TO_ALL_ENABLED: the outcome "approved" is kept; who sent it, and when, are not.
+  if (mayReadHrApproved(reader, row)) {
+    return { ...row, hrApprovalState: "approved", hrApprovalRequestedAt: null, hrApprovalRequestedBy: null, hrApprovalSenders: [] };
+  }
   const carries = Boolean(row.hrApprovalState || row.hrApprovalRequestedAt || row.hrApprovalRequestedBy || row.hrApprovalSenders?.length);
   if (!carries) return row;
   return { ...row, hrApprovalState: null, hrApprovalRequestedAt: null, hrApprovalRequestedBy: null, hrApprovalSenders: [] };

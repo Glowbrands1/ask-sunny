@@ -3,7 +3,11 @@ import { NextResponse } from "next/server";
 import { authorizeCronRequest } from "@/lib/api/cron-auth";
 import { errorResponse } from "@/lib/api/respond";
 import { SUPABASE_URL_ENV, supabaseSecretKeyConfigured } from "@/lib/config/server-env";
-import { cronScope, readSyncMode } from "@/lib/reviews/gbp/config";
+import { googleReviewsCloseBufferEnabled } from "@/lib/config/chat-quality-flags";
+import { closingSyncScope } from "@/lib/reviews/close-buffer";
+import { loadClosingSyncStatus } from "@/lib/reviews/close-buffer-read";
+import { cronScope, liveBackfillAllowed, readSyncMode } from "@/lib/reviews/gbp/config";
+import { googleReviewsToday } from "@/lib/reviews/timezone";
 import { buildGbpRuntime } from "@/lib/reviews/gbp/runtime";
 import { runGbpSync } from "@/lib/reviews/gbp/sync";
 import { notifyOps } from "@/lib/ops/alerts";
@@ -46,8 +50,10 @@ async function handle(request: Request) {
   }
 
   try {
+    const now = new Date();
+    const plan = await closingSyncPlan(now);
     const report = await runGbpSync(
-      { requestedMode: "live", scope: cronScope(new Date()), trigger: "cron" },
+      { requestedMode: "live", scope: plan.scope, trigger: "cron", ...(plan.storeCodes ? { storeCodes: plan.storeCodes } : {}) },
       await buildGbpRuntime(),
     );
     /* A failed or partial run tells the owner before a manager notices stale reviews (audit, 29 Nov 2026). */
@@ -65,6 +71,21 @@ async function handle(request: Request) {
     await notifyOps(cronThrewAlert("google_reviews_gbp", error));
     return errorResponse(error, "reviews/gbp/cron");
   }
+}
+
+/**
+ * GOOGLE_REVIEWS_CLOSE_BUFFER_ENABLED (`lib/reviews/close-buffer.ts`): once the month before has passed its closing
+ * instant without a complete read of every listing, a run reads every page of the listings still to read, so the month
+ * becomes final within the hour rather than waiting for the next day's full read. Off (or without
+ * GBP_ALLOW_LIVE_BACKFILL), and in the full-read hour, the scope is `cronScope`'s, with nothing read for it.
+ */
+async function closingSyncPlan(now: Date): Promise<{ scope: "incremental" | "backfill"; storeCodes?: string[] }> {
+  const baseScope = cronScope(now);
+  const enabled = googleReviewsCloseBufferEnabled();
+  const backfillAllowed = liveBackfillAllowed();
+  if (!enabled || !backfillAllowed || baseScope === "backfill") return { scope: baseScope };
+  const status = await loadClosingSyncStatus(googleReviewsToday(now), now);
+  return closingSyncScope({ baseScope, enabled, backfillAllowed, closing: status.closing, missing: status.missing });
 }
 
 export const GET = handle;
