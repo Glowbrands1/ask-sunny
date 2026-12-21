@@ -124,6 +124,7 @@ import { pagesToolLine } from "@/config/ai-readable-pages";
 import { LOOP_FAILED_REPLY, STEP_LIMIT_REPLY } from "./replies";
 import { fieldLabel, readableValue } from "./saved-diff";
 import { onTopicCards } from "@/lib/ai/on-topic-sources";
+import { hrApprovedShownToAllEnabled } from "@/lib/forms/hr-approval-rules";
 
 /*
  * QA's f074 (20 Nov 2026): the MODEL's reply says a form or card was made ("I made the coaching form", "I've created the
@@ -537,7 +538,9 @@ export function agentLoopTools(config: AppConfig = appConfig()) {
   /* BLANK_TEMPLATE_PREVIEW_ENABLED changes read_forms_guide's spec (its blank input), so it is part of the key. */
   /* NON_SALON_EMPLOYEE_NO_LOCATION_ENABLED adds propose_form's no_salon_evidence, so it is part of the key too. */
   const noSalon = nonSalonEmployeeNoLocationEnabled();
-  const key = `${planSteps}|${formsGuide}|${terminationLetter}|${blankTemplatePreviewEnabled()}|${noSalon}`;
+  /* FORMS_HR_APPROVED_SHOWN_TO_ALL_ENABLED names find_past_forms' approved_by_hr in its description, so it is part of the key. */
+  const approvedShown = hrApprovedShownToAllEnabled();
+  const key = `${planSteps}|${formsGuide}|${terminationLetter}|${blankTemplatePreviewEnabled()}|${noSalon}|${approvedShown}`;
   let byFlag = toolsBuilt.get(config);
   if (!byFlag) {
     byFlag = new Map();
@@ -545,13 +548,13 @@ export function agentLoopTools(config: AppConfig = appConfig()) {
   }
   let tools = byFlag.get(key);
   if (!tools) {
-    tools = buildAgentLoopTools(config, planSteps, terminationLetter, noSalon);
+    tools = buildAgentLoopTools(config, planSteps, terminationLetter, noSalon, approvedShown);
     byFlag.set(key, tools);
   }
   return tools;
 }
 
-function buildAgentLoopTools(config: AppConfig, planSteps = false, terminationLetter = false, noSalon = false) {
+function buildAgentLoopTools(config: AppConfig, planSteps = false, terminationLetter = false, noSalon = false, approvedShown = false) {
   const place = config.locationWord;
   const places = config.locationWordPlural;
   const examples = config.content({ place, places, staff: config.staffSystem }).toolExamples;
@@ -563,7 +566,7 @@ function buildAgentLoopTools(config: AppConfig, planSteps = false, terminationLe
   },
   {
     name: "find_past_forms",
-    description: "List the forms on file (" + config.formsPageName + ") for one employee, or, with no employee_name, every form of a kind or period (\"who got a CA this month?\": form and date_from/date_to), or every form about a topic (\"any forms about cash handling this month?\", \"who's been written up for dress code?\": about, with form and dates if given). Only when the manager asks about forms on file or history (coaching or corrective-action advice about a named employee asks about theirs); never otherwise. For HR and administrators, one employee's lookup also returns hr_tracking_sheet: that person's lines on HR's tracking spreadsheet from before the app (CAs, exits, offers, transfers)." + pagesToolLine(config.readablePages, "find_past_forms"),
+    description: "List the forms on file (" + config.formsPageName + ") for one employee, or, with no employee_name, every form of a kind or period (\"who got a CA this month?\": form and date_from/date_to), or every form about a topic (\"any forms about cash handling this month?\", \"who's been written up for dress code?\": about, with form and dates if given). Only when the manager asks about forms on file or history (coaching or corrective-action advice about a named employee asks about theirs); never otherwise. For HR and administrators, one employee's lookup also returns hr_tracking_sheet: that person's lines on HR's tracking spreadsheet from before the app (CAs, exits, offers, transfers)." + (approvedShown ? " A form HR approved carries approved_by_hr: say it was approved by HR (only that; who sent it and HR's notes are not given)." : "") + pagesToolLine(config.readablePages, "find_past_forms"),
     input_schema: object({
       employee_name: { type: "string", description: "The employee the manager named. Leave it out for a list of every form of a kind or period." },
       form: { type: "string", description: "The form the manager named (\"coaching\", \"CA\"), if any." },
