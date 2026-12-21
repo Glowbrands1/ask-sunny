@@ -55,7 +55,7 @@ export const DEC11_HR_APPROVED_SHOWN_TO_ALL_CASES: ReplayCase[] = [
     id: "dec11-hr-approved-shown-to-all-colleague-asks",
     title: `a colleague (not the creator) asks "${ASKED}": find_past_forms tells the model the CA was approved by HR, as Form Monitoring shows it`,
     report: REPORT,
-    status: { open: `${FLAG} is off in production: only the creator, its senders and HR are told the CA was approved` },
+    status: "fixed", // FORMS_HR_APPROVED_SHOWN_TO_ALL_ENABLED is on in production (21 Dec 2026).
     fixFlags: [FLAG],
     async run(t) {
       if (!t.loopOn?.() || !hrApprovalEnabled()) throw new Error("needs AGENT_LOOP_ENABLED and FORMS_HR_APPROVAL_ENABLED (both on in production)");
