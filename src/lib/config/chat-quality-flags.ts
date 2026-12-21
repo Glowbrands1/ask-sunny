@@ -1136,6 +1136,19 @@ export function googleReviewsClosedMonthChangesEnabled(): boolean {
 }
 
 /**
+ * Month-end close buffer (managers, 11 and 18 Dec 2026: "a 1–2 day buffer /
+ * month-end close sync"). For the first GOOGLE_REVIEWS_CLOSE_BUFFER_DAYS days
+ * of a month (default 2, 1–3) the month before is "Closing — final on <day>"
+ * on the page, the chat and read_reviews, and it is final only once a complete
+ * read of every listing has run after the closing instant; "removed by Google
+ * after" counts only removals after that instant. See
+ * `lib/reviews/close-buffer.ts`. Off, every reader is as before.
+ */
+export function googleReviewsCloseBufferEnabled(): boolean {
+  return envFlag("GOOGLE_REVIEWS_CLOSE_BUFFER_ENABLED");
+}
+
+/**
  * A Corrective Action or coaching draft is never filed blank (found in the
  * sibling app's production, 26 Oct 2026: `drafted` with no fields and nothing
  * rejected, from Create clicks fired several at once). The model's tool call

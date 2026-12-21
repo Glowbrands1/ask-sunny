@@ -161,6 +161,29 @@ describe("the month-by-month table", () => {
     expect(screen.getByText(/Google took it down after the month closed. The number already leaves it out./)).toBeTruthy();
   });
 
+  /*
+   * GOOGLE_REVIEWS_CLOSE_BUFFER_ENABLED (managers, 11 and 18 Dec 2026: "a 1–2 day buffer / month-end close sync"). On
+   * 2 Dec November is not final yet: its column says "Closing — final on Dec 3". Off, the header is as before.
+   */
+  it("inside the close buffer, the month before says it is closing and when it becomes final", () => {
+    const counted = [{ id: "n1", store_code: "TX001", counted_at: "2026-11-10T18:00:00Z" }];
+    const view = (progress: ReturnType<typeof monthlyProgress>) =>
+      render(<ReviewsMonthlyTable monthly={progress} locations={[salon("TX001", "Lakeview Glow")]} filters={EMPTY_REVIEW_FILTERS} target={10} />);
+    const headers = () => within(screen.getByRole("table", { name: "Qualifying reviews by month" })).getAllByRole("columnheader").map((th) => th.textContent);
+
+    view(monthlyProgress(counted, ["TX001"], "2026-12-02"));
+    expect(headers()[2]).toBe("Nov");
+    cleanup();
+
+    const closing = { month: "2026-11", finalOn: "2026-12-03", closesAt: "2026-12-03T06:00:00.000Z", state: "closing" as const };
+    view(monthlyProgress(counted, ["TX001"], "2026-12-02", undefined, undefined, { days: 2, closing }));
+    expect(headers()[2]).toBe("NovClosing — final on Dec 3");
+    cleanup();
+
+    view(monthlyProgress(counted, ["TX001"], "2026-12-04", undefined, undefined, { days: 2, closing: { ...closing, state: "awaiting_sync" } }));
+    expect(headers()[2]).toBe("NovClosing — final once the closing sync runs");
+  });
+
   it("one look: green at or over target, yellow when close, plain below, and a key that says so (Pau, 18 Dec 2026)", () => {
     const counted = [
       ...Array.from({ length: 10 }, (_, i) => ({ id: `a${i}`, store_code: "TX001", counted_at: `2026-11-${String(2 + i).padStart(2, "0")}T18:00:00Z` })),

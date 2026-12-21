@@ -13,6 +13,7 @@ import {
   type ReviewGoalContext,
 } from "@/lib/reviews/goal";
 import { StatusChip } from "@/components/ui/marquee";
+import { closingLabel } from "@/lib/reviews/close-buffer";
 import { reviewsHref, type ReviewFilters } from "@/lib/reviews/filters";
 import {
   formatLongMonth,
@@ -249,7 +250,9 @@ export function ReviewsLeaderboard({
         <section className="grid min-w-0 gap-4 rounded-[var(--radius-lg)] border border-border bg-surface p-4 shadow-raised md:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)] md:items-center">
           <div className="min-w-0">
             <p className="eyebrow">
-              {singleMonth ? `${periodLabel} · full month` : `${periodLabel} · ${periodSpan}`}
+              {singleMonth
+                ? `${periodLabel} · ${view.closing ? closingLabel(view.closing) : "full month"}`
+                : `${periodLabel} · ${periodSpan}`}
               {period === "ytd" ? ", to date" : ""}
             </p>
             <p className="mt-1.5 flex flex-wrap items-baseline gap-x-2.5 gap-y-1">
@@ -475,6 +478,10 @@ export function ReviewsLeaderboard({
           across the salons that are counting.
           {view.beforeCounting
             ? ` For a salon that had not started counting for all of ${periodSpan}, the figure is the 3–5★ reviews Google dates to that month.`
+            : ""}
+          {/* GOOGLE_REVIEWS_CLOSE_BUFFER_ENABLED only: absent with it off, and once the month is final. */}
+          {view.closing
+            ? ` ${periodSpan} is not final yet: Google can still remove a review counted in it until the closing sync has run, so these figures can still change.`
             : ""}
           {view.removedAfterClose && Object.values(view.removedAfterClose).some((count) => count > 0)
             ? ` “Removed by Google after” counts reviews counted in ${periodSpan} that Google removed after the month ended; the figure is after those removals.`

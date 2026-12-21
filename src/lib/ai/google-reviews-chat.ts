@@ -10,6 +10,7 @@ import {
   type ReviewGoalContext,
 } from "@/lib/reviews/goal";
 import { monthEndLabel } from "@/lib/reviews/closed-month-changes";
+import { closingNote } from "@/lib/reviews/close-buffer";
 import { formatProgressMonth, type MonthlyProgress } from "@/lib/reviews/monthly-progress";
 import { formatMonthsWindow, formatWeekRange } from "@/lib/reviews/reporting-week";
 import { GOOGLE_REVIEW_LOCATIONS } from "@/lib/reviews/store-codes";
@@ -72,6 +73,18 @@ const MONTHS_PERIOD = new RegExp(
 
 export function asksForMonthlyPeriods(question: string): boolean {
   return MONTHS_PERIOD.test(question);
+}
+
+/** "is it final yet", "are the numbers closed", "month end close": a question about whether a month's figure is final. */
+const MONTH_FINAL = /\b(?:final(?:i[sz]ed)?|closing|closed|month[- ]end|end of (?:the )?month)\b/i;
+
+/**
+ * GOOGLE_REVIEWS_CLOSE_BUFFER_ENABLED only: the month figures are read for a turn that asks for monthly periods, or
+ * asks whether a month is final ("are the google review numbers final yet?"), so the closing status reaches the model.
+ * Off, exactly `asksForMonthlyPeriods`.
+ */
+export function asksForMonthlyFigures(question: string, closeBuffer: boolean): boolean {
+  return asksForMonthlyPeriods(question) || (closeBuffer && MONTH_FINAL.test(question));
 }
 
 /** A review of a person or a document, not a Google review. */
@@ -341,6 +354,10 @@ const MONTHS_RULES = [
 const REMOVED_AFTER_CLOSE_RULE =
   "- A closed month's figure is after Google's removals. When giving one, say so, and where reviews counted in that month were removed by Google after it ended, say how many (so a figure seen earlier, in a screenshot or on another day, may have been higher).";
 
+/** GOOGLE_REVIEWS_CLOSE_BUFFER_ENABLED (Dec 2026): what to say with a closing month's figure. */
+const CLOSING_RULE =
+  "- A month written here as CLOSING is not final: its figure can still change until the closing sync has run. Asked whether it is final, say it is not yet, and when it becomes final, as written; never call it final or settled.";
+
 export function formatReviewMonthsSection(input: {
   readonly progress: MonthlyProgress;
   /** The page's rows, already narrowed to any salon the question names. */
@@ -363,6 +380,9 @@ export function formatReviewMonthsSection(input: {
     `Months run on the Google Reviews page's month-by-month table, Central time. L3 = last 3 full months (${span(progress.l3Months)}). L6 = last 6 full months (${span(progress.l6Months)}). YTD = ${span(progress.ytdMonths)} through today, the current month (${monthName(progress.currentMonth)}) included so far.`,
     `Months shown, oldest first: ${progress.months.map(monthName).join(", ")}.`,
   ];
+  /* GOOGLE_REVIEWS_CLOSE_BUFFER_ENABLED only (absent with it off, and once the month is final). */
+  const closing = progress.closing;
+  if (closing) lines.push(closingNote(closing, monthName(closing.month)));
   if (rows.length === 0) {
     lines.push("", "No month-by-month figures are held for these salons.", "", MONTHS_RULES);
     return lines.join("\n");
@@ -381,7 +401,7 @@ export function formatReviewMonthsSection(input: {
     const location = input.locations.find((entry) => entry.storeCode === row.storeCode)!;
     const own = input.ownStoreCodes.has(row.storeCode) ? ", this manager's salon" : "";
     const months = progress.months
-      .map((month, i) => `${monthName(month)} ${row.months[i]}${row.beforeCounting[i] ? "*" : ""}`)
+      .map((month, i) => `${monthName(month)} ${row.months[i]}${row.beforeCounting[i] ? "*" : ""}${month === closing?.month ? " (closing, not final)" : ""}`)
       .join(", ");
     lines.push(`- ${salonLabel(location)} (store ${row.storeCode}${own}): L3 ${row.l3}, L6 ${row.l6}, YTD ${row.ytd}. By month: ${months}.`);
   }
@@ -417,9 +437,9 @@ export function formatReviewMonthsSection(input: {
         .map(({ month, count }) => `${monthName(month)}: ${count} removed by Google after ${monthEndLabel(month)}`);
       lines.push(`- ${salonLabel(location)} (store ${row.storeCode}): ${removed.length > 0 ? removed.join("; ") : "none"}.`);
     }
-    return [...lines, "", MONTHS_RULES, REMOVED_AFTER_CLOSE_RULE].join("\n");
+    return [...lines, "", MONTHS_RULES, REMOVED_AFTER_CLOSE_RULE, ...(closing ? [CLOSING_RULE] : [])].join("\n");
   }
-  return [...lines, "", MONTHS_RULES].join("\n");
+  return [...lines, "", MONTHS_RULES, ...(closing ? [CLOSING_RULE] : [])].join("\n");
 }
 
 function nextMonth(month: string): string {

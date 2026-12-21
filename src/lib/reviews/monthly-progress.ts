@@ -2,6 +2,7 @@ import { lastFullMonthsWindow, recentWeekStarts, weekStartOf, yearStart } from "
 import { reviewDateOf } from "./timeline";
 import { googleReviewsToday, GOOGLE_REVIEWS_TIMEZONE } from "./timezone";
 import { removedAfterCloseByStore, type RemovedCountedRow } from "./closed-month-changes";
+import type { CloseBuffer, ClosingMonth } from "./close-buffer";
 
 /**
  * ============================================================================
@@ -80,6 +81,11 @@ export interface MonthlyProgress {
   ytdMonths: string[];
   /** The last `WEEKS_SHOWN` week-start dates, oldest first, ending with the current, partial week. */
   weekStarts?: string[];
+  /**
+   * GOOGLE_REVIEWS_CLOSE_BUFFER_ENABLED only (absent with it off, and once the month before is final): the month
+   * before the current one is closing, "Closing — final on Dec 3" (`close-buffer.ts`).
+   */
+  closing?: ClosingMonth;
   /** One row per store code that was asked for, in the order given. */
   rows: MonthlyProgressRow[];
   /** Every row added up. */
@@ -166,6 +172,8 @@ export function monthlyProgress(
   } = { posted: [], countingFrom: new Map() },
   /** GOOGLE_REVIEWS_CLOSED_MONTH_CHANGES_ENABLED only: counted reviews Google removed. Absent, no row carries `removedAfterClose`. */
   closedMonthChanges?: { removed: readonly RemovedCountedRow[] },
+  /** GOOGLE_REVIEWS_CLOSE_BUFFER_ENABLED only: the buffer's days and the closing month. Absent, all is as before. */
+  closeBuffer?: CloseBuffer,
 ): MonthlyProgress {
   const months = monthsBetween(monthlyProgressStart(today), today);
   const currentMonth = months[months.length - 1];
@@ -241,6 +249,7 @@ export function monthlyProgress(
       months,
       currentMonth,
       new Map(rowsOut.map((row) => [row.storeCode, row.beforeCounting])),
+      closeBuffer?.days,
     );
     for (const row of rowsOut) row.removedAfterClose = removed.get(row.storeCode)!;
     for (const row of rowsOut) row.removedByGoogle = months.map(() => 0);
@@ -262,6 +271,10 @@ export function monthlyProgress(
     l6Months,
     ytdMonths,
     weekStarts,
+    /* Only a month on screen: the one before the current month. */
+    ...(closeBuffer?.closing && index.has(closeBuffer.closing.month) && closeBuffer.closing.month !== currentMonth
+      ? { closing: closeBuffer.closing }
+      : {}),
     rows: rowsOut,
     total,
   };

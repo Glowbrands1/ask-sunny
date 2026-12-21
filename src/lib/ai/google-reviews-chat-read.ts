@@ -1,17 +1,19 @@
 import "server-only";
 
+import { googleReviewsCloseBufferEnabled } from "@/lib/config/chat-quality-flags";
 import { supabaseReadiness } from "@/lib/config/server-env";
 import { hasPermission, activePermissionMatrix } from "@/lib/permissions";
 import { reportingScopeOf } from "@/lib/reporting/scope/authorized-salons";
 import { EMPTY_REVIEW_FILTERS } from "@/lib/reviews/filters";
 import { monthlyProgress } from "@/lib/reviews/monthly-progress";
 import { readClosedMonthChanges } from "@/lib/reviews/closed-month-changes-read";
+import { readCloseBuffer } from "@/lib/reviews/close-buffer-read";
 import { loadMonthlyProgressRows, loadReviewFeed, loadReviewsSnapshot } from "@/lib/reviews/queries";
 import type { AccessScope, Role } from "@/types";
 
 import { storeCodesForSalonNumbers } from "./chat-data-plan";
 import {
-  asksForMonthlyPeriods,
+  asksForMonthlyFigures,
   formatGoogleReviewsBlock,
   formatReviewMonthsSection,
   formatReviewWeeksSection,
@@ -65,15 +67,16 @@ async function readMonthsSection(
   own: ReadonlySet<string>,
   today: string,
 ): Promise<string | null> {
-  if (!asksForMonthlyPeriods(question) || locations.length === 0) return null;
+  if (!asksForMonthlyFigures(question, googleReviewsCloseBufferEnabled()) || locations.length === 0) return null;
   try {
-    const [rows, closedMonthChanges] = await Promise.all([loadMonthlyProgressRows(today), readClosedMonthChanges(today)]);
+    const [rows, closedMonthChanges, closeBuffer] = await Promise.all([loadMonthlyProgressRows(today), readClosedMonthChanges(today), readCloseBuffer(today)]);
     const progress = monthlyProgress(
       rows.counted,
       locations.map((location) => location.storeCode),
       today,
       { posted: rows.posted, countingFrom: rows.countingFrom },
       closedMonthChanges,
+      closeBuffer,
     );
     return formatReviewMonthsSection({ progress, locations, ownStoreCodes: own });
   } catch {

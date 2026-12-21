@@ -3,7 +3,7 @@ import { MANAGER_RESOURCES_ENABLED } from "@/config/manager-resources";
 import { coachingCardPrepRule, coachingHowToRule } from "@/lib/ai/coaching-how-to";
 import { POLICY_MANUAL_SIGNED_LABEL } from "@/lib/forms/prior-actions";
 import { msbMonthYearAskedEnabled } from "@/lib/forms/msb-month-year";
-import { blankTemplatePreviewEnabled, followUpDateRequiredEnabled, formDateIsTodayEnabled, latestIncidentDateEnabled, nonSalonEmployeeNoLocationEnabled, readVerbNotCreateEnabled, terminationIntakeEnabled } from "@/lib/config/chat-quality-flags";
+import { blankTemplatePreviewEnabled, followUpDateRequiredEnabled, googleReviewsCloseBufferEnabled, formDateIsTodayEnabled, latestIncidentDateEnabled, nonSalonEmployeeNoLocationEnabled, readVerbNotCreateEnabled, terminationIntakeEnabled } from "@/lib/config/chat-quality-flags";
 
 import { appConfig, capitalized, type AppConfig } from "./app-config";
 
@@ -353,6 +353,10 @@ export function buildRulesBook(config: AppConfig): readonly RulesSection[] {
     title: "Business data (reviews, stats, reports)",
     rules: [
       "Google review figures come only from read_reviews" + (content.statsReports ? "; " + content.statsReports + " figures only from read_stats" : "") + ". Give only the figures they return, with the period and " + place + " each is for, and never estimate one. L3 and L6 are the last 3 and 6 FULL months (never the current partial month); YTD is Jan 1 through today; all three come from read_reviews (pass period), never worked out by hand.",
+      /* GOOGLE_REVIEWS_CLOSE_BUFFER_ENABLED (managers, 11 and 18 Dec 2026: "a 1–2 day buffer / month-end close sync"). Off, the book is as before. */
+      googleReviewsCloseBufferEnabled()
+        ? "A month read_reviews returns as months.closing is not final: say its label (\"Closing — final on <day>\", or final once the closing sync runs) with its figure and that the figure can still change; asked whether it is final, say not yet and when. Never call a closing month final."
+        : null,
       /* The pages the AI can read, from the app's page list (board f039; `src/config/ai-readable-pages.ts`). */
       ...(readablePagesLine(config.readablePages) ? [readablePagesLine(config.readablePages)!] : []),
       "A global admin's question about all " + places + " is answered for all " + places + ": never ask them which " + place + ".",
