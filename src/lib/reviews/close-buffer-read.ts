@@ -59,7 +59,11 @@ async function readClosingRuns(closesAt: string): Promise<{ runs: CloseSyncRun[]
       .select("started_at,mode,summary")
       .eq("mode", "live")
       .gte("started_at", closesAt)
-      .order("started_at", { ascending: true })
+      /*
+       * The newest 500: coverage is put together from any runs since the instant, so the latest ones are what can
+       * still complete it. Oldest-first stopped seeing new runs about 21 days in (Codex review, 21 Dec 2026).
+       */
+      .order("started_at", { ascending: false })
       .limit(500),
     db
       .from("google_review_locations")
@@ -86,9 +90,10 @@ function summaryLocations(summary: unknown): CloseSyncRun["locations"] {
   const locations = (summary as { locations?: unknown } | null)?.locations;
   if (!Array.isArray(locations)) return [];
   return locations.flatMap((entry) => {
-    const location = entry as { storeCode?: unknown; status?: unknown; complete?: unknown };
+    const location = entry as { storeCode?: unknown; status?: unknown; complete?: unknown; removedFromGoogle?: { refused?: unknown } | null };
+    const refused = location.removedFromGoogle?.refused;
     return typeof location.storeCode === "string"
-      ? [{ storeCode: location.storeCode, status: String(location.status), complete: location.complete === true }]
+      ? [{ storeCode: location.storeCode, status: String(location.status), complete: location.complete === true, removalsRefused: typeof refused === "string" && refused.length > 0 }]
       : [];
   });
 }

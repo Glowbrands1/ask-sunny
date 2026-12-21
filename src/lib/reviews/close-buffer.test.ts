@@ -151,6 +151,14 @@ describe("closingSyncCovered: a complete read of every listing at or after the c
   it("no listing to read is not covered", () => {
     expect(closingSyncCovered(closesAt, [run("2026-12-03T06:45:00Z", [ok("140")])], [])).toEqual({ covered: false, missing: [] });
   });
+
+  it("a complete read whose removals were refused (the cap) does not close the month (Codex review, 21 Dec 2026)", () => {
+    const refusedRead = { ...ok("140"), removalsRefused: true };
+    expect(closingSyncCovered(closesAt, [run("2026-12-03T06:45:00Z", [refusedRead, ok("143")])], ["140", "143"])).toEqual({ covered: false, missing: ["140"] });
+    expect(
+      closingSyncCovered(closesAt, [run("2026-12-03T06:45:00Z", [refusedRead, ok("143")]), run("2026-12-03T07:45:00Z", [ok("140")])], ["140", "143"]),
+    ).toEqual({ covered: true, missing: [] });
+  });
 });
 
 describe("closingSyncScope: the cron reads the listings still to read while the month awaits its closing sync", () => {

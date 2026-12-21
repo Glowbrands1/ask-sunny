@@ -72,6 +72,11 @@ export interface CloseSyncRunLocation {
   status: string;
   /** Every page read and Google's own total not larger than what was read. */
   complete: boolean;
+  /**
+   * The read found reviews Google no longer shows but marked none removed (`removalPlan`'s cap, `refused`): the
+   * month's figure may still count them, so the read does not close the month (Codex review, 21 Dec 2026).
+   */
+  removalsRefused?: boolean;
 }
 
 /** A sync run, as the close buffer reads it. */
@@ -98,7 +103,7 @@ export function closingSyncCovered(
   for (const run of runs) {
     if (run.mode !== "live" || !(Date.parse(run.startedAt) >= from)) continue;
     for (const location of run.locations) {
-      if (location.status === "ok" && location.complete) read.add(location.storeCode);
+      if (location.status === "ok" && location.complete && location.removalsRefused !== true) read.add(location.storeCode);
     }
   }
   const missing = listings.filter((code) => !read.has(code));
