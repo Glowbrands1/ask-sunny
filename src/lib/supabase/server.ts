@@ -4,6 +4,8 @@ import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 
 import { requireEnv, supabaseSecretKey } from "@/lib/config/server-env";
 
+import { retryRefusedFetch } from "./retry-refused-fetch";
+
 /**
  * SERVER-SIDE SUPABASE CLIENTS.
  *
@@ -39,6 +41,7 @@ export function getSupabaseAdmin(): SupabaseClient {
       persistSession: false,
       detectSessionInUrl: false,
     },
+    global: { fetch: retryRefusedFetch() },
   });
 
   return adminClient;

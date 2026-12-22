@@ -13,6 +13,7 @@ vi.mock("./alerts-store", async (original) => ({
 }));
 
 const { notifyOps, opsAlertEmails, opsAlertBody, OPS_ALERT_KIND, OPS_ALERT_EMAILS_ENV } = await import("./alerts");
+const { OPS_ALERT_DISCORD_ENV, discordWebhookUrl } = await import("./discord");
 const { freshOpsState, opsAlertLines } = await import("./test-support");
 
 const EVENT = { kind: "woven_access_apply_aborted", title: "Woven access: the apply run was stopped", detail: "Guard terminations_exceed_threshold.", href: "/admin/employees/woven" };
@@ -23,10 +24,12 @@ beforeEach(() => {
   Object.assign(ops, freshOpsState());
   errors = vi.spyOn(console, "error").mockImplementation(() => undefined);
   delete process.env[OPS_ALERT_EMAILS_ENV];
+  delete process.env[OPS_ALERT_DISCORD_ENV];
 });
 afterEach(() => {
   errors.mockRestore();
   delete process.env[OPS_ALERT_EMAILS_ENV];
+  delete process.env[OPS_ALERT_DISCORD_ENV];
 });
 
 describe("notifyOps", () => {
@@ -93,5 +96,53 @@ describe("notifyOps", () => {
       "b@example.test",
     ]);
     expect(opsAlertBody({ kind: "k", detail: " x " })).toBe("x (k)");
+  });
+});
+
+/** Pau, 22 Dec 2026: "why isnt this in discord alert", "can we add a discord alert to that". */
+describe("notifyOps in Discord", () => {
+  const HOOK = "https://discord.com/api/webhooks/123/not-a-real-token";
+  const post = vi.fn<(url: string, init: { body: string }) => Promise<Response>>(async () => new Response(null, { status: 204 }));
+  beforeEach(() => {
+    post.mockClear();
+    vi.stubGlobal("fetch", post);
+    process.env[OPS_ALERT_DISCORD_ENV] = HOOK;
+  });
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("posts the alert even when no account is named for the bell, and pings nobody", async () => {
+    expect(await notifyOps(EVENT, T0)).toEqual({ bells: 0, skipped: "not_configured", discord: "sent" });
+    expect(post.mock.calls[0]![0]).toBe(HOOK);
+    const sent = JSON.parse(post.mock.calls[0]![1].body);
+    expect(sent.embeds[0]).toMatchObject({ title: expect.stringContaining(EVENT.title), description: EVENT.detail });
+    expect(sent.allowed_mentions).toEqual({ parse: [] });
+  });
+
+  it("the same failure posts once in 24 hours", async () => {
+    ops.clock = T0.toISOString();
+    await notifyOps(EVENT, T0);
+    expect((await notifyOps(EVENT, new Date(T0.getTime() + 3600_000))).discord).toBe("already_sent");
+    expect((await notifyOps(EVENT, new Date(T0.getTime() + 25 * 3600_000))).discord).toBe("sent");
+    expect(post).toHaveBeenCalledTimes(2);
+  });
+
+  it("still posts when the database cannot be written, and still rings the bell when Discord is down", async () => {
+    ops.failInsert = true;
+    expect((await notifyOps(EVENT, T0)).discord).toBe("sent");
+    ops.failInsert = false;
+    process.env[OPS_ALERT_EMAILS_ENV] = "ops.owner@example.test";
+    post.mockRejectedValueOnce(new Error(`could not reach ${HOOK}`));
+    expect(await notifyOps(EVENT, T0)).toEqual({ bells: 1, discord: "failed" });
+    // The address is a secret: it is never logged.
+    expect(JSON.stringify(errors.mock.calls)).not.toContain("not-a-real-token");
+  });
+
+  it("posts only to a Discord webhook address", async () => {
+    for (const value of ["", "https://example.test/api/webhooks/1/x", "http://discord.com/api/webhooks/1/x", "https://discord.com.example.test/api/webhooks/1/x", "nonsense"]) {
+      expect(discordWebhookUrl({ [OPS_ALERT_DISCORD_ENV]: value }), value).toBeNull();
+    }
+    process.env[OPS_ALERT_DISCORD_ENV] = "https://example.test/hook";
+    expect(await notifyOps(EVENT, T0)).toEqual({ bells: 0, skipped: "not_configured" });
+    expect(post).not.toHaveBeenCalled();
   });
 });
