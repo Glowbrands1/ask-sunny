@@ -240,6 +240,8 @@ async function everyoneTurn(input: TurnInput): Promise<AskResponse | null> {
    * turn. A draft left empty by an earlier failure is filled on the retry, never listed as already made.
    */
   const failed: string[] = [];
+  /* Made, but its record lines (name, date, salon) did not save (silent-failure check, 15 Dec 2026): said by name. */
+  const incomplete: string[] = [];
   for (const person of chosen) {
     try {
       const filled = await draftFor(person);
@@ -267,6 +269,7 @@ async function everyoneTurn(input: TurnInput): Promise<AskResponse | null> {
     input.onCreated?.();
     const written = await copyFormContent({ source, target, actorId: actor.id });
     if (Object.keys(written.values).length === 0 && Object.keys(written.checked).length === 0) throw new Error("the Details could not be written on its draft");
+    if (created.incomplete?.length) incomplete.push(`**${displayName(person)}**`);
     return "made";
   }
   const lines = [
@@ -276,6 +279,7 @@ async function everyoneTurn(input: TurnInput): Promise<AskResponse | null> {
     ...(failed.length > 0
       ? [`Not made: ${failed.join(", ")}. ${RETRY_MARK}; the drafts already made are kept, not made twice.`]
       : []),
+    ...(incomplete.length > 0 ? [`Check these drafts: some details (like the name or date) didn't save, so fill in anything missing: ${incomplete.join(", ")}.`] : []),
     ...(already.length > 0 ? [`Already made from this draft earlier, left as they are: ${already.join(", ")}.`] : []),
     "They are drafts in Form Monitoring — none is finalized. Open each one to check it reads right for that person, pronouns included, before you finalize it.",
   ];

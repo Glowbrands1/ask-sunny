@@ -1093,7 +1093,12 @@ export function ChatScreen() {
                     key={message.id}
                     message={message}
                     conversation={messages}
-                    onSuggestion={(value) => void send(value)}
+                    onSuggestion={(value) => {
+                      /* While an answer is in flight `send` refuses the turn; said back so a card change is not lost (15 Dec 2026). */
+                      if (busy) return false;
+                      void send(value);
+                      return true;
+                    }}
                     onChooseForm={chooseSuggestedForm}
                     consumePickerChoice={() => consumeAutoDraft(message.id)}
                     onRetry={(question) => void send(question)}

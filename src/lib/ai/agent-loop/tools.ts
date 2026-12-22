@@ -112,6 +112,7 @@ import { adviceNotForm } from "@/lib/ai/agent-loop/advice-not-form";
 import { formAskedOutsideLibrary, formsYouCanCreate } from "@/lib/ai/agent-loop/form-not-in-library";
 import { accountKey, personKey, replyTurns, type CardRecord, type ExitOfferRecord, type NameQuestionRecord, type PersonAskedRecord, type SameIncidentRecord, type TurnRecord } from "@/lib/ai/agent-loop/card-record";
 import { priorFormsUncheckedLine, withHr } from "@/lib/forms/prior-forms-lines";
+import { withSaveRetry } from "@/lib/forms/save-retry";
 
 /**
  * ============================================================================
@@ -3530,6 +3531,30 @@ function priorsReadFailed(step: string, error: unknown): null {
   return null;
 }
 
+/**
+ * Port from Ask Bubbles (`formsOnFileRows`; silent-failure fix, 15 Dec 2026): every Form Monitoring read of this file by
+ * name that used to turn a failed read into an empty list unlogged. The rows, or null when the read failed (logged as
+ * `agent_loop.prior_forms_read_failed`, with the reader). This manager's forms with HR and the exit forms on file refuse
+ * the card on null (`forms_unchecked`); the edit-asked check and the salons of the forms on file keep their empty
+ * fallback, now logged.
+ */
+async function formsOnFileRows(actor: FormsActor, nameWords: readonly string[], reader: string): Promise<Awaited<ReturnType<typeof listInstances>> | null> {
+  try {
+    // Tried again on a passing failure (`save-retry.ts`, Pau 16 Dec 2026); null only when every try failed.
+    return await withSaveRetry(() => listInstances(200, { ...instanceListFilterFor(actor), employeeNameWords: [...nameWords] }));
+  } catch (error) {
+    console.error(JSON.stringify({ event: "agent_loop.prior_forms_read_failed", level: "error", reader, reason: error instanceof Error ? error.message : String(error) }));
+    return null;
+  }
+}
+
+/** The reply's line when the forms on file could not be read for a card's duplicate check (`forms_unchecked`). */
+export function formsUncheckedLine(name: string, formName: string, waitingForHr: boolean): string {
+  return waitingForHr
+    ? `I couldn't check whether ${name} already has a ${formName} waiting for HR, so I haven't made the card yet. Please ask me again in a moment, or tell me if you want a new one anyway.`
+    : `I couldn't check whether ${name} already has a ${formName} on file, so I haven't made the card yet. Please ask me again in a moment, or tell me if you want a new one anyway.`;
+}
+
 async function finalizedPriorsOnFile(context: ToolContext, person: RosterEmployee, roster: readonly RosterEmployee[], today: string, before: string | null = null): Promise<PriorsOnFileRead> {
   let unavailable = false;
   const actor = await turnFormsActor(context).catch((error: unknown) => {
@@ -3679,12 +3704,19 @@ export interface FormWithHr {
   policy: string | null;
 }
 
-async function ownFormsWithHr(context: ToolContext, names: readonly string[]): Promise<FormWithHr[]> {
+/**
+ * This manager's own forms with HR for this person. Null when Form Monitoring could not be read (logged): it is then not
+ * known whether the same form is already with HR, and propose_form does not make the card as if none were
+ * (`forms_unchecked`; silent-failure fix, 15 Dec 2026).
+ */
+export async function ownFormsWithHr(context: ToolContext, names: readonly string[]): Promise<FormWithHr[] | null> {
   const actor = await turnFormsActor(context).catch(() => undefined);
   if (!actor || names.length === 0) return [];
   const { isCreatorOrSender } = await import("@/lib/forms/hr-approval-rules");
   const nameWords = [...new Set(names.flatMap(candidateNameWords))];
-  const listed = visibleInstances(actor, await listInstances(200, { ...instanceListFilterFor(actor), employeeNameWords: nameWords }).catch(() => []));
+  const read = await formsOnFileRows(actor, nameWords, "forms_with_hr");
+  if (read === null) return null;
+  const listed = visibleInstances(actor, read);
   const rows = listed
     .filter((row) => row.status === "draft" && (row.hrApprovalState === "pending" || row.hrApprovalState === "changes_requested"))
     .filter((row) => isCreatorOrSender({ id: context.actor.subject }, row) && names.some((full) => samePerson(full, row.employeeName)))
@@ -3817,7 +3849,7 @@ async function editAskedFormsOnFile(context: ToolContext, effects: ToolEffects, 
   if (!actor) return null;
   const names = fullNamesOf(person);
   const nameWords = [...new Set(names.flatMap(candidateNameWords))];
-  const onFile = visibleInstances(actor, await listInstances(200, { ...instanceListFilterFor(actor), employeeNameWords: nameWords }).catch(() => []))
+  const onFile = visibleInstances(actor, (await formsOnFileRows(actor, nameWords, "edit_asked")) ?? [])
     .filter((row) => row.templateKey === template.key && (names.some((full) => samePerson(full, row.employeeName)) || sameRosterPerson(row.employeeName, displayName(person), roster)));
   if (onFile.length === 0) return null;
   const cardForm = shown.templateName ?? "card";
@@ -3941,12 +3973,15 @@ export const exitOnFileMark = (formName: string): string => `already has a ${for
  * as find_past_forms reads forms on file (`chatFormsActor`, `instanceListFilterFor`, `visibleInstances`), only this
  * person's (`samePerson`), never a revised one. Empty when Form Monitoring cannot be read for this manager.
  */
-async function exitFormsOnFile(context: ToolContext, name: string, exitKey: string): Promise<{ status: string; date: string; salon: string | null }[]> {
+export async function exitFormsOnFile(context: ToolContext, name: string, exitKey: string): Promise<{ status: string; date: string; salon: string | null }[] | null> {
   const actor = await turnFormsActor(context).catch(() => null);
   if (!actor) return [];
   const nameWords = candidateNameWords(name);
   if (nameWords.length === 0) return [];
-  const rows = visibleInstances(actor, await listInstances(200, { ...instanceListFilterFor(actor), employeeNameWords: nameWords }).catch(() => []));
+  /* Silent-failure fix (15 Dec 2026): a failed read is null (logged), never "none on file"; propose_form says it could not check. */
+  const read = await formsOnFileRows(actor, nameWords, "exit_forms");
+  if (read === null) return null;
+  const rows = visibleInstances(actor, read);
   const mdy = (iso: string) => (/^(\d{4})-(\d{2})-(\d{2})$/.exec(iso) ? `${iso.slice(5, 7)}/${iso.slice(8, 10)}/${iso.slice(0, 4)}` : iso);
   return rows
     .filter((row) => row.templateKey === exitKey && row.status !== "revised" && samePerson(row.employeeName, name))
@@ -3963,7 +3998,7 @@ async function formsOnFileSalons(context: ToolContext, name: string): Promise<{ 
   if (!actor) return [];
   const nameWords = candidateNameWords(name);
   if (nameWords.length === 0) return [];
-  const rows = visibleInstances(actor, await listInstances(200, { ...instanceListFilterFor(actor), employeeNameWords: nameWords }).catch(() => []));
+  const rows = visibleInstances(actor, (await formsOnFileRows(actor, nameWords, "forms_on_file_salons")) ?? []);
   const found = new Map<string, string>();
   for (const row of rows) {
     if (row.status === "revised" || !row.locationId || !samePerson(row.employeeName, name)) continue;
@@ -6408,6 +6443,19 @@ export async function proposeForm(
     const askedBefore = typeof lastReply?.content === "string" && lastReply.content.includes(exitOnFileMark(formName));
     if (!sameExitOnScreen && !askedBefore) {
       const onFile = await exitFormsOnFile(context, employee.name, template.key);
+      /*
+       * THE EXIT FORMS ON FILE COULD NOT BE READ (silent-failure fix, 15 Dec 2026): a failed read used to read as none on
+       * file, so a second exit form could be made. The card is not made; the reply says it could not check. Its line holds
+       * the app's own on-file words (`exitOnFileMark`), so the manager's answer next turn decides, as after the on-file ask.
+       */
+      if (onFile === null) {
+        const ask = formsUncheckedLine(employee.name.trim().split(/\s+/)[0] || employee.name, formName, false);
+        effects.replyMustAsk = ask;
+        return {
+          reason_code: "forms_unchecked", error: `The forms on file could not be read just now, so it is not known whether ${employee.name} already has a ${formName} on file. No card was made. Say so and end your reply with ask_exactly, exactly; never say there is none on file. Only if the manager then says to start a new one, propose_form again.`,
+          ask_exactly: ask,
+        };
+      }
       if (onFile.length > 0) {
         const first = employee.name.trim().split(/\s+/)[0] || employee.name;
         const listed = onFile.map((form) => `${form.status} ${form.date}${form.salon ? ` at ${form.salon}` : ""}`).join("; ");
@@ -6814,7 +6862,7 @@ export async function proposeForm(
    * HR for this person is said in one line (`with_hr`), and the card goes on.
    */
   const withHr = await ownFormsWithHr(context, [card.employeeName ?? employee.name, ...(employee.id && read.kind === "read" ? fullNamesOf(read.roster.find((row) => row.id === employee.id) ?? { firstName: "", lastName: "", preferredFirstName: null }).filter((full) => full.trim() !== "") : [])].filter((name): name is string => Boolean(name && name.trim())));
-  const sameWithHr = withHr.find((form) => form.templateKey === template.key && (exitForm || (card.formDate !== null && card.formDate !== undefined && form.date === card.formDate)));
+  const sameWithHr = (withHr ?? []).find((form) => form.templateKey === template.key && (exitForm || (card.formDate !== null && card.formDate !== undefined && form.date === card.formDate)));
   if (sameWithHr && !asksNewForm) {
     // Opened as open_form opens a draft: this manager's own form, so no forms-on-file ask is needed to show it to them.
     effects.formOpened = { instanceId: sameWithHr.instanceId, templateName: sameWithHr.form, revisesInstanceId: null };
@@ -6828,7 +6876,7 @@ export async function proposeForm(
       note: "This is the same form the manager already sent to HR, now open on their screen to edit (edit_form changes it; HR sees the changes). No new card was made: propose one only if the manager asks for another form.",
     };
   }
-  const otherWithHr = withHr.filter((form) => form !== sameWithHr);
+  const otherWithHr = (withHr ?? []).filter((form) => form !== sameWithHr);
   /*
    * EARLIER CARD (PR 2; replaces run.ts's bold-name match and EARLIER_CARD_STAYS line): the latest earlier card in this
    * chat, by the server's record, was another person's. Compared by roster id (by name only when either has none). It
@@ -6874,6 +6922,8 @@ export async function proposeForm(
   const separateStated = answerEvidence(context, input.separate_incident_evidence, "request", evidencePerson, { requestTurnIds }).ok;
   const sameDayPerson = employee.id && read.kind === "read" ? read.roster.find((row) => row.id === employee.id) ?? null : null;
   const sameDayDate = card.formDate ?? null;
+  /* Silent-failure fix (15 Dec 2026): the same-incident check read the forms on file for this card (`forms_unchecked` below). */
+  let sameIncidentRead = false;
   if (sameDayKinds.has(template.key) && sameDayDate && sameDayPerson && !onScreenSameDay && !separateStated) {
     const onFile = await sameDayFormsOnFile(context, sameDayPerson, read.kind === "read" ? read.roster : [], template.key, sameDayDate, template.requiredPermission);
     /*
@@ -6888,6 +6938,7 @@ export async function proposeForm(
         ask_exactly: ask,
       };
     }
+    sameIncidentRead = true;
     if (onFile.length > 0) {
       /* SAME_INCIDENT_CREATOR_READ_ENABLED: a manager who may not open Form Monitoring is never offered to open the form. */
       const creatorRead = (await import("@/lib/config/chat-quality-flags")).sameIncidentCreatorReadEnabled();
@@ -6901,6 +6952,22 @@ export async function proposeForm(
         ask_exactly: ask,
       };
     }
+  }
+  /*
+   * THIS MANAGER'S FORMS WITH HR COULD NOT BE READ (silent-failure fix, 15 Dec 2026): it is not known whether this same
+   * form is already with HR (`ownFormsWithHr` above), so the card is not made as if none were. Only where that check
+   * applies (an exit, or a card with its date) and nothing else settled it: the same-incident check above read this
+   * person's forms of this kind for this date (held drafts included), the manager stated a separate incident or asked for
+   * another form (new_form_evidence), or this card was already on screen for that date.
+   */
+  if (withHr === null && !asksNewForm && !sameIncidentRead && !separateStated && !onScreenSameDay && (exitForm || (card.formDate !== null && card.formDate !== undefined))) {
+    const formName = card.templateName ?? template.name;
+    const ask = formsUncheckedLine(replyNameFor(card.employeeName ?? employee.name, read.kind === "read" ? read.roster : [], extractEmployeeNames(managerTurns(context)), employee.id ?? null), formName, true);
+    effects.replyMustAsk = ask;
+    return {
+      reason_code: "forms_unchecked", error: `This manager's forms with HR could not be read just now, so it is not known whether ${employee.name} already has this ${formName} waiting for HR. The card was not made. Say so and end your reply with ask_exactly, exactly; never say there is none with HR. If the manager says they want a new one anyway, propose the card again with new_form_evidence (their words).`,
+      ask_exactly: ask,
+    };
   }
   /*
    * The date the manager said is a separate incident (this turn's words, or the same card on screen that carried it), for
@@ -7581,12 +7648,12 @@ export async function editForm(
         const heldReason = "This form is waiting for HR approval, so only the manager who made it, whoever sent it, and HR can change it until HR decides. Nothing was written. Tell the manager it is with HR.";
         return { reason_code: "held_for_hr", error: heldReason };
       }
-      const valuesBefore = JSON.stringify(held.values.map((row) => [row.fieldKey, row.value, row.checked]));
+      const { heldValuesKey, recordHrEditAfterChatEdit } = await import("./hr-edit-record");
+      const valuesBefore = heldValuesKey(held.values);
+      const formUpdateBefore = JSON.stringify(effects.formUpdate ?? null);
       const result = await scoped.withHrEditScope(id, () => editForm(context, effects, input));
-      const after = await instances.loadInstance(id).catch(() => null);
-      if (after && JSON.stringify(after.values.map((row) => [row.fieldKey, row.value, row.checked])) !== valuesBefore) {
-        await approvals.recordHrEdit(id, formsActor);
-      }
+      /* Silent-failure fix (15 Dec 2026): a failed re-read is logged and decided from what the edit reports it wrote (`hr-edit-record.ts`). */
+      await recordHrEditAfterChatEdit({ instanceId: id, valuesBefore, formUpdateBefore, formUpdate: effects.formUpdate, result, reread: () => instances.loadInstance(id), record: () => approvals.recordHrEdit(id, formsActor) });
       return result;
     }
   }

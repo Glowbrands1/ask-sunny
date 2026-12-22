@@ -136,3 +136,21 @@ describe("flag on", () => {
     expect(screen.queryByRole("button", { name: /change something/i })).toBeNull();
   });
 });
+
+describe("silent-failure check (15 Dec 2026): a change pressed while an answer is still coming", () => {
+  it("is not dropped: the panel stays open with the change and says to wait", async () => {
+    const onSend = vi.fn(() => false);
+    render(<CardChangePanel proposal={proposal()} created={false} conversation={[]} placeLabel="Salon" onSend={onSend} />);
+    await userEvent.click(screen.getByRole("button", { name: /change something/i }));
+    await userEvent.selectOptions(screen.getByLabelText("Type of warning"), "written");
+    await userEvent.click(screen.getByRole("button", { name: "Send change" }));
+    expect(onSend).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole("alert").textContent).toBe("Wait for the current answer to finish, then press Send again.");
+    expect((screen.getByLabelText("Type of warning") as HTMLSelectElement).value).toBe("written");
+    // Pressed again once the answer is in: sent, and the panel closes as before.
+    onSend.mockReturnValue(true as never);
+    await userEvent.click(screen.getByRole("button", { name: "Send change" }));
+    expect(onSend).toHaveBeenCalledTimes(2);
+    expect(screen.queryByRole("button", { name: "Send change" })).toBeNull();
+  });
+});

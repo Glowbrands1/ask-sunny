@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import { getSupabaseAdmin } from "@/lib/supabase/server";
 import { isWhichFormSlot, type WhichFormRecord } from "./which-form";
 import type { ChatMessage } from "@/types";
+import { withSaveRetry } from "@/lib/forms/save-retry";
 
 /*
  * ============================================================================
@@ -238,8 +239,28 @@ export interface TurnRecord {
   readonly card: boolean;
 }
 
-type LoopRecords = { cards: CardRecord[]; nameQuestions: NameQuestionRecord[]; personAsked: PersonAskedRecord[]; sameIncidents: SameIncidentRecord[]; exitOffers: ExitOfferRecord[]; teamConfirms: TeamConfirmRecord[]; whichForms: WhichFormRecord[]; turns: TurnRecord[] };
+/** `unread`: the read of this chat's records failed, so the empty lists are not known to be empty (silent-failure fix, 15 Dec 2026). */
+type LoopRecords = { cards: CardRecord[]; nameQuestions: NameQuestionRecord[]; personAsked: PersonAskedRecord[]; sameIncidents: SameIncidentRecord[]; exitOffers: ExitOfferRecord[]; teamConfirms: TeamConfirmRecord[]; whichForms: WhichFormRecord[]; turns: TurnRecord[]; unread?: true };
 const NO_RECORDS = (): LoopRecords => ({ cards: [], nameQuestions: [], personAsked: [], sameIncidents: [], exitOffers: [], teamConfirms: [], whichForms: [], turns: [] });
+
+/**
+ * THE CHAT'S RECORDS COULD NOT BE READ (silent-failure fix, 15 Dec 2026): a failed chat_traces read used to answer "no
+ * cards, no questions" unlogged, so the loop forgot what it had shown and asked. Logged (no message content) and marked
+ * `unread`, so the turn tells the model (`withRecordsUnread`).
+ */
+function recordsReadFailed(reason: unknown): LoopRecords {
+  console.error(JSON.stringify({ event: "agent_loop.records_read_failed", level: "error", reason: reason instanceof Error ? reason.message : typeof reason === "object" && reason !== null && typeof (reason as { message?: unknown }).message === "string" ? (reason as { message: string }).message : String(reason) }));
+  return { ...NO_RECORDS(), unread: true };
+}
+
+/** The system line when this chat's records could not be read; only then (a read that succeeds adds nothing). */
+export const RECORDS_UNREAD_LINE =
+  "THIS CHAT'S EARLIER CARDS AND QUESTIONS COULD NOT BE READ just now: which cards you showed and which questions you asked earlier in this chat are not known this turn. Never take the manager's short answer (\"yes\", \"no\", a name, a level) as the answer to an earlier question you cannot see: ask them what they mean. Never build a card from an earlier one, or change one, without first confirming with the manager the person and the form.";
+
+/** The turn's system text, with RECORDS_UNREAD_LINE only when the records were unread; otherwise exactly as given. */
+export function withRecordsUnread(system: string, unread: boolean | undefined): string {
+  return unread === true ? `${system}\n\n${RECORDS_UNREAD_LINE}` : system;
+}
 
 /**
  * Port of Ask Bubbles #1079 (its QA, 23 Nov 2026, the duplicate-tab finding): the open chat's id is in the address
@@ -255,7 +276,7 @@ export interface ThisTab {
   readonly questionKeys: readonly string[];
 }
 
-/** This user's loop records in this conversation, oldest first, from one read. Empty without a conversation id, or if the read fails. */
+/** This user's loop records in this conversation, oldest first, from one read. Empty without a conversation id; empty and `unread` (logged) if the read fails. */
 export async function readLoopRecords(conversationId: string | undefined, userId: string, historyMessageIds: readonly string[] = [], thisTab?: ThisTab): Promise<LoopRecords> {
   /*
    * QA (16 Nov 2026, production chat_traces): the FIRST message of a new chat was traced with conversation_id NULL, so a
@@ -272,8 +293,13 @@ export async function readLoopRecords(conversationId: string | undefined, userId
       const filtered = by === "conversation" ? query.eq("conversation_id", conversationId!) : query.in("message_id", ids);
       return filtered.order("created_at", { ascending: true });
     };
-    const results = await Promise.all([...(conversationId ? [read("conversation")] : []), ...(ids.length > 0 ? [read("messages")] : [])]);
-    if (results.some((result) => result.error)) return NO_RECORDS();
+    /* Tried again on a passing failure (`save-retry.ts`, Pau 16 Dec 2026); `unread` only when every try failed (the catch below). */
+    const results = await withSaveRetry(async () => {
+      const all = await Promise.all([...(conversationId ? [read("conversation")] : []), ...(ids.length > 0 ? [read("messages")] : [])]);
+      const failed = all.find((result) => result.error);
+      if (failed) throw failed.error;
+      return all;
+    });
     const seen = new Set<string>();
     /*
      * QA's rule: a row read by message id counts only when its conversation_id is null (turn 1 from the home ask bar) or
@@ -334,8 +360,8 @@ export async function readLoopRecords(conversationId: string | undefined, userId
           : [];
       }),
     };
-  } catch {
-    return NO_RECORDS();
+  } catch (error) {
+    return recordsReadFailed(error);
   }
 }
 
