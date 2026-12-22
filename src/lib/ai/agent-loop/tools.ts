@@ -6874,8 +6874,18 @@ export async function proposeForm(
   const onScreenSameDay = sameCardOnScreen(context.cardOnScreen, template.key, employee) && (context.cardOnScreen?.incidentDate ?? null) === card.formDate;
   const separateStated = answerEvidence(context, input.separate_incident_evidence, "request", evidencePerson, { requestTurnIds }).ok;
   const sameDayPerson = employee.id && read.kind === "read" ? read.roster.find((row) => row.id === employee.id) ?? null : null;
-  const sameDayDate = card.formDate ?? null;
-  if (sameDayKinds.has(template.key) && sameDayDate && sameDayPerson && !onScreenSameDay && !separateStated) {
+  /*
+   * A CARD WITH NO DATE IS SAVED WITH TODAY'S (a production chat, 22 Dec 2026): "Dated today; say if it was another day"
+   * carried no date, so nothing was compared here, and Create, which saves it dated today, refused it for the coaching
+   * already finalized that day. The manager answered "this is separate incicdent. finalize this" and pressed Create again
+   * and again; the answer was never kept, because only a dated card recorded it. A card Create is offered on is checked,
+   * and its answer kept, for the date Create will save.
+   */
+  const createDate = card.formDate ?? (card.supportsInlineDraft ? today : null);
+  /* The manager already said that date is a separate incident on the card on screen: a change to that card never asks again. */
+  const clearedOnScreen = onScreenSameDay && createDate !== null && context.cardOnScreen?.sameIncidentChecked === createDate;
+  const sameDayDate = createDate;
+  if (sameDayKinds.has(template.key) && sameDayDate && sameDayPerson && !(onScreenSameDay && card.formDate) && !clearedOnScreen && !separateStated) {
     const onFile = await sameDayFormsOnFile(context, sameDayPerson, read.kind === "read" ? read.roster : [], template.key, sameDayDate, template.requiredPermission);
     /*
      * THE FORMS ON FILE COULD NOT BE READ (audit, 28 Nov 2026, finding 5): it is not known whether this incident is
@@ -6907,7 +6917,7 @@ export async function proposeForm(
    * The date the manager said is a separate incident (this turn's words, or the same card on screen that carried it), for
    * Create's last check: Create asks again for any other date, as a form may have been filed since this card was made.
    */
-  effects.proposalSameIncidentChecked = sameDayKinds.has(template.key) && card.formDate && (separateStated || (onScreenSameDay && context.cardOnScreen?.sameIncidentChecked === card.formDate)) ? card.formDate : null;
+  effects.proposalSameIncidentChecked = sameDayKinds.has(template.key) && createDate && (separateStated || clearedOnScreen) ? createDate : null;
   const refused = anotherCard(card.employeeName);
   if (refused) {
     const next = (card.employeeName ?? "").split(/\s+/)[0] || "the next person";
