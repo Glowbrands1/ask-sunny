@@ -296,7 +296,10 @@ export const NOV23_HR_APPROVAL_CASES: ReplayCase[] = [
     fixFlags: FLAGS,
     async run(t) {
       if (!t.loopOn?.() || !hrApprovalEnabled()) return;
-      await sentToHr(t);
+      const kept = await sentToHr(t);
+      // Changed on purpose (22 Dec 2026): a second undated card on the same day is now asked about before it is made (as
+      // Create always did), so the first form is the day before's. The queue reads both the same.
+      t.forms!().find((candidate) => candidate.id === kept)!.form_date = "2026-11-22";
       const duplicate = await sentToHr(t);
       // Archiving was removed (Pau, 23 Nov 2026), so the duplicate is taken away the way it still can be: deleted.
       const rows = t.forms!();

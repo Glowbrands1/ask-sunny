@@ -247,6 +247,9 @@ export const NOV15_AGENT_LOOP_TERMINATION_DECISION_CASES: ReplayCase[] = [
         expect(t.checked(id).warning_type ?? [], `Create ticked Termination for "${words}"`).not.toContain("termination");
       }
       // Create's own server-side check: a card that says termination, from a chat with no termination word.
+      // Changed on purpose (22 Dec 2026): an undated card is now compared with today's forms (as Create always did), so
+      // the forms made above are taken off file first.
+      t.forms!().splice(0);
       const { thread } = await card(t, NO_WORD[0]!, false);
       (thread as unknown as { proposal: Record<string, unknown> }).proposal = { ...thread.proposal!, loopTermination: true };
       const id = await thread.create();
