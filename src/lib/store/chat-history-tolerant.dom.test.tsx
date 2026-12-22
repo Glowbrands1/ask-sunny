@@ -240,3 +240,23 @@ describe("a freshly signed-in browser, the history state answering 503", () => {
     expect(captured.store.conversations).toHaveLength(2);
   });
 });
+
+/*
+ * A production chat, 22 Dec 2026: "finalize this", the page reloaded while the answer was coming, and every message after
+ * it ("this is separate incicdent. finalize this", "i keep clicking create draft and it wont") was never saved.
+ */
+describe("a chat continued after a reload is still saved to the account", () => {
+  it("the account returned the chat but its list of ids was cut short", async () => {
+    process.env[FLAG] = "true";
+    const open = conversation("conv_mxw6gt7x23c8omq");
+    serverConversations = [open];
+    localHistory = [open];
+    historyState = { stored: [], deleted: [], clearedAt: null };
+    const captured = await mount();
+    await act(async () => {
+      captured.store.appendConversationMessages(open.id, [{ id: "msg_mxw6gt7x23c8on1", role: "user", content: "i keep clicking create draft and it wont", createdAt: "2026-12-21T17:02:24.000Z" }]);
+      for (let tick = 0; tick < 20; tick += 1) await Promise.resolve();
+    });
+    expect(calls.saved.at(-1)?.messages.map((message) => message.content)).toEqual(["hello", "i keep clicking create draft and it wont"]);
+  });
+});

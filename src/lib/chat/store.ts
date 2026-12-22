@@ -60,6 +60,12 @@ const MAX_MESSAGES_PER_READ = 5_000;
 
 /** Conversation ids per history-state read, so one request URL stays short. */
 const HISTORY_STATE_BATCH = 100;
+/** Rows the database's API returns in one read at most (PostgREST `max-rows`), whatever is asked for. */
+const HISTORY_STATE_PAGE = 1_000;
+/** Pages one state read takes: 20,000 conversations. Far above any real history; a bound. */
+const HISTORY_STATE_MAX_PAGES = 20;
+/** Batches of turn counts read at once, so an account with thousands of chats does not wait for them one by one. */
+const HISTORY_STATE_PARALLEL = 8;
 
 interface ConversationRow {
   id: string;
@@ -295,19 +301,27 @@ const MAX_TOMBSTONES = 1_000;
 export async function ownHistoryState(userId: string): Promise<OwnHistoryState> {
   const supabase = getSupabaseAdmin();
 
-  const { data: rows, error } = await supabase
-    .from("chat_conversations")
-    .select("id, client_conversation_id, deleted_at")
-    .eq("user_id", userId)
-    .limit(MAX_CONVERSATIONS * 10 + MAX_TOMBSTONES);
+  /*
+   * EVERY CONVERSATION, A PAGE AT A TIME, NEWEST FIRST (a production chat, 22 Dec 2026). The database's API returns at
+   * most 1,000 rows a read whatever `limit` asks for, and this read had no order, so an account with 2,893 chats got its
+   * 1,000 oldest: its newest chats were missing from `stored` (the browser stopped saving them after a reload) and its
+   * newest deletions from `deleted`.
+   */
+  const conversations: { id: string; client_conversation_id: string; deleted_at: string | null }[] = [];
+  for (let page = 0; page < HISTORY_STATE_MAX_PAGES; page += 1) {
+    const { data: rows, error } = await supabase
+      .from("chat_conversations")
+      .select("id, client_conversation_id, deleted_at")
+      .eq("user_id", userId)
+      .order("created_at", { ascending: false })
+      .order("id", { ascending: true })
+      .range(page * HISTORY_STATE_PAGE, (page + 1) * HISTORY_STATE_PAGE - 1);
 
-  if (error) unavailable("check your history");
+    if (error) unavailable("check your history");
 
-  const conversations = (rows ?? []) as {
-    id: string;
-    client_conversation_id: string;
-    deleted_at: string | null;
-  }[];
+    conversations.push(...((rows ?? []) as typeof conversations));
+    if ((rows ?? []).length < HISTORY_STATE_PAGE) break;
+  }
 
   /*
    * `?? null` rather than `=== null`, because a column that was never set reads
@@ -336,23 +350,28 @@ export async function ownHistoryState(userId: string): Promise<OwnHistoryState> 
      * the single read as before.
      */
     const ids = live.map((row) => row.id);
-    const batches = chatHistoryStateChunkedEnabled()
+    const batches = chatHistoryStateChunkedEnabled() || ids.length > HISTORY_STATE_PAGE
       ? Array.from({ length: Math.ceil(ids.length / HISTORY_STATE_BATCH) }, (_, index) =>
           ids.slice(index * HISTORY_STATE_BATCH, (index + 1) * HISTORY_STATE_BATCH),
         )
       : [ids];
-    for (const batch of batches) {
-      const { data: messageRows, error: messageError } = await supabase
-        .from("chat_messages")
-        .select("conversation_id")
-        .eq("user_id", userId)
-        .in("conversation_id", batch)
-        .limit(MAX_MESSAGES_PER_READ);
+    for (let start = 0; start < batches.length; start += HISTORY_STATE_PARALLEL) {
+      const reads = await Promise.all(
+        batches.slice(start, start + HISTORY_STATE_PARALLEL).map((batch) =>
+          supabase
+            .from("chat_messages")
+            .select("conversation_id")
+            .eq("user_id", userId)
+            .in("conversation_id", batch)
+            .limit(MAX_MESSAGES_PER_READ),
+        ),
+      );
+      for (const { data: messageRows, error: messageError } of reads) {
+        if (messageError) unavailable("check your history");
 
-      if (messageError) unavailable("check your history");
-
-      for (const row of (messageRows ?? []) as { conversation_id: string }[]) {
-        counts.set(row.conversation_id, (counts.get(row.conversation_id) ?? 0) + 1);
+        for (const row of (messageRows ?? []) as { conversation_id: string }[]) {
+          counts.set(row.conversation_id, (counts.get(row.conversation_id) ?? 0) + 1);
+        }
       }
     }
   }

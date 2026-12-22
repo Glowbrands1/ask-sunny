@@ -700,6 +700,12 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
          * already server-backed, so continuing it should sync like any other.
          */
         for (const stored of state.stored) historicalIds.current.delete(stored.id);
+        /*
+         * AND ONE THE ACCOUNT JUST RETURNED IS HELD BY IT, whatever the list of ids says (a production chat, 22 Dec
+         * 2026). For an account with thousands of chats that list came back cut short, without its newest ones; after a
+         * reload the open chat stayed "historical", and every message after it was never saved to the account.
+         */
+        for (const conversation of serverConversations) historicalIds.current.delete(conversation.id);
 
         /*
          * PRIMED BEFORE THE STATE WRITE, NOT INSIDE IT. React invokes an updater
