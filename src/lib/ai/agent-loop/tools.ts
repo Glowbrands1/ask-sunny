@@ -110,6 +110,7 @@ import { followUpAnsweredFromContext, followUpDateFromQuote, monthDayKey } from 
 import type { AccessScope, ChatFormProposal, ChatMessage, Role } from "@/types";
 import { adviceNotForm } from "@/lib/ai/agent-loop/advice-not-form";
 import { formAskedOutsideLibrary, formsYouCanCreate } from "@/lib/ai/agent-loop/form-not-in-library";
+import { asksForReword } from "@/lib/ai/agent-loop/reword-ask";
 import { accountKey, personKey, replyTurns, type CardRecord, type ExitOfferRecord, type NameQuestionRecord, type PersonAskedRecord, type SameIncidentRecord, type TurnRecord } from "@/lib/ai/agent-loop/card-record";
 import { priorFormsUncheckedLine, withHr } from "@/lib/forms/prior-forms-lines";
 
@@ -4532,7 +4533,7 @@ export async function proposeForm(
    * Batch G (G0, Pau 15 Nov): rewording is paused; a reword request never re-proposes the card with new wording. G13:
    * a re-proposal that keeps the card's account word for word and adds the new facts is allowed (and says so).
    */
-  const rewordAsked = REWORD_REQUEST.test(context.question);
+  const rewordAsked = asksForReword(context.question);
   if (rewordAsked) {
     const lastCard = [...context.history].reverse().find((message) => message.role === "assistant" && (message.formProposal || /\*\*Observation of Offense:\*\*/.test(String(message.content))));
     const onScreen = lastCard?.formProposal?.issue ?? /\*\*Observation of Offense:\*\*\s*(.+)/.exec(String(lastCard?.content ?? ""))?.[1]?.trim() ?? "";
@@ -7601,7 +7602,7 @@ export async function editForm(
    * fact says why. G13 (a production chat): new facts sent with the ask ("take what i said but use it in a more
    * professional tone") are still added, when every sentence already on the form stays word for word.
    */
-  const rewordAsked = REWORD_REQUEST.test(context.question);
+  const rewordAsked = asksForReword(context.question);
   if (rewordAsked && Object.keys(values).length === 0) return REWORD_PAUSED;
   /*
    * HARD GUARD, A NAME CORRECTION IS THE NAME (the live re-run's nov4-edit-tool-ca-t2: "fix her last name, it is <X>"
@@ -7910,7 +7911,7 @@ export async function editForm(
      * of the old and which fixed fields it touched, so the model puts them back (code-check #28, batch C).
      */
     const rewordFacts: { reword_lost?: Record<string, string[]>; reword_touched_fixed_fields?: string[]; reword_added_link?: Record<string, string[]> } = {};
-    if (REWORD_REQUEST.test(context.question) && Object.keys(values).length > 0) {
+    if (asksForReword(context.question) && Object.keys(values).length > 0) {
       /*
        * HARD GUARD, THE RIGHT PERSON (QA's review of batch C): a reword never changes who the form is about. Values for
        * employee_name or job_title are refused and nothing is written, as #18's right-person part; the other fixed
@@ -8512,11 +8513,9 @@ export async function searchKnowledge(context: ToolContext, effects: ToolEffects
   };
 }
 
-/** "make it professional", "reword it", "clean it up", "make it sound better": a wording edit of the free-text fields. */
 /** Batch G (G0): what edit_form and propose_form return for a reword request while rewording is paused. Nothing is written. */
 const REWORD_PAUSED = { updated: [], reword_paused: true, note: "Rewording is paused. Nothing was changed. Say the rules book's reword_paused line." } as const;
 
-export const REWORD_REQUEST = /\b(?:make (?:it|this|that)(?: sound)? (?:more )?(?:professional|better|cleaner)|re-?word|re-?phrase|clean (?:it|this|that) up|sound (?:more )?(?:professional|better)|professional(?:ly)? word|(?:a )?(?:more )?professional tone)/i;
 /** Fields a reword never touches. */
 const REWORD_KEEPS = new Set(["warning_type", "payroll_deduct", "payroll_deduct_amount", "form_date", "employee_name", "job_title", "policy_violated", "direct_policy"]);
 
