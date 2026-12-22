@@ -291,6 +291,8 @@ export async function getOwnConversation(
  */
 export interface OwnHistoryState {
   stored: { id: string; messages: number }[];
+  /** The stored ones that are archived (`archive.ts`): the browser takes its own copy of them off the list. */
+  archived: string[];
   deleted: string[];
   clearedAt: string | null;
 }
@@ -307,11 +309,11 @@ export async function ownHistoryState(userId: string): Promise<OwnHistoryState> 
    * 1,000 oldest: its newest chats were missing from `stored` (the browser stopped saving them after a reload) and its
    * newest deletions from `deleted`.
    */
-  const conversations: { id: string; client_conversation_id: string; deleted_at: string | null }[] = [];
+  const conversations: { id: string; client_conversation_id: string; deleted_at: string | null; archived_at: string | null }[] = [];
   for (let page = 0; page < HISTORY_STATE_MAX_PAGES; page += 1) {
     const { data: rows, error } = await supabase
       .from("chat_conversations")
-      .select("id, client_conversation_id, deleted_at")
+      .select("id, client_conversation_id, deleted_at, archived_at")
       .eq("user_id", userId)
       .order("created_at", { ascending: false })
       .order("id", { ascending: true })
@@ -389,6 +391,7 @@ export async function ownHistoryState(userId: string): Promise<OwnHistoryState> 
       id: row.client_conversation_id,
       messages: counts.get(row.id) ?? 0,
     })),
+    archived: live.filter((row) => (row.archived_at ?? null) !== null).map((row) => row.client_conversation_id),
     deleted,
     clearedAt:
       (boundaryRow as { history_cleared_at: string } | null)?.history_cleared_at ?? null,
@@ -461,14 +464,14 @@ export async function saveOwnConversation(
 
   const { data: existing, error: lookupError } = await supabase
     .from("chat_conversations")
-    .select("id, deleted_at")
+    .select("id, deleted_at, archived_at")
     .eq("user_id", userId)
     .eq("client_conversation_id", payload.clientConversationId)
     .maybeSingle();
 
   if (lookupError) unavailable("save that conversation");
 
-  const row = existing as { id: string; deleted_at: string | null } | null;
+  const row = existing as { id: string; deleted_at: string | null; archived_at?: string | null } | null;
 
   /*
    * A DELETED CONVERSATION IS NOT REOPENED BY WRITING TO IT.
@@ -541,9 +544,11 @@ export async function saveOwnConversation(
   let conversationId = row?.id ?? null;
 
   if (conversationId) {
+    // A chat continued after it was archived (a tab left open) is in use again; an old copy re-sent is not.
+    const continued = Boolean(row?.archived_at) && Date.parse(payload.updatedAt) > Date.parse(row!.archived_at!);
     const { error } = await supabase
       .from("chat_conversations")
-      .update({ title: payload.title, updated_at: payload.updatedAt })
+      .update({ title: payload.title, updated_at: payload.updatedAt, ...(continued ? { archived_at: null } : {}) })
       .eq("id", conversationId)
       /*
        * BOTH PREDICATES, ALWAYS. The id was just read under this person's own

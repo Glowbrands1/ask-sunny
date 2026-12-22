@@ -89,6 +89,8 @@ export interface HistoryState {
    * offering it again is the only way the rest of it ever arrives.
    */
   stored: { id: string; messages: number }[];
+  /** Stored conversations that are archived. Absent from an older server. See `withoutArchived`. */
+  archived?: string[];
   /** `conv_*` ids the person deleted. Tombstones, by their browser-local name. */
   deleted: string[];
   /** When they last cleared everything, or null if they never have. */
@@ -260,4 +262,16 @@ export function isFullyStored(
   const entry = state.stored.find((stored) => stored.id === conversation.id);
   if (!entry) return false;
   return entry.messages >= conversation.messages.length;
+}
+
+/**
+ * This browser's list without the archived chats (Pau, 22 Dec 2026). Every browser keeps its own copy of a chat, so one
+ * archived on the account stayed on screen. The copy goes only when the account holds every message in it: a local copy
+ * with anything unsaved stays, and the chat is one "Reopen" away in Archived chats.
+ */
+export function withoutArchived(conversations: ChatConversation[], state: HistoryState | null): ChatConversation[] {
+  if (!state?.archived?.length) return conversations;
+  const archived = new Set(state.archived);
+  const held = new Map(state.stored.map((entry) => [entry.id, entry.messages]));
+  return conversations.filter((conversation) => !archived.has(conversation.id) || (held.get(conversation.id) ?? 0) < conversation.messages.length);
 }

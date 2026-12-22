@@ -116,7 +116,8 @@ class FakeChatQuery implements PromiseLike<{ data: unknown; error: unknown }> {
     this.payload = payload;
     return this;
   }
-  update(payload: Row) {
+  update(payload: Row, _options?: { count?: "exact" }) {
+    void _options;
     this.op = "update";
     this.payload = payload;
     return this;
@@ -154,6 +155,18 @@ class FakeChatQuery implements PromiseLike<{ data: unknown; error: unknown }> {
       const bound = Date.parse(value);
       return Number.isFinite(at) && Number.isFinite(bound) && at <= bound;
     });
+    return this;
+  }
+  lt(column: string, value: string) {
+    this.recorded[column] = value;
+    this.filters.push((row) => {
+      const at = Date.parse(String(row[column] ?? ""));
+      return Number.isFinite(at) && at < Date.parse(value);
+    });
+    return this;
+  }
+  not(column: string, _operator: "is", value: null) {
+    this.filters.push((row) => (row[column] ?? null) !== value);
     return this;
   }
   order(column: string, options?: { ascending?: boolean }) {
@@ -285,7 +298,7 @@ class FakeChatQuery implements PromiseLike<{ data: unknown; error: unknown }> {
           );
         }
       }
-      return { data: null, error: null };
+      return { data: null, error: null, count: hits.length } as { data: unknown; error: unknown };
     }
 
     let data = [...hits];

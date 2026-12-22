@@ -86,6 +86,20 @@ export interface WhatsNewRelease {
 
 export const WHATS_NEW: readonly WhatsNewRelease[] = [
   {
+    // The nightly 90-day archive (Pau, 22 Dec 2026).
+    date: "2026-12-22",
+    summary: "Chats you have not used for 90 days move to Archived chats, and you can reopen them.",
+    entries: [
+      {
+        tag: "New",
+        title: "Archived chats",
+        before: "Every chat stayed in your history until you deleted it, however old it was.",
+        now: "Every night, a chat with no activity for 90 days moves out of your history into Archived chats. Nothing in it is deleted, and your forms are not affected. Sunny does not use an archived chat to remember people until you reopen it.",
+        howToUse: "Open your chat history and choose Archived chats at the bottom, then press Reopen on the one you want.",
+      },
+    ],
+  },
+  {
     // Live in production on 21 Dec 2026 (FORMS_HR_APPROVED_SHOWN_TO_ALL_ENABLED and GOOGLE_REVIEWS_CLOSE_BUFFER_ENABLED on;
     // HR and Google Reviews meetings, 9–18 Dec 2026).
     date: "2026-12-21",

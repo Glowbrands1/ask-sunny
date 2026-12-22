@@ -44,6 +44,7 @@ export function ConversationList({
   showHeading = true,
   accountHistory = false,
   importControl,
+  archivedControl,
 }: {
   conversations: ChatConversation[];
   activeId: string | null;
@@ -84,6 +85,8 @@ export function ConversationList({
    * nothing about it depends on who is signed in.
    */
   importControl?: ReactNode;
+  /** The Archived chats control, beside it, supplied the same way. */
+  archivedControl?: ReactNode;
 }) {
   const [clearOpen, setClearOpen] = useState(false);
   const [clearing, setClearing] = useState(false);
@@ -229,8 +232,9 @@ export function ConversationList({
         artifact's `.ft`: "Clear history · History is private to your account."
       */}
       <div className="mt-auto shrink-0 border-t border-border px-3.5 py-3">
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
           {importControl}
+          {archivedControl}
           <button
             type="button"
             onClick={() => setClearOpen(true)}
@@ -279,6 +283,7 @@ export function ConversationList({
               </>
             )}
           </p>
+          {archivedControl ? <p className="text-[13px] leading-relaxed text-muted-foreground">Your archived chats are deleted too.</p> : null}
           {/*
             THE DIALOG STAYS OPEN WHEN THE ACCOUNT'S COPY COULD NOT BE CLEARED.
             Closing on a failure would report a delete that did not happen, and

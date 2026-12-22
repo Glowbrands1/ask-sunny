@@ -18,6 +18,7 @@ import {
   clearOwnConversations,
   deleteOwnConversation,
   fetchHistoryState,
+  reopenArchivedConversation,
   fetchOwnConversations,
   saveOwnConversation,
 } from "@/lib/chat/client";
@@ -33,6 +34,7 @@ import { chatHistoryTolerantEnabled } from "@/lib/config/chat-quality-flags";
 import {
   isSuppressed,
   suppressDeleted,
+  withoutArchived,
   type HistoryState,
   type SuppressionContext,
 } from "@/lib/chat/suppression";
@@ -122,6 +124,8 @@ interface AppStoreValue {
    */
   removeConversation: (id: string) => Promise<void>;
   clearConversations: () => Promise<void>;
+  /** Puts an archived chat back in the account's history and in this list. Rejects when it could not be done. */
+  reopenConversation: (id: string) => Promise<void>;
 
   /**
    * ==========================================================================
@@ -757,11 +761,11 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
            * difference between keeping a local copy for OUR rollback and
            * keeping one against somebody's own decision to delete.
            */
-          const merged = suppressDeleted(mergeConversations([...current, ...released], serverConversations), {
+          const merged = withoutArchived(suppressDeleted(mergeConversations([...current, ...released], serverConversations), {
             state,
             preExisting: new Set(liveConversations.map((entry) => entry.id)),
             appliedBoundary: alreadyApplied,
-          });
+          }), state);
           return LOCAL_OWNER ? stampOwner(merged, key, unclaimed.current) : merged;
         });
 
@@ -1224,6 +1228,14 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
     setConversations([]);
   }, [storage, sync]);
 
+  const reopenConversation = useCallback(async (id: string) => {
+    const conversation = await reopenArchivedConversation(id);
+    historicalIds.current.delete(id);
+    syncedSignatures.current.set(id, signatureOf(conversation));
+    setHistoryState((current) => (current === null ? current : { ...current, archived: (current.archived ?? []).filter((held) => held !== id) }));
+    setConversations((current) => mergeConversations(current, [conversation]));
+  }, []);
+
   const retryConversationSync = useCallback(() => {
     sync.retryFailed();
   }, [sync]);
@@ -1368,6 +1380,7 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
       patchConversationMessage,
       removeConversation,
       clearConversations,
+      reopenConversation,
       accountHistory,
       accountConversationIds,
       conversationSync,
@@ -1404,6 +1417,7 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
       patchConversationMessage,
       removeConversation,
       clearConversations,
+      reopenConversation,
       accountHistory,
       accountConversationIds,
       conversationSync,
