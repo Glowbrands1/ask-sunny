@@ -86,6 +86,22 @@ export interface WhatsNewRelease {
 
 export const WHATS_NEW: readonly WhatsNewRelease[] = [
   {
+    // HR, 22 Dec 2026: exits waiting for HR read "draft" on HR's list.
+    date: "2026-12-22",
+    summary: "Forms waiting for HR say so on HR's list, with a link to approve them.",
+    entries: [
+      {
+        tag: "Improved",
+        audience: "HR only",
+        title: "Forms waiting for HR no longer say \"draft\"",
+        before: "On HR's list of all forms, a form waiting for approval said \"draft\", so it looked like it couldn't be approved.",
+        now: "For HR, the form says \"Waiting for HR approval\", \"Sent back by HR for changes\" or \"Rejected by HR\". A form HR can approve has a \"Review & approve\" link.",
+        howToUse: "On Form Monitoring, select \"Review & approve\" beside the form, then select Approve.",
+        permission: "view_form_monitoring",
+      },
+    ],
+  },
+  {
     // Live in production on 21 Dec 2026 (FORMS_HR_APPROVED_SHOWN_TO_ALL_ENABLED and GOOGLE_REVIEWS_CLOSE_BUFFER_ENABLED on;
     // HR and Google Reviews meetings, 9–18 Dec 2026).
     date: "2026-12-21",

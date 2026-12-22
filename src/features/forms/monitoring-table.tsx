@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
   CalendarPlus,
@@ -46,6 +47,7 @@ import { cn } from "@/lib/utils/cn";
 import { formatDate } from "@/lib/utils/date";
 import { downloadFormPdf, formsFetch } from "./forms-fetch";
 import { FollowUpOwnerPicker } from "./follow-up-owner-picker";
+import type { HrRowState } from "@/lib/forms/hr-approval-rules";
 import { RegisterRowActions } from "@/form-revisions/register-row-actions";
 import { MONITORING_PAGE_SIZE, nextShowCount } from "@/lib/forms/monitoring-page-size";
 
@@ -96,6 +98,8 @@ export interface MonitoredForm {
   isDemo: boolean;
   /** HR approved it: to its creator, its senders and HR, or to every reader with FORMS_HR_APPROVED_SHOWN_TO_ALL_ENABLED (the page decides, `mayReadHrApproved`). */
   hrApproved?: boolean;
+  /** HR approvers only: where an unapproved form is with HR, in place of "draft" (`hrRowStateFor`). */
+  hrRow?: HrRowState | null;
   /** The creator handed the follow-up to this account (the owner, 27 Nov 2026); null: the creator does it. */
   followUpOwner?: string | null;
   followUpOwnerName?: string | null;
@@ -770,7 +774,7 @@ export function MonitoringTable({
                             ) : null}
                           </span>
                           <span className="block text-[11px] text-subtle-foreground">
-                            v{form.templateVersion} · {DOC_STATUS_LABEL[form.status]}
+                            v{form.templateVersion} · {form.hrRow ? form.hrRow.label : DOC_STATUS_LABEL[form.status]}
                             {form.hrApproved ? (
                               <>
                                 {" · "}
@@ -878,8 +882,8 @@ export function MonitoringTable({
 
                         <td className="px-2.5 py-2">
                           <div className="flex items-center gap-2">
-                            <Badge tone={FOLLOW_UP_TONE[state]} size="sm">
-                              {FOLLOW_UP_LABEL[state]}
+                            <Badge tone={state === "drafted" && form.hrRow?.reviewable ? "accent" : FOLLOW_UP_TONE[state]} size="sm">
+                              {state === "drafted" && form.hrRow ? form.hrRow.badge : FOLLOW_UP_LABEL[state]}
                             </Badge>
                             {outstanding && mayTrack ? (
                               <button
@@ -901,6 +905,16 @@ export function MonitoringTable({
 
                         <td className={cn(PINNED, "px-2.5 py-2")}>
                           <div className="flex items-center justify-end gap-2">
+                            {form.hrRow?.reviewable ? (
+                              <Link
+                                href={`/forms/hr-approval/${form.id}`}
+                                aria-label={`Review and approve the ${form.templateShortName} for ${form.employeeName}`}
+                                className="inline-flex min-h-8 items-center gap-1 px-1 text-[12px] font-semibold whitespace-nowrap text-foreground underline underline-offset-4"
+                              >
+                                <CheckCircle2 className="size-3.5" />
+                                Review &amp; approve
+                              </Link>
+                            ) : null}
                             <RegisterRowActions form={form} />
                             <button
                               type="button"

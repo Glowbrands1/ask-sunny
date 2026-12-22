@@ -808,6 +808,30 @@ describe("a form HR approved", () => {
   });
 });
 
+/* HR, 22 Dec 2026, about two exit forms that were waiting for HR. Invented people. */
+describe("There are 2 exits in draft status and therefore I can't approve them. Can you change their status so I can approve them?", () => {
+  const exit = (overrides: Partial<MonitoredForm>) =>
+    form({ templateName: "Resignation/Exit Form", templateShortName: "Exit", status: "draft", finalizedAt: null, ...overrides });
+
+  it("HR's row says it is waiting for HR approval, never draft, and links to where it is approved", () => {
+    table([exit({ id: "exit-1", employeeName: "Waiting One", hrRow: { label: "Waiting for HR approval", badge: "Waiting for HR", reviewable: true } })]);
+    const row = screen.getByText("Waiting One").closest("tr")!;
+    expect(row.textContent).toContain("Waiting for HR approval");
+    expect(row.textContent).not.toMatch(/draft/i);
+    expect(within(row).getByRole("link", { name: /^Review and approve the Exit/ }).getAttribute("href")).toBe("/forms/hr-approval/exit-1");
+  });
+
+  it("a rejected form offers no approve link, and an ordinary draft reads as before", () => {
+    table([
+      exit({ id: "exit-2", employeeName: "Rejected One", hrRow: { label: "Rejected by HR", badge: "Rejected", reviewable: false } }),
+      exit({ id: "exit-3", employeeName: "Plain Draft", hrRow: null }),
+    ]);
+    expect(screen.queryByRole("link", { name: /^Review and approve/ })).toBeNull();
+    expect(screen.getByText("Rejected One").closest("tr")!.textContent).toContain("Rejected by HR");
+    expect(screen.getByText("Plain Draft").closest("tr")!.textContent).toContain("Drafted");
+  });
+});
+
 /*
  * Pau, 24 Nov 2026: "can u just create a multi click button and delete inside
  * both apps so we can easily delete the ones we dont want"

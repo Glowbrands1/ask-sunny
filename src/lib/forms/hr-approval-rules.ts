@@ -192,6 +192,39 @@ export const HR_STATE_LABEL: Record<HrApprovalState, string> = {
   approved: "Approved by HR",
 };
 
+/**
+ * ============================================================================
+ * WHAT HR'S ROW SAYS INSTEAD OF "DRAFT" (HR, 22 Dec 2026)
+ * ============================================================================
+ *
+ * "There are 2 … exits in draft status and therefore I can't approve them. Can you change their status so I can approve
+ * them?" Both were waiting for HR: a form HR has not approved is stored as a draft, and Form Monitoring's
+ * list said only "draft", with no way from the row to Approve. For an HR approver the row now says where the form is
+ * with HR, and links to its approval page while HR can approve it (waiting, or sent back). Nothing stored changes.
+ *
+ * Null for every other reader, and for a form that is not with HR: those rows read as before.
+ */
+export interface HrRowState {
+  /** In place of "draft" under the form's name. */
+  label: string;
+  /** In place of the "Drafted" badge. */
+  badge: string;
+  /** Whether HR can approve it now: the row links to its approval page. */
+  reviewable: boolean;
+}
+
+const HR_ROW_BADGE = { pending: "Waiting for HR", changes_requested: "Sent back", rejected: "Rejected" } as const;
+
+export function hrRowStateFor(
+  reader: HrReader,
+  instance: { status: string; hrApprovalState?: HrApprovalState | null },
+): HrRowState | null {
+  const state = instance.hrApprovalState ?? null;
+  if (!hrApprovalEnabled() || reader.hrApprover !== true || instance.status !== "draft") return null;
+  if (state === null || state === "approved") return null;
+  return { label: HR_STATE_LABEL[state], badge: HR_ROW_BADGE[state], reviewable: state !== "rejected" };
+}
+
 /*
  * ============================================================================
  * TIME — CENTRAL, WEEKDAYS
