@@ -1332,6 +1332,11 @@ describe("new flags default off and wrappers are inert", () => {
           ":(exclude)**/*.dom.test.tsx",
           ":(exclude)src/features/chat/message-bubble.tsx",
           ":(exclude)src/features/chat/card-change-panel.tsx",
+          // ARCHIVED CHATS (Pau, 22 Dec 2026, both apps: "can we do like a 90 day clean up?", then "go ahead" to the nightly
+          // 90-day archive "with a way for managers to reopen an archived chat"): the new dialog, its control in the History
+          // footer, and Clear history reachable when only archived chats are left. Signed-in account history only.
+          ":(exclude)src/features/chat/archived-chats.tsx",
+          ":(exclude)src/features/chat/conversation-list.tsx",
           ":(exclude)src/features/chat/finalized-change-panel.tsx",
           ":(exclude)src/features/chat/chat-screen.tsx",
           ":(exclude)src/features/chat/composer.tsx",
