@@ -44,6 +44,8 @@ export function ConversationList({
   showHeading = true,
   accountHistory = false,
   importControl,
+  archivedControl,
+  hasArchived = false,
 }: {
   conversations: ChatConversation[];
   activeId: string | null;
@@ -84,6 +86,10 @@ export function ConversationList({
    * nothing about it depends on who is signed in.
    */
   importControl?: ReactNode;
+  /** The Archived chats control, beside it, supplied the same way. */
+  archivedControl?: ReactNode;
+  /** There are archived chats: Clear history has something to clear even when the list is empty. */
+  hasArchived?: boolean;
 }) {
   const [clearOpen, setClearOpen] = useState(false);
   const [clearing, setClearing] = useState(false);
@@ -229,12 +235,13 @@ export function ConversationList({
         artifact's `.ft`: "Clear history · History is private to your account."
       */}
       <div className="mt-auto shrink-0 border-t border-border px-3.5 py-3">
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
           {importControl}
+          {archivedControl}
           <button
             type="button"
             onClick={() => setClearOpen(true)}
-            disabled={conversations.length === 0}
+            disabled={conversations.length === 0 && !hasArchived}
             className="text-[9.5px] font-black tracking-[0.1em] uppercase text-muted-foreground transition-colors hover:text-foreground disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:text-muted-foreground"
           >
             Clear history
@@ -266,7 +273,7 @@ export function ConversationList({
           <p className="text-[13px] leading-relaxed text-muted-foreground">
             {accountHistory ? (
               <>
-                This permanently deletes all {conversations.length} conversations
+                This permanently deletes {conversations.length > 0 ? `all ${conversations.length} conversations` : "your archived chats"}{" "}
                 from your Ask Sunny history, on this and every other device you
                 sign in on. Documents, forms, and everything else in Ask Sunny are
                 unaffected.
@@ -279,6 +286,7 @@ export function ConversationList({
               </>
             )}
           </p>
+          {hasArchived && conversations.length > 0 ? <p className="text-[13px] leading-relaxed text-muted-foreground">Your archived chats are deleted too.</p> : null}
           {/*
             THE DIALOG STAYS OPEN WHEN THE ACCOUNT'S COPY COULD NOT BE CLEARED.
             Closing on a failure would report a delete that did not happen, and

@@ -155,10 +155,42 @@ export async function fetchHistoryState(): Promise<HistoryState> {
   const payload = (await response.json()) as Partial<HistoryState>;
   return {
     stored: Array.isArray(payload.stored) ? payload.stored : [],
+    archived: Array.isArray(payload.archived) ? payload.archived : [],
     deleted: Array.isArray(payload.deleted) ? payload.deleted : [],
     clearedAt: typeof payload.clearedAt === "string" ? payload.clearedAt : null,
     ...(typeof payload.ownerKey === "string" && payload.ownerKey ? { ownerKey: payload.ownerKey } : {}),
   };
+}
+
+export interface ArchivedChat {
+  id: string;
+  title: string;
+  updatedAt: string;
+}
+
+/** A page of this person's archived chats, titles only. */
+export async function fetchArchivedChats(offset = 0): Promise<{ chats: ArchivedChat[]; more: boolean }> {
+  let response: Response;
+  try {
+    response = await fetch(`/api/chat/conversations/archived?offset=${offset}`);
+  } catch (error) {
+    throw offline(error);
+  }
+  if (!response.ok) throw await failureFrom(response);
+  const payload = (await response.json()) as { chats?: ArchivedChat[]; more?: boolean };
+  return { chats: payload.chats ?? [], more: payload.more === true };
+}
+
+/** Puts one archived chat back in this person's history, and returns it whole. */
+export async function reopenArchivedConversation(id: string): Promise<ChatConversation> {
+  let response: Response;
+  try {
+    response = await fetch(`/api/chat/conversations/${encodeURIComponent(id)}/reopen`, { method: "POST" });
+  } catch (error) {
+    throw offline(error);
+  }
+  if (!response.ok) throw await failureFrom(response);
+  return ((await response.json()) as { conversation: ChatConversation }).conversation;
 }
 
 export interface ImportBatchResult {

@@ -18,6 +18,7 @@ import {
   clearOwnConversations,
   deleteOwnConversation,
   fetchHistoryState,
+  reopenArchivedConversation,
   fetchOwnConversations,
   saveOwnConversation,
 } from "@/lib/chat/client";
@@ -33,6 +34,7 @@ import { chatHistoryTolerantEnabled } from "@/lib/config/chat-quality-flags";
 import {
   isSuppressed,
   suppressDeleted,
+  withoutArchived,
   type HistoryState,
   type SuppressionContext,
 } from "@/lib/chat/suppression";
@@ -122,6 +124,10 @@ interface AppStoreValue {
    */
   removeConversation: (id: string) => Promise<void>;
   clearConversations: () => Promise<void>;
+  /** Puts an archived chat back in the account's history and in this list. Rejects when it could not be done. */
+  reopenConversation: (id: string) => Promise<void>;
+  /** This account has archived chats, so there is something to reopen or clear when the list is empty. */
+  hasArchivedChats: boolean;
 
   /**
    * ==========================================================================
@@ -1224,6 +1230,22 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
     setConversations([]);
   }, [storage, sync]);
 
+  /*
+   * ARCHIVED CHATS ARE HIDDEN HERE, NEVER REMOVED FROM STATE. State is what the persist effect writes to IndexedDB, and
+   * this browser's copy may hold a turn the account never got, whatever the counts say (two devices, one offline). It
+   * stays on disk, and Reopen merges it with the account's copy and saves the union.
+   */
+  const listedConversations = useMemo(() => withoutArchived(conversations, historyState), [conversations, historyState]);
+  const hasArchivedChats = (historyState?.archived?.length ?? 0) > 0;
+
+  const reopenConversation = useCallback(async (id: string) => {
+    const conversation = await reopenArchivedConversation(id);
+    historicalIds.current.delete(id);
+    syncedSignatures.current.set(id, signatureOf(conversation));
+    setHistoryState((current) => (current === null ? current : { ...current, archived: (current.archived ?? []).filter((held) => held !== id) }));
+    setConversations((current) => mergeConversations(current, [conversation]));
+  }, []);
+
   const retryConversationSync = useCallback(() => {
     sync.retryFailed();
   }, [sync]);
@@ -1350,7 +1372,7 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
       videos,
       templates,
       forms,
-      conversations,
+      conversations: listedConversations,
       permissionMatrix,
       addDocument,
       updateDocument,
@@ -1368,6 +1390,8 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
       patchConversationMessage,
       removeConversation,
       clearConversations,
+      reopenConversation,
+      hasArchivedChats,
       accountHistory,
       accountConversationIds,
       conversationSync,
@@ -1386,7 +1410,7 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
       videos,
       templates,
       forms,
-      conversations,
+      listedConversations,
       permissionMatrix,
       addDocument,
       updateDocument,
@@ -1404,6 +1428,8 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
       patchConversationMessage,
       removeConversation,
       clearConversations,
+      reopenConversation,
+      hasArchivedChats,
       accountHistory,
       accountConversationIds,
       conversationSync,

@@ -32,6 +32,10 @@
       "schedule": "20 12 * * *"
     },
     {
+      "path": "/api/chat/archive/cron",
+      "schedule": "36 8 * * *"
+    },
+    {
       "path": "/api/forms/hr-approval/cron",
       "schedule": "5 11,12 * * 1-5"
     }

@@ -31,6 +31,7 @@ const calls = {
 let serverConversations: ChatConversation[] = [];
 let historyState: {
   stored: { id: string; messages: number }[];
+  archived?: string[];
   deleted: string[];
   clearedAt: string | null;
 } = { stored: [], deleted: [], clearedAt: null };
@@ -59,6 +60,7 @@ vi.mock("@/lib/chat/client", async () => {
     deleteOwnConversation: async (id: string) => {
       calls.deleted.push(id);
     },
+    reopenArchivedConversation: async (id: string) => conversation(id),
     clearOwnConversations: async () => {
       calls.cleared += 1;
     },
@@ -258,5 +260,24 @@ describe("a chat continued after a reload is still saved to the account", () => 
       for (let tick = 0; tick < 20; tick += 1) await Promise.resolve();
     });
     expect(calls.saved.at(-1)?.messages.map((message) => message.content)).toEqual(["hello", "i keep clicking create draft and it wont"]);
+  });
+});
+
+/* Pau, 22 Dec 2026: every browser keeps its own copy, so a chat archived on the account has to leave that copy's list too. */
+describe("a chat archived on the account leaves this browser's list", () => {
+  it("only when the account holds all of it, and Reopen puts it back", async () => {
+    process.env[FLAG] = "true";
+    const [gone, unsaved, open] = [conversation("conv_mxw6gt7x23c8oaa"), conversation("conv_mxw6gt7x23c8obb"), conversation("conv_mxw6gt7x23c8occ")];
+    localHistory = [gone, unsaved, open];
+    serverConversations = [open];
+    historyState = { stored: [{ id: gone.id, messages: 1 }, { id: unsaved.id, messages: 0 }, { id: open.id, messages: 1 }], archived: [gone.id, unsaved.id], deleted: [], clearedAt: null };
+    const captured = await mount();
+    expect(captured.store.conversations.map((entry) => entry.id).sort()).toEqual([unsaved.id, open.id].sort());
+    expect(captured.store.importableConversations.map((entry) => entry.id)).not.toContain(gone.id);
+    expect(captured.store.hasArchivedChats).toBe(true);
+    // Hidden, not removed: this browser's copy is still written to disk (a count cannot prove the account holds it all).
+    expect(localHistory.map((entry) => entry.id)).toContain(gone.id);
+    await act(async () => captured.store.reopenConversation(gone.id));
+    expect(captured.store.conversations.map((entry) => entry.id)).toContain(gone.id);
   });
 });
