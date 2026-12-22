@@ -274,6 +274,9 @@ describe("a chat archived on the account leaves this browser's list", () => {
     const captured = await mount();
     expect(captured.store.conversations.map((entry) => entry.id).sort()).toEqual([unsaved.id, open.id].sort());
     expect(captured.store.importableConversations.map((entry) => entry.id)).not.toContain(gone.id);
+    expect(captured.store.hasArchivedChats).toBe(true);
+    // Hidden, not removed: this browser's copy is still written to disk (a count cannot prove the account holds it all).
+    expect(localHistory.map((entry) => entry.id)).toContain(gone.id);
     await act(async () => captured.store.reopenConversation(gone.id));
     expect(captured.store.conversations.map((entry) => entry.id)).toContain(gone.id);
   });

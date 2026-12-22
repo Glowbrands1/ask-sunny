@@ -126,6 +126,8 @@ interface AppStoreValue {
   clearConversations: () => Promise<void>;
   /** Puts an archived chat back in the account's history and in this list. Rejects when it could not be done. */
   reopenConversation: (id: string) => Promise<void>;
+  /** This account has archived chats, so there is something to reopen or clear when the list is empty. */
+  hasArchivedChats: boolean;
 
   /**
    * ==========================================================================
@@ -761,11 +763,11 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
            * difference between keeping a local copy for OUR rollback and
            * keeping one against somebody's own decision to delete.
            */
-          const merged = withoutArchived(suppressDeleted(mergeConversations([...current, ...released], serverConversations), {
+          const merged = suppressDeleted(mergeConversations([...current, ...released], serverConversations), {
             state,
             preExisting: new Set(liveConversations.map((entry) => entry.id)),
             appliedBoundary: alreadyApplied,
-          }), state);
+          });
           return LOCAL_OWNER ? stampOwner(merged, key, unclaimed.current) : merged;
         });
 
@@ -1228,6 +1230,14 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
     setConversations([]);
   }, [storage, sync]);
 
+  /*
+   * ARCHIVED CHATS ARE HIDDEN HERE, NEVER REMOVED FROM STATE. State is what the persist effect writes to IndexedDB, and
+   * this browser's copy may hold a turn the account never got, whatever the counts say (two devices, one offline). It
+   * stays on disk, and Reopen merges it with the account's copy and saves the union.
+   */
+  const listedConversations = useMemo(() => withoutArchived(conversations, historyState), [conversations, historyState]);
+  const hasArchivedChats = (historyState?.archived?.length ?? 0) > 0;
+
   const reopenConversation = useCallback(async (id: string) => {
     const conversation = await reopenArchivedConversation(id);
     historicalIds.current.delete(id);
@@ -1362,7 +1372,7 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
       videos,
       templates,
       forms,
-      conversations,
+      conversations: listedConversations,
       permissionMatrix,
       addDocument,
       updateDocument,
@@ -1381,6 +1391,7 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
       removeConversation,
       clearConversations,
       reopenConversation,
+      hasArchivedChats,
       accountHistory,
       accountConversationIds,
       conversationSync,
@@ -1399,7 +1410,7 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
       videos,
       templates,
       forms,
-      conversations,
+      listedConversations,
       permissionMatrix,
       addDocument,
       updateDocument,
@@ -1418,6 +1429,7 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
       removeConversation,
       clearConversations,
       reopenConversation,
+      hasArchivedChats,
       accountHistory,
       accountConversationIds,
       conversationSync,

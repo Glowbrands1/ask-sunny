@@ -266,8 +266,8 @@ export function isFullyStored(
 
 /**
  * This browser's list without the archived chats (Pau, 22 Dec 2026). Every browser keeps its own copy of a chat, so one
- * archived on the account stayed on screen. The copy goes only when the account holds every message in it: a local copy
- * with anything unsaved stays, and the chat is one "Reopen" away in Archived chats.
+ * archived on the account stayed on screen. FOR DISPLAY ONLY: a count cannot prove the account holds these very messages,
+ * so the caller never deletes a copy on this answer. One with more messages than the account stays in the list.
  */
 export function withoutArchived(conversations: ChatConversation[], state: HistoryState | null): ChatConversation[] {
   if (!state?.archived?.length) return conversations;

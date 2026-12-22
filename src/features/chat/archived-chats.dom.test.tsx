@@ -8,6 +8,7 @@ const api = vi.hoisted(() => ({ fetchArchivedChats: vi.fn(), reopenConversation:
 vi.mock("@/lib/chat/client", () => ({ fetchArchivedChats: api.fetchArchivedChats }));
 vi.mock("@/lib/store/app-store", () => ({ useAppStore: () => ({ reopenConversation: api.reopenConversation }) }));
 const { ArchivedChatsButton } = await import("./archived-chats");
+const { ConversationList } = await import("./conversation-list");
 
 const page = (from: number, count: number, more: boolean) => ({ chats: Array.from({ length: count }, (_, n) => ({ id: `conv_${from + n}`, title: `Chat ${from + n}`, updatedAt: "2026-09-01T10:00:00.000Z" })), more });
 afterEach(() => {
@@ -48,5 +49,11 @@ describe("Archived chats", () => {
     render(<ArchivedChatsButton onOpen={vi.fn()} />);
     await userEvent.setup().click(screen.getByRole("button", { name: "Archived chats" }));
     expect(await screen.findByText("No archived chats.")).toBeTruthy();
+  });
+
+  it.each([[true, false], [false, true]])("with no chats in the list, Clear history follows the archived ones (%s)", (hasArchived, disabled) => {
+    render(<ConversationList conversations={[]} activeId={null} onSelect={vi.fn()} onNew={vi.fn()} onDelete={vi.fn()} onClearAll={vi.fn()} accountHistory hasArchived={hasArchived} archivedControl={<ArchivedChatsButton onOpen={vi.fn()} />} />);
+    expect(screen.getByRole("button", { name: "Archived chats" })).toBeTruthy();
+    expect((screen.getByRole("button", { name: "Clear history" }) as HTMLButtonElement).disabled).toBe(disabled);
   });
 });
