@@ -56,6 +56,9 @@ export interface FakeChatSupabase {
 
 let idCounter = 0;
 
+/** Supabase's default cap on the rows one API read returns. */
+const MAX_ROWS = 1_000;
+
 /** The unique constraints the migration declares, by table. */
 const UNIQUE: Record<string, string[]> = {
   chat_conversations: ["user_id", "client_conversation_id"],
@@ -89,8 +92,8 @@ class FakeChatQuery implements PromiseLike<{ data: unknown; error: unknown }> {
   private filters: Predicate[] = [];
   private recorded: Row = {};
   private oneRow = false;
-  private orderKey: string | null = null;
-  private ascending = true;
+  private orders: { key: string; ascending: boolean }[] = [];
+  private from = 0;
   private max: number | null = null;
 
   constructor(
@@ -154,12 +157,16 @@ class FakeChatQuery implements PromiseLike<{ data: unknown; error: unknown }> {
     return this;
   }
   order(column: string, options?: { ascending?: boolean }) {
-    this.orderKey = column;
-    this.ascending = options?.ascending !== false;
+    this.orders.push({ key: column, ascending: options?.ascending !== false });
     return this;
   }
   limit(count: number) {
     this.max = count;
+    return this;
+  }
+  range(from: number, to: number) {
+    this.from = from;
+    this.max = to - from + 1;
     return this;
   }
   maybeSingle() {
@@ -282,12 +289,15 @@ class FakeChatQuery implements PromiseLike<{ data: unknown; error: unknown }> {
     }
 
     let data = [...hits];
-    if (this.orderKey) {
-      const key = this.orderKey;
-      data.sort((a, b) => String(a[key] ?? "").localeCompare(String(b[key] ?? "")));
-      if (!this.ascending) data.reverse();
-    }
-    if (this.max !== null) data = data.slice(0, this.max);
+    data.sort((a, b) => {
+      for (const { key, ascending } of this.orders) {
+        const by = String(a[key] ?? "").localeCompare(String(b[key] ?? ""));
+        if (by !== 0) return ascending ? by : -by;
+      }
+      return 0;
+    });
+    /* PostgREST's `max-rows`: never more than 1,000 rows a read, whatever `limit` asks for. */
+    data = data.slice(this.from, this.from + Math.min(this.max ?? MAX_ROWS, MAX_ROWS));
 
     return { data: this.oneRow ? (data[0] ?? null) : data, error: null };
   }

@@ -8,6 +8,8 @@ import { detectTemplateIntent, offerTemplateForRole } from "@/lib/forms/template
 import { OFFER_PAY_STILL_NEEDED_LABEL, hasOfferPayBoxes, offerPayFromWords, offerPayPrinted } from "@/lib/forms/offer-pay-boxes";
 import type { AccessScope, ChatFormProposal } from "@/types";
 
+import { holdsPhrase } from "./evidence";
+
 /**
  * Which offer letter a manager's own words name.
  *
@@ -73,6 +75,21 @@ export type OfferLetterTurn =
     };
 
 /**
+ * THE CANDIDATE NAMED BEFORE THE ROLE WAS ASKED (production chats, 9 and 22 Dec 2026). "create an offer letter for <P>",
+ * "Which role is this offer letter for?", "Assistant Salon Director", and the reply was "Who is this Assistant Salon
+ * Director Offer Letter for?": only the latest message was read, so the name was typed again. "<p> for <salon> starting
+ * at 17/hr effective 12-14-26", in lower case, was asked about again the same way.
+ *
+ * The model reads who the candidate is; code only checks that the manager typed that full name (first and last) in this
+ * request. A name from an earlier, finished request is not in `said`, and a name nobody typed is never used.
+ */
+export function candidateSaidEarlier(candidate: string | null | undefined, said: readonly string[]): string | null {
+  const name = (candidate ?? "").trim().replace(/\s+/g, " ");
+  if (name.split(" ").length < 2) return null;
+  return said.some((text) => holdsPhrase(text, name)) ? name : null;
+}
+
+/**
  * The offer-letter card, read off the form.
  *
  * The role comes from the manager's words. The candidate is the person they
@@ -87,6 +104,12 @@ export function offerLetterTurn(input: {
   today: string;
   /** The manager's messages of this request, and the latest one (the pay may be in an earlier message). Default: `text`. */
   payWords?: { words: string; latest: string };
+  /**
+   * The manager's earlier messages of this same request, oldest first (none shown a card yet), and the candidate's name
+   * as the model read it. See `candidateSaidEarlier`.
+   */
+  earlier?: readonly string[];
+  candidate?: string | null;
 }): OfferLetterTurn | null {
   const decision = offerLetterDecision(input.askedKey, input.text);
   if (!decision) return null;
@@ -103,7 +126,8 @@ export function offerLetterTurn(input: {
   const chosen = input.templates.find((row) => row.key === decision);
   if (!chosen) return null;
 
-  const built = buildProposal({
+  const earlier = input.earlier ?? [];
+  const proposal = {
     proposalId: randomUUID(),
     templateKey: chosen.key,
     templateName: chosen.name,
@@ -112,12 +136,19 @@ export function offerLetterTurn(input: {
     inlineDraftSupported: supportsInlineDraft(chosen.key, chosen.variants),
     variantKey: inlineDraftVariantKey(chosen.variants),
     today: input.today,
-  });
+  };
+  let built = buildProposal(proposal);
+  const candidate = built.employeeName ?? candidateSaidEarlier(input.candidate, [...earlier, input.text]);
+  if (candidate && (built.employeeName === null || earlier.length > 0)) {
+    /* The location may have been said with the name, before the role was asked: the whole request is read for it. */
+    const whole = managerContext(earlier.map((content) => ({ id: "", role: "user" as const, content })), { content: input.text });
+    built = { ...buildProposal({ ...proposal, context: whole, employee: { kind: "resolved", employeeName: candidate } }), sourceMessageIds: built.sourceMessageIds };
+  }
   /*
    * HR, 8 Dec 2026 (found on Ask Bubbles; the same reading here): the letter is dated the day it is written, or the date
    * the manager gives the letter itself, never the start date or a compensation effective date in their words.
    */
-  const card = { ...built, formDate: offerLetterDateFromWords(input.text, input.today) };
+  const card = { ...built, formDate: offerLetterDateFromWords([...earlier, input.text].join("\n"), input.today) };
 
   if (!card.employeeName) {
     return {

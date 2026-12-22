@@ -230,6 +230,9 @@ export const NOV15_AGENT_LOOP_SILENT_FAILURE_CASES: ReplayCase[] = [
       const id = await thread.create();
       expect(t.checked(id).warning_type, "Create did not tick Termination: the card and the form disagree").toEqual(["termination"]);
       // A hedge: no level, one line.
+      // Changed on purpose (22 Dec 2026): the form just made is dated today, and an undated card is now compared with it
+      // (as Create always did), so it is taken off file first: this half is about the hedge, not the same incident.
+      t.forms!().splice(0);
       t.loopModel!(model);
       const hedge = t.thread();
       const answer = await hedge.say("Create a CA for Wren Halloway, we might terminate her if this continues, she was a no call no show");

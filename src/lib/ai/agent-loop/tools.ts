@@ -110,6 +110,7 @@ import { followUpAnsweredFromContext, followUpDateFromQuote, monthDayKey } from 
 import type { AccessScope, ChatFormProposal, ChatMessage, Role } from "@/types";
 import { adviceNotForm } from "@/lib/ai/agent-loop/advice-not-form";
 import { formAskedOutsideLibrary, formsYouCanCreate } from "@/lib/ai/agent-loop/form-not-in-library";
+import { asksForReword } from "@/lib/ai/agent-loop/reword-ask";
 import { accountKey, personKey, replyTurns, type CardRecord, type ExitOfferRecord, type NameQuestionRecord, type PersonAskedRecord, type SameIncidentRecord, type TurnRecord } from "@/lib/ai/agent-loop/card-record";
 import { priorFormsUncheckedLine, withHr } from "@/lib/forms/prior-forms-lines";
 
@@ -4320,6 +4321,20 @@ function managerTurns(context: Pick<ToolContext, "question" | "history">): strin
   return [...context.history.filter((message) => message.role === "user").map((message) => message.content), context.question].join("\n");
 }
 
+/**
+ * The manager's earlier messages of the request still open, oldest first: those after the last turn that showed a card
+ * or saved a form (the loop's own records, and a card or form on the reply itself). Never a finished request's words.
+ */
+function earlierTurnsOfOpenRequest(context: ToolContext): string[] {
+  const finished = new Set((context.turnRecords ?? []).filter((turn) => turn.card || turn.saved).map((turn) => turn.messageId).filter((id): id is string => Boolean(id)));
+  const said: string[] = [];
+  for (const message of [...(context.history as ChatMessage[])].reverse()) {
+    if (message.role === "assistant" ? Boolean(message.formProposal || message.formInstanceRef) : Boolean(message.id && finished.has(message.id))) break;
+    if (message.role === "user" && !message.error && typeof message.content === "string" && message.content.trim()) said.unshift(message.content);
+  }
+  return said;
+}
+
 /** The conversation's turns, with the latest message, as today's payroll readers take them. */
 function conversationTurns(context: Pick<ToolContext, "question" | "history">) {
   return [
@@ -4532,7 +4547,7 @@ export async function proposeForm(
    * Batch G (G0, Pau 15 Nov): rewording is paused; a reword request never re-proposes the card with new wording. G13:
    * a re-proposal that keeps the card's account word for word and adds the new facts is allowed (and says so).
    */
-  const rewordAsked = REWORD_REQUEST.test(context.question);
+  const rewordAsked = asksForReword(context.question);
   if (rewordAsked) {
     const lastCard = [...context.history].reverse().find((message) => message.role === "assistant" && (message.formProposal || /\*\*Observation of Offense:\*\*/.test(String(message.content))));
     const onScreen = lastCard?.formProposal?.issue ?? /\*\*Observation of Offense:\*\*\s*(.+)/.exec(String(lastCard?.content ?? ""))?.[1]?.trim() ?? "";
@@ -4627,13 +4642,17 @@ export async function proposeForm(
       scope: context.actor.scope,
       today: context.today,
       payWords: { words: managerTurns(context), latest: context.question },
+      earlier: earlierTurnsOfOpenRequest(context),
+      candidate: typeof input.employee_name === "string" ? input.employee_name : null,
     });
     if (offer?.kind === "ask-role") {
       return { reason_code: "offer_role", ask_exactly: offer.ask_exactly, templates: offer.templates, card: null };
     }
     if (offer?.kind === "ask-name") {
       effects.formChosen = true;
-      return { reason_code: "offer_needs_name", template_key: offer.template_key, ask_exactly: offer.ask_exactly, card: null };
+      return { reason_code: "offer_needs_name", template_key: offer.template_key, ask_exactly: offer.ask_exactly, card: null,
+        note: "If the manager already typed the candidate's first and last name in an earlier message of this request, never ask again: call propose_form again with employee_name exactly as they typed it.",
+      };
     }
     if (offer?.kind === "card") {
       effects.formChosen = true;
@@ -6873,8 +6892,18 @@ export async function proposeForm(
   const onScreenSameDay = sameCardOnScreen(context.cardOnScreen, template.key, employee) && (context.cardOnScreen?.incidentDate ?? null) === card.formDate;
   const separateStated = answerEvidence(context, input.separate_incident_evidence, "request", evidencePerson, { requestTurnIds }).ok;
   const sameDayPerson = employee.id && read.kind === "read" ? read.roster.find((row) => row.id === employee.id) ?? null : null;
-  const sameDayDate = card.formDate ?? null;
-  if (sameDayKinds.has(template.key) && sameDayDate && sameDayPerson && !onScreenSameDay && !separateStated) {
+  /*
+   * A CARD WITH NO DATE IS SAVED WITH TODAY'S (a production chat, 22 Dec 2026): "Dated today; say if it was another day"
+   * carried no date, so nothing was compared here, and Create, which saves it dated today, refused it for the coaching
+   * already finalized that day. The manager answered "this is separate incicdent. finalize this" and pressed Create again
+   * and again; the answer was never kept, because only a dated card recorded it. A card Create is offered on is checked,
+   * and its answer kept, for the date Create will save.
+   */
+  const createDate = card.formDate ?? (card.supportsInlineDraft ? today : null);
+  /* The manager already said that date is a separate incident on the card on screen: a change to that card never asks again. */
+  const clearedOnScreen = onScreenSameDay && createDate !== null && context.cardOnScreen?.sameIncidentChecked === createDate;
+  const sameDayDate = createDate;
+  if (sameDayKinds.has(template.key) && sameDayDate && sameDayPerson && !(onScreenSameDay && card.formDate) && !clearedOnScreen && !separateStated) {
     const onFile = await sameDayFormsOnFile(context, sameDayPerson, read.kind === "read" ? read.roster : [], template.key, sameDayDate, template.requiredPermission);
     /*
      * THE FORMS ON FILE COULD NOT BE READ (audit, 28 Nov 2026, finding 5): it is not known whether this incident is
@@ -6906,7 +6935,7 @@ export async function proposeForm(
    * The date the manager said is a separate incident (this turn's words, or the same card on screen that carried it), for
    * Create's last check: Create asks again for any other date, as a form may have been filed since this card was made.
    */
-  effects.proposalSameIncidentChecked = sameDayKinds.has(template.key) && card.formDate && (separateStated || (onScreenSameDay && context.cardOnScreen?.sameIncidentChecked === card.formDate)) ? card.formDate : null;
+  effects.proposalSameIncidentChecked = sameDayKinds.has(template.key) && createDate && (separateStated || clearedOnScreen) ? createDate : null;
   const refused = anotherCard(card.employeeName);
   if (refused) {
     const next = (card.employeeName ?? "").split(/\s+/)[0] || "the next person";
@@ -7601,7 +7630,7 @@ export async function editForm(
    * fact says why. G13 (a production chat): new facts sent with the ask ("take what i said but use it in a more
    * professional tone") are still added, when every sentence already on the form stays word for word.
    */
-  const rewordAsked = REWORD_REQUEST.test(context.question);
+  const rewordAsked = asksForReword(context.question);
   if (rewordAsked && Object.keys(values).length === 0) return REWORD_PAUSED;
   /*
    * HARD GUARD, A NAME CORRECTION IS THE NAME (the live re-run's nov4-edit-tool-ca-t2: "fix her last name, it is <X>"
@@ -7910,7 +7939,7 @@ export async function editForm(
      * of the old and which fixed fields it touched, so the model puts them back (code-check #28, batch C).
      */
     const rewordFacts: { reword_lost?: Record<string, string[]>; reword_touched_fixed_fields?: string[]; reword_added_link?: Record<string, string[]> } = {};
-    if (REWORD_REQUEST.test(context.question) && Object.keys(values).length > 0) {
+    if (asksForReword(context.question) && Object.keys(values).length > 0) {
       /*
        * HARD GUARD, THE RIGHT PERSON (QA's review of batch C): a reword never changes who the form is about. Values for
        * employee_name or job_title are refused and nothing is written, as #18's right-person part; the other fixed
@@ -8512,11 +8541,9 @@ export async function searchKnowledge(context: ToolContext, effects: ToolEffects
   };
 }
 
-/** "make it professional", "reword it", "clean it up", "make it sound better": a wording edit of the free-text fields. */
 /** Batch G (G0): what edit_form and propose_form return for a reword request while rewording is paused. Nothing is written. */
 const REWORD_PAUSED = { updated: [], reword_paused: true, note: "Rewording is paused. Nothing was changed. Say the rules book's reword_paused line." } as const;
 
-export const REWORD_REQUEST = /\b(?:make (?:it|this|that)(?: sound)? (?:more )?(?:professional|better|cleaner)|re-?word|re-?phrase|clean (?:it|this|that) up|sound (?:more )?(?:professional|better)|professional(?:ly)? word|(?:a )?(?:more )?professional tone)/i;
 /** Fields a reword never touches. */
 const REWORD_KEEPS = new Set(["warning_type", "payroll_deduct", "payroll_deduct_amount", "form_date", "employee_name", "job_title", "policy_violated", "direct_policy"]);
 
