@@ -4321,6 +4321,20 @@ function managerTurns(context: Pick<ToolContext, "question" | "history">): strin
   return [...context.history.filter((message) => message.role === "user").map((message) => message.content), context.question].join("\n");
 }
 
+/**
+ * The manager's earlier messages of the request still open, oldest first: those after the last turn that showed a card
+ * or saved a form (the loop's own records, and a card or form on the reply itself). Never a finished request's words.
+ */
+function earlierTurnsOfOpenRequest(context: ToolContext): string[] {
+  const finished = new Set((context.turnRecords ?? []).filter((turn) => turn.card || turn.saved).map((turn) => turn.messageId).filter((id): id is string => Boolean(id)));
+  const said: string[] = [];
+  for (const message of [...(context.history as ChatMessage[])].reverse()) {
+    if (message.role === "assistant" ? Boolean(message.formProposal || message.formInstanceRef) : Boolean(message.id && finished.has(message.id))) break;
+    if (message.role === "user" && !message.error && typeof message.content === "string" && message.content.trim()) said.unshift(message.content);
+  }
+  return said;
+}
+
 /** The conversation's turns, with the latest message, as today's payroll readers take them. */
 function conversationTurns(context: Pick<ToolContext, "question" | "history">) {
   return [
@@ -4628,13 +4642,17 @@ export async function proposeForm(
       scope: context.actor.scope,
       today: context.today,
       payWords: { words: managerTurns(context), latest: context.question },
+      earlier: earlierTurnsOfOpenRequest(context),
+      candidate: typeof input.employee_name === "string" ? input.employee_name : null,
     });
     if (offer?.kind === "ask-role") {
       return { reason_code: "offer_role", ask_exactly: offer.ask_exactly, templates: offer.templates, card: null };
     }
     if (offer?.kind === "ask-name") {
       effects.formChosen = true;
-      return { reason_code: "offer_needs_name", template_key: offer.template_key, ask_exactly: offer.ask_exactly, card: null };
+      return { reason_code: "offer_needs_name", template_key: offer.template_key, ask_exactly: offer.ask_exactly, card: null,
+        note: "If the manager already typed the candidate's first and last name in an earlier message of this request, never ask again: call propose_form again with employee_name exactly as they typed it.",
+      };
     }
     if (offer?.kind === "card") {
       effects.formChosen = true;
