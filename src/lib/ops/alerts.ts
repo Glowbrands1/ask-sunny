@@ -1,6 +1,7 @@
 import "server-only";
 
 import { OPS_ALERT_KIND, opsAlertStore } from "./alerts-store";
+import { discordWebhookUrl, OPS_ALERT_DISCORD_ENV, postOpsAlertToDiscord } from "./discord";
 
 export { OPS_ALERT_KIND };
 
@@ -18,7 +19,8 @@ export { OPS_ALERT_KIND };
  *   2. ALSO rings the bell (`app_notifications`, kind `ops_alert`) of exactly the accounts named in OPS_ALERT_EMAILS:
  *      comma-separated account emails, matched to app accounts ignoring case. Unset, empty, or matching no account:
  *      the log line only. It NEVER falls back to administrators or anyone else.
- *   3. DE-DUPLICATES: the same kind and detail rings each account at most once in 24 hours, so a job that runs twice a
+ *      ALSO posts it to the Discord channel in OPS_ALERT_DISCORD_WEBHOOK_URL (`./discord.ts`), bell or no bell.
+ *   3. DE-DUPLICATES: the same kind and detail rings each account, and Discord, at most once in 24 hours, so a job that runs twice a
  *      day (or hourly) and keeps failing the same way does not fill the bell.
  *
  * The detail is codes and counts only — never a person's name or email — because it is logged and stored. It never
@@ -45,6 +47,8 @@ export interface OpsAlertResult {
   bells: number;
   /** Why no bell was written, when none was. */
   skipped?: "not_configured" | "no_account" | "already_sent" | "store_failed";
+  /** What happened in Discord. Absent when no channel is set. */
+  discord?: "sent" | "already_sent" | "failed";
 }
 
 /** The addresses OPS_ALERT_EMAILS names, lower-cased, de-duplicated. Anything without an "@" is ignored. */
@@ -73,12 +77,47 @@ function log(line: Record<string, unknown>): void {
 export async function notifyOps(event: OpsAlertEvent, now: Date = new Date()): Promise<OpsAlertResult> {
   const kind = KIND.test(event.kind) ? event.kind : "unknown";
   log({ event: "ops.alert", kind, detail: event.detail });
+  // Side by side: a bell that cannot be saved must not keep the alert out of Discord, nor the other way round.
+  const [bell, discord] = await Promise.all([ringBells(event, kind, now), tellDiscord(event, kind, now)]);
+  return discord ? { ...bell, discord } : bell;
+}
 
+/** Discord's own line in `app_notifications`: no account has this address, it only remembers what was already posted. */
+const DISCORD_RECIPIENT = "discord@ops-alerts.invalid";
+
+async function tellDiscord(event: OpsAlertEvent, kind: string, now: Date): Promise<OpsAlertResult["discord"]> {
+  const url = discordWebhookUrl();
+  if (!url) {
+    if (process.env[OPS_ALERT_DISCORD_ENV]?.trim()) log({ event: "ops.alert_discord_failed", kind, error: "not_a_discord_webhook_address" });
+    return undefined;
+  }
+  const body = opsAlertBody({ kind, detail: event.detail });
+  try {
+    const since = new Date(now.getTime() - OPS_ALERT_DEDUPE_MS).toISOString();
+    // When the database cannot say, it is posted: a repeat is better than silence.
+    const sent = await opsAlertStore.alreadySent([DISCORD_RECIPIENT], body, since).catch(() => new Set<string>());
+    if (sent.has(DISCORD_RECIPIENT)) return "already_sent";
+    await postOpsAlertToDiscord(url, { kind, title: event.title, detail: event.detail });
+  } catch (error) {
+    log({ event: "ops.alert_discord_failed", kind, error: error instanceof Error ? error.message : "unknown" });
+    return "failed";
+  }
+  await opsAlertStore
+    .insert([{ recipientEmail: DISCORD_RECIPIENT, kind: OPS_ALERT_KIND, title: event.title, body, href: event.href ?? null }])
+    .catch(() => log({ event: "ops.alert_not_saved", kind, error: "the Discord post could not be recorded" }));
+  return "sent";
+}
+
+async function ringBells(event: OpsAlertEvent, kind: string, now: Date): Promise<OpsAlertResult> {
   const named = opsAlertEmails();
   if (named.length === 0) return { bells: 0, skipped: "not_configured" };
   try {
     const recipients = await opsAlertStore.accountEmails(named);
-    if (recipients.length === 0) return { bells: 0, skipped: "no_account" };
+    if (recipients.length === 0) {
+      // It went unseen for weeks: the address set had been a disabled account since October (22 Dec 2026).
+      log({ event: "ops.alert_no_account", kind, detail: `${OPS_ALERT_EMAILS_ENV} names no active account, so no bell was rung.` });
+      return { bells: 0, skipped: "no_account" };
+    }
     const body = opsAlertBody({ kind, detail: event.detail });
     const since = new Date(now.getTime() - OPS_ALERT_DEDUPE_MS).toISOString();
     const sent = await opsAlertStore.alreadySent(recipients, body, since);
