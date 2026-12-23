@@ -1,0 +1,81 @@
+# Publishes markdown under courses/ into the training catalogs.
+#
+# pull_request runs the file check only. That job must not receive secrets:
+# a pull request from a fork is not given repository secrets, and this job
+# does not ask for them.
+#
+# Writing runs on a push to main that touches courses/, or on
+# workflow_dispatch. workflow_dispatch defaults to a dry run (read and report,
+# no writes). The publish job does not run for pull_request.
+
+name: Publish courses
+
+on:
+  pull_request:
+    paths:
+      - "courses/**"
+      - "scripts/courses/**"
+      - ".github/workflows/publish-courses.yml"
+  push:
+    branches: [main]
+    paths:
+      - "courses/**"
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: Check files and print the plan without writing
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: publish-courses-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Check course files
+        run: node scripts/courses/publish.mjs --check
+
+  publish:
+    needs: validate
+    if: >-
+      github.event_name != 'pull_request' &&
+      (github.event_name == 'workflow_dispatch' ||
+       (github.event_name == 'push' && github.ref == 'refs/heads/main'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Publish course files
+        env:
+          SUNNY_SUPABASE_URL: ${{ secrets.SUNNY_SUPABASE_URL }}
+          SUNNY_SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUNNY_SUPABASE_SERVICE_ROLE_KEY }}
+          BUBBLES_SUPABASE_URL: ${{ secrets.BUBBLES_SUPABASE_URL }}
+          BUBBLES_SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.BUBBLES_SUPABASE_SERVICE_ROLE_KEY }}
+          HUB_SUPABASE_URL: ${{ secrets.HUB_SUPABASE_URL }}
+          HUB_SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.HUB_SUPABASE_SERVICE_ROLE_KEY }}
+          HUB_AI_TRAINING_ACTOR_EMAIL: ${{ secrets.HUB_AI_TRAINING_ACTOR_EMAIL }}
+          HUB_AI_TRAINING_ENABLED: ${{ secrets.HUB_AI_TRAINING_ENABLED }}
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ "${{ inputs.dry_run }}" = "true" ]; then
+            node scripts/courses/publish.mjs --dry-run
+          else
+            node scripts/courses/publish.mjs --publish
+          fi
