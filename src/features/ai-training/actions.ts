@@ -6,6 +6,7 @@ import { headers } from "next/headers";
 import { slugify } from "@/lib/ai-training/catalog";
 import type { LessonRow, ModuleRow, PageRow, TrackRow } from "@/lib/ai-training/import";
 import {
+  canSeeLessonTrack,
   createSubmission,
   deleteLesson,
   deleteModule,
@@ -142,6 +143,8 @@ export async function submitLessonResponse(input: {
     const found = await getLessonById(lessonId);
     // A draft or archived lesson is not something staff can see, so not something they can submit to.
     if (!found || (found.status !== "published" && !canEditAiTraining(identity))) throw new Error("That lesson is not available.");
+    // Nor a lesson in a track kept for named people (track-access.ts).
+    if (!(await canSeeLessonTrack(found.trackId, identity))) throw new Error("That lesson is not available.");
     const body = textField(input.body, "Your response", 20_000, false);
     const linkUrl = linkField(input.linkUrl);
     const files = await checkAttachments(identity.subject, input.files);

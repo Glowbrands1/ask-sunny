@@ -26,6 +26,7 @@ vi.mock("@/lib/auth/server", () => ({
   }),
 }));
 vi.mock("@/lib/ai-training/repository", () => ({
+  canSeeLessonTrack: async () => true,
   getLessonById: async () => ({ id: LESSON_ID, trackId: "t1", slug: "projects", title: "Claude Lesson 21: Projects", status: "published" }),
   lessonPageHref: async () => "/ai-training/claude/projects",
   createSubmission: (...args: unknown[]) => createSubmission(...args),

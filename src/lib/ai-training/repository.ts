@@ -3,6 +3,7 @@ import "server-only";
 import { getSupabaseAdmin } from "@/lib/supabase/server";
 
 import { canShowLesson, visibleCatalog } from "./catalog";
+import { canSeeTrack, withoutHiddenTracks } from "./track-access";
 import { storedFiles, type SubmissionFile } from "./files";
 import type { LessonRow, ModuleRow, PageRow, TrackRow } from "./import";
 import type {
@@ -138,9 +139,9 @@ async function fullCatalog(): Promise<TrainingCatalog> {
   };
 }
 
-/** The catalog this reader may see. */
-export async function loadCatalog(isAdmin: boolean): Promise<TrainingCatalog> {
-  return visibleCatalog(await fullCatalog(), isAdmin);
+/** The catalog this reader may see. `viewer` decides the named-people track (track-access.ts); null never sees it. */
+export async function loadCatalog(isAdmin: boolean, viewer: { email?: string | null } | null): Promise<TrainingCatalog> {
+  return withoutHiddenTracks(visibleCatalog(await fullCatalog(), isAdmin), viewer);
 }
 
 export interface LessonView {
@@ -150,7 +151,8 @@ export interface LessonView {
 }
 
 /** One lesson by its track and slug, or null when it does not exist FOR THIS READER. */
-export async function getLessonBySlug(trackSlug: string, slug: string, isAdmin: boolean): Promise<LessonView | null> {
+export async function getLessonBySlug(trackSlug: string, slug: string, isAdmin: boolean, viewer: { email?: string | null } | null): Promise<LessonView | null> {
+  if (!canSeeTrack(trackSlug, viewer)) return null;
   const db = getSupabaseAdmin();
   const { data: trackRow, error: trackError } = await db
     .from("ai_training_tracks")
@@ -526,6 +528,14 @@ export async function updateOwnSubmission(
     .select("id");
   if (error) fail("save your submission", error);
   return (data ?? []).length > 0;
+}
+
+/** Whether this person may see the track a lesson is in. A track that cannot be read is a no. */
+export async function canSeeLessonTrack(trackId: string, viewer: { email?: string | null } | null): Promise<boolean> {
+  const { data, error } = await getSupabaseAdmin().from("ai_training_tracks").select("slug").eq("id", trackId).maybeSingle();
+  if (error) fail("read the track", error);
+  const slug = (data as { slug?: string } | null)?.slug;
+  return !!slug && canSeeTrack(slug, viewer);
 }
 
 /** A lesson's page (`/ai-training/<track>/<lesson>`), or null when its track cannot be read. */

@@ -50,6 +50,19 @@ async function ask(t: ReplayContext, tool: string, input: Record<string, unknown
   return { model, output: (model.views.flatMap((view) => view.results.filter((result) => result.tool === tool)).at(-1)?.output ?? {}) as Record<string, unknown> };
 }
 
+/** The Claude track is for named people (`track-access.ts`); the ChatGPT track is for everyone. */
+const NAMED_TRACK_CATALOG: TrainingCatalog = {
+  tracks: [
+    { id: "g", slug: "chatgpt", title: "ChatGPT Training", sortOrder: 1 },
+    { id: "c", slug: "claude", title: "Claude Training", sortOrder: 2 },
+  ],
+  modules: [],
+  lessons: [
+    { id: "g1", trackId: "g", moduleId: null, slug: "open", title: "Open ChatGPT lesson", summary: null, weekNumber: 1, sortOrder: 1, status: "published", publishedAt: "2026-11-20T10:00:00Z" },
+    { id: "c1", trackId: "c", moduleId: null, slug: "named", title: "Named Claude lesson", summary: null, weekNumber: 1, sortOrder: 1, status: "published", publishedAt: "2026-11-20T10:00:00Z" },
+  ],
+};
+
 export const NOV26_F039_VIDEOS_RESOURCES_CASES: ReplayCase[] = [
   {
     id: "nov26-f039-videos-reach-the-model",
@@ -111,6 +124,36 @@ export const NOV26_F039_VIDEOS_RESOURCES_CASES: ReplayCase[] = [
         expect(seen, "an admin-only module's lesson reached the model").not.toContain("Old archived lesson");
       } finally {
         __setDataToolDepsForTests(null);
+      }
+    },
+  },
+  {
+    id: "dec23-claude-track-named-people-only",
+    title: "\"what lessons are in the Claude training?\": a manager who is not on the named list is never given the Claude track's lessons, the ChatGPT track still reaches the model, and a listed person gets both",
+    report: "Madeline, 23 Dec 2026: \"can you please ensure only [the people she named] have access to the Claude training in sunny/ bubbles/ leadership hub?\"",
+    status: "fixed",
+    fixFlags: [FLAG],
+    async run(t) {
+      if (!t.loopOn?.() || process.env.AGENT_LOOP_LIVE === "1") return;
+      const saved = [process.env.AI_TRAINING_CLAUDE_VIEWER_EMAILS, process.env.AI_TRAINING_EDITOR_EMAILS];
+      delete process.env.AI_TRAINING_EDITOR_EMAILS;
+      __setDataToolDepsForTests({ loadTrainingCatalog: async () => NAMED_TRACK_CATALOG });
+      try {
+        // The replay harness signs everyone in as qa-manager@example.test.
+        for (const [list, listed] of [["someone.else@example.test", false], ["QA-Manager@example.test", true]] as const) {
+          process.env.AI_TRAINING_CLAUDE_VIEWER_EMAILS = list;
+          const { output } = await ask(t, "read_ai_training", {}, "what lessons are in the Claude training?");
+          expect(output.refused, JSON.stringify(output)).toBeUndefined();
+          const seen = JSON.stringify(output);
+          expect(seen, "the open track did not reach the model").toContain("Open ChatGPT lesson");
+          expect(seen.includes("Named Claude lesson"), `Claude lesson in the model's view, listed=${listed}`).toBe(listed);
+        }
+      } finally {
+        __setDataToolDepsForTests(null);
+        for (const [i, name] of ["AI_TRAINING_CLAUDE_VIEWER_EMAILS", "AI_TRAINING_EDITOR_EMAILS"].entries()) {
+          if (saved[i] === undefined) delete process.env[name];
+          else process.env[name] = saved[i];
+        }
       }
     },
   },
