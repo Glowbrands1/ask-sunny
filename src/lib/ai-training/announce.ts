@@ -1,3 +1,4 @@
+import { canSeeTrack } from "./track-access";
 import { hasPermission } from "@/lib/permissions";
 import type { NewNotification } from "@/lib/notifications/types";
 import type { PermissionMatrix, Role } from "@/types";
@@ -27,6 +28,8 @@ export interface AnnouncedLesson {
   title: string;
   summary: string | null;
   href: string;
+  /** The lesson's track: a track for named people rings only their bells. */
+  trackSlug: string;
   module: { id: string; title: string; adminOnly: boolean } | null;
   /** True when no other lesson in its module was published before this announcement. */
   moduleIsNew: boolean;
@@ -57,7 +60,7 @@ function clip(text: string, max: number): string {
 }
 
 /** A bell message before it is addressed; `adminOnly` ones are for the editors only. */
-export type AnnouncementMessage = Omit<NewNotification, "recipientEmail"> & { adminOnly: boolean };
+export type AnnouncementMessage = Omit<NewNotification, "recipientEmail"> & { adminOnly: boolean; trackSlug: string };
 
 /** One bell message per new module, and one per new lesson in a module that already had lessons. */
 export function announcementMessages(lessons: AnnouncedLesson[]): AnnouncementMessage[] {
@@ -76,6 +79,7 @@ export function announcementMessages(lessons: AnnouncedLesson[]): AnnouncementMe
       body: clip([lesson.module?.title, lesson.summary].filter(Boolean).join(" · ") || "AI Training", 2000),
       href: lesson.href,
       adminOnly: lesson.module?.adminOnly ?? false,
+      trackSlug: lesson.trackSlug,
     });
   }
   for (const group of newModules.values()) {
@@ -88,6 +92,7 @@ export function announcementMessages(lessons: AnnouncedLesson[]): AnnouncementMe
       body: clip(titles.length === 1 ? `First lesson: ${titles[0]}` : `${titles.length} lessons: ${titles.join(", ")}`, 2000),
       href: first.href,
       adminOnly: mod.adminOnly,
+      trackSlug: first.trackSlug,
     });
   }
   return out;
@@ -102,8 +107,8 @@ export function announcementNotifications(input: {
   const editors = new Set(input.editors.map((e) => e.trim().toLowerCase()));
   const rows: NewNotification[] = [];
   for (const message of announcementMessages(input.lessons)) {
-    const { adminOnly, ...note } = message;
-    const recipients = adminOnly ? input.everyone.filter((e) => editors.has(e)) : input.everyone;
+    const { adminOnly, trackSlug, ...note } = message;
+    const recipients = input.everyone.filter((e) => (!adminOnly || editors.has(e)) && canSeeTrack(trackSlug, { email: e }));
     for (const recipientEmail of recipients) rows.push({ recipientEmail, ...note });
   }
   return rows;

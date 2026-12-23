@@ -29,7 +29,7 @@ export default async function EditLessonPage({
 
   const loaded = await readOrExplain(async () => {
     const [catalog, lesson] = await Promise.all([
-      loadCatalog(true),
+      loadCatalog(true, identity),
       id !== "new" && UUID.test(id) ? getLessonById(id) : Promise.resolve(null),
     ]);
     return { catalog, lesson };

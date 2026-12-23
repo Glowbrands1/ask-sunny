@@ -38,6 +38,7 @@ vi.mock("@/lib/supabase/server", () => ({
   getSupabaseAdmin: () => ({ storage: { from: (bucket: string) => (bucket === "ai-training-files" ? { createSignedUploadUrl, createSignedUrl } : null) } }),
 }));
 vi.mock("@/lib/ai-training/repository", () => ({
+  canSeeLessonTrack: async () => true,
   getLessonById: async () => ({ id: LESSON_ID, title: "Claude Lesson 4: Build Something", status: "published" }),
   createSubmission: (...args: unknown[]) => createSubmission(...args),
   updateOwnSubmission: (...args: unknown[]) => updateOwnSubmission(...args),

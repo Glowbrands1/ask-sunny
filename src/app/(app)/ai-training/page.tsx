@@ -22,7 +22,7 @@ export default async function AiTrainingPage() {
 
   const loaded = await readOrExplain(async () => {
     const [catalog, policy, bestPractices, announcement, mine] = await Promise.all([
-      loadCatalog(isAdmin),
+      loadCatalog(isAdmin, identity),
       getPage("policy"),
       getPage("best_practices"),
       getPage("announcement"),

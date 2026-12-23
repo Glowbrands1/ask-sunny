@@ -74,6 +74,7 @@ async function loadAnnounced(ids: string[]): Promise<AnnouncedLesson[]> {
       title: l.title,
       summary: l.summary,
       href: `/ai-training/${trackSlug.get(l.track_id) ?? ""}/${l.slug}`,
+      trackSlug: trackSlug.get(l.track_id) ?? "",
       module: m ? { id: m.id, title: m.title, adminOnly: m.admin_only } : null,
       moduleIsNew: !!m && !modulesWithEarlier.has(m.id),
     };

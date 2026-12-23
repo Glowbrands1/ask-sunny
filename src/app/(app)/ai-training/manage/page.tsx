@@ -22,7 +22,7 @@ export default async function ManageAiTrainingPage({ searchParams }: { searchPar
 
   const loaded = await readOrExplain(async () => {
     const [catalog, pages, submissions] = await Promise.all([
-      loadCatalog(true),
+      loadCatalog(true, identity),
       listPages(),
       listSubmissionsForReview("all"),
     ]);

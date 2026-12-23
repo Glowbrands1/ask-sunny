@@ -31,6 +31,8 @@ const lesson = (over: Partial<AnnouncedLesson> = {}): AnnouncedLesson => ({
   title: "Claude Lesson 16: Interactive Connectors",
   summary: "Some connected apps can now open right next to your chat.",
   href: "/ai-training/claude/interactive-connectors",
+  // The open track: these cases are about who hears of a lesson everyone may see (track-access.test.ts has the named one).
+  trackSlug: "chatgpt",
   module: { id: "m5", title: "What's New in Claude", adminOnly: false },
   moduleIsNew: false,
   ...over,

@@ -20,7 +20,7 @@ export default async function AiTrainingLessonPage({ params }: { params: Promise
   const isAdmin = viewerIsAdmin(identity);
 
   const loaded = await readOrExplain(async () => {
-    const [view, catalog] = await Promise.all([getLessonBySlug(track, slug, isAdmin), loadCatalog(isAdmin)]);
+    const [view, catalog] = await Promise.all([getLessonBySlug(track, slug, isAdmin, identity), loadCatalog(isAdmin, identity)]);
     const mine = view && identity ? (await listMySubmissions(identity.subject)).filter((s) => s.lessonId === view.lesson.id) : [];
     const nav = view ? lessonNav(catalog, track, view.lesson.id, lessonDisplayTitle) : null;
     return { view, mine, nav };

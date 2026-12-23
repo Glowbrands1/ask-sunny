@@ -17,7 +17,9 @@ vi.mock("@/lib/auth/server", () => ({
     identity: { subject: "u-1", email: "rowan.pike@example.com", displayName: "Rowan Pike", role: "manager", scope: {}, verified: true },
   }),
 }));
+const canSee = vi.fn(() => true);
 vi.mock("@/lib/ai-training/repository", () => ({
+  canSeeLessonTrack: async () => canSee(),
   getLessonById: async () => ({ id: LESSON_ID, trackId: "t-1", slug: "lesson-4", title: "Claude Lesson 4: Build Something", status: "published" }),
   lessonPageHref: async () => "/ai-training/claude/lesson-4",
   createSubmission: (...args: unknown[]) => createSubmission(...args),
@@ -69,6 +71,14 @@ describe("submitting lesson work", () => {
     expect(createSubmission).toHaveBeenCalledOnce();
     expect(error).toHaveBeenCalled();
     error.mockRestore();
+  });
+
+  // Madeline, 23 Dec 2026: the Claude track is for the people she named; a direct call must not get round the page.
+  it("refuses work for a lesson in a track this person may not see", async () => {
+    canSee.mockReturnValueOnce(false);
+    const result = await submitLessonResponse({ lessonId: LESSON_ID, title: "", body: "x", linkUrl: "" });
+    expect(result).toEqual({ ok: false, message: "That lesson is not available." });
+    expect(createSubmission).not.toHaveBeenCalled();
   });
 
   it("does not notify anyone when nothing was saved", async () => {
