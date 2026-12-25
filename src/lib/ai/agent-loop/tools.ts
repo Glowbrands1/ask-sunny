@@ -18,7 +18,7 @@ import { isoDate, monthDayToIso, readDates, sameDate, withoutDates, type ReadDat
 import { candidateNameWords, chatFormsActor, formDateRangeFromInput, formKindFromText, ofKind } from "@/lib/forms/chat-form-records";
 import { formsOnFileSameDay, sameDayOnFileQuestion, SameIncidentUncheckedError, sameIncidentUncheckedLine, type SameDayOnFile } from "@/lib/forms/same-incident";
 import { CURRENT_MESSAGE_ID, holdsPhrase, identifiedTurns, readEvidence, verifyEvidence, withoutMessageIdTags, type IdentifiedTurn } from "./evidence";
-import { personNamedInRequest, requestStart } from "./person-in-request";
+import { personNamedInRequest, requestStart, replyOffersFormFor } from "./person-in-request";
 import { keptFormDate } from "./kept-form-date";
 import { formDateGiven } from "@/lib/forms/incident-dates";
 import { answeredNameQuestions, answerNamesSomeoneElse, everKeptOrUsedTyped, isConfirmedSpelling, latestTurnAnswersFor, latestTurnConfirms, latestTurnKeepsOrUsesTyped, latestTurnKeepsTyped, spellingKeysConfirmedFor, spellingsConfirmedFor, spellingKeysConfirmedForName, type NameQuestionView } from "./confirmed-spelling";
@@ -3880,12 +3880,34 @@ function personNamedInThisRequest(context: ToolContext, row: RosterEmployee, ros
 }
 
 /**
+ * THE APP OFFERED THIS FORM FOR THIS PERSON AND THE MANAGER TOOK IT (production chat, 24 Dec 2026). A training plan for <P>
+ * was given its details, naming <P>'s trainer and district manager, who are on the roster; the app then offered "the
+ * **SDIT EPP** for <P>", the manager said "sure, lets see what that looks like", and was asked "Who is this SDIT EPP for?":
+ * the trainer's name had ended <P>'s request. The offer the manager is answering says whose form it is, when all hold:
+ * the reply just before this message offered this form for this person alone (`replyOffersFormFor`); the manager named
+ * them in this chat (their full name, or a first name nobody else on the roster has); and this message neither says no
+ * nor names another roster person. A name only the app wrote is never enough.
+ */
+function acceptsFormOfferedFor(context: ToolContext, row: RosterEmployee, roster: readonly RosterEmployee[], formName: string): boolean {
+  const lastReply = [...(context.history as ChatMessage[])].reverse().find((turn) => turn.role === "assistant");
+  const firstsOf = (person: RosterEmployee) => [person.firstName, person.preferredFirstName ?? ""].map((first) => first.trim()).filter(Boolean);
+  const others = roster.filter((person) => person.id !== row.id);
+  const ownFirst = firstsOf(row).filter((first) => !others.some((person) => firstsOf(person).some((other) => other.toLowerCase() === first.toLowerCase())));
+  const names = [...fullNamesOf(row), ...ownFirst];
+  if (!lastReply || !replyOffersFormFor(String(lastReply.content ?? ""), formName, [...fullNamesOf(row), ...firstsOf(row)])) return false;
+  const answer = withoutMessageIdTags(context.question);
+  if (/^\s*(?:no|nope|nah|not)\b/i.test(answer)) return false;
+  if (others.some((person) => [...fullNamesOf(person), ...firstsOf(person)].some((name) => holdsPhrase(answer, name)))) return false;
+  return (context.history as ChatMessage[]).some((turn) => turn.role === "user" && names.some((name) => holdsPhrase(withoutMessageIdTags(String(turn.content ?? "")), name)));
+}
+
+/**
  * QA item 8 (20 Nov 2026): the manager named or picked this roster person in this chat. Named: a manager message holds
  * their full name (legal or preferred) or their whole first or preferred name (case and spacing ignored). Picked or
  * confirmed, from the server's records: a spelling confirmed as them, an answered name question that offered them (a
  * which-one pick, a yes), this message answering such a question, an earlier card for them, or the draft open for them.
  */
-async function personNamedOrPicked(context: ToolContext, row: RosterEmployee, roster: readonly RosterEmployee[]): Promise<boolean> {
+async function personNamedOrPicked(context: ToolContext, row: RosterEmployee, roster: readonly RosterEmployee[], formName: string): Promise<boolean> {
   const said = [...(context.history as ChatMessage[]).filter((turn) => turn.role === "user").map((turn) => withoutMessageIdTags(String(turn.content ?? ""))), context.question];
   const names = [...fullNamesOf(row), row.firstName, row.preferredFirstName ?? ""].map((name) => name.trim()).filter(Boolean);
   /*
@@ -3909,6 +3931,7 @@ async function personNamedOrPicked(context: ToolContext, row: RosterEmployee, ro
       const firsts = [row.firstName, row.preferredFirstName].map((first) => (first ?? "").trim().toLowerCase()).filter(Boolean);
       if (firsts.includes(offered) && said.some((text) => names.some((name) => holdsPhrase(text, name)))) return true;
     }
+    if (acceptsFormOfferedFor(context, row, roster, formName)) return true;
   } else if (said.some((text) => names.some((name) => holdsPhrase(text, name)))) return true;
   const view = nameQuestionView(context, roster);
   if (spellingKeysConfirmedFor(view, row.id).length > 0) return true;
@@ -4797,7 +4820,7 @@ export async function proposeForm(
      * A roster person is seated only when the manager named them, as a close spelling (asked just above), or by a recorded
      * pick or confirmation (`personNamedOrPicked`); otherwise no card, and the who-is-it-for question.
      */
-    if (person && !(await personNamedOrPicked(context, person, read.roster))) return personNotNamed(context, template, effects, person);
+    if (person && !(await personNamedOrPicked(context, person, read.roster, template.name))) return personNotNamed(context, template, effects, person);
     /* fix-name, live s10 (Pau's ruling, 16 Nov 2026): a typed name that corrects the card's person goes through the roster check. */
     const corrected = person
       ? cardNameCorrection(context, effects, key, displayName(person), read.roster, { byId: person, newFormEvidence: input.new_form_evidence })
@@ -4865,7 +4888,7 @@ export async function proposeForm(
         offRosterName = lookedUp.name;
         effects.nameQuestion ??= { offeredIds: [], typed: lookedUp.name, asksFullName: true };
       }
-      else if (!(await personNamedOrPicked(context, lookedUp.person, read.roster))) return personNotNamed(context, template, effects, lookedUp.person);
+      else if (!(await personNamedOrPicked(context, lookedUp.person, read.roster, template.name))) return personNotNamed(context, template, effects, lookedUp.person);
       else employee = { name: nameAsSaid(lookedUp.person, managerTurns(context)), salonIds: lookedUp.person.salonIds, id: lookedUp.person.id };
     }
     else {
