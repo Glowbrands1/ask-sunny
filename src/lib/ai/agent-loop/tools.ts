@@ -22,6 +22,7 @@ import { personNamedInRequest, requestStart } from "./person-in-request";
 import { replyOffersFormFor } from "./reply-offers-form";
 import { keptFormDate } from "./kept-form-date";
 import { formDateGiven } from "@/lib/forms/incident-dates";
+import { eppFormDate, isEppForm } from "@/lib/forms/epp-form-date";
 import { answeredNameQuestions, answerNamesSomeoneElse, everKeptOrUsedTyped, isConfirmedSpelling, latestTurnAnswersFor, latestTurnConfirms, latestTurnKeepsOrUsesTyped, latestTurnKeepsTyped, spellingKeysConfirmedFor, spellingsConfirmedFor, spellingKeysConfirmedForName, type NameQuestionView } from "./confirmed-spelling";
 import { AFFIRMATIVE, displayName, editDistance, matchEmployeeName, nameConfirmationQuestion, possessiveRead, readNameConfirmation, rosterSpellingOf, type RosterEmployee } from "@/lib/forms/employee-match";
 import { offRosterTyped } from "@/lib/forms/roster-only-names";
@@ -5875,6 +5876,15 @@ export async function proposeForm(
   const dateKept = keptFormDate({ accountForm: ACCOUNT_FORMS.has(template.key), date, asksNewForm, latestDates, datesGiven, today, ownCardDate: ownCard?.incidentDate });
   if (dateKept) date = dateKept;
   /*
+   * AN EPP IS DATED THE DAY IT IS WRITTEN (Pau, 25 Dec 2026), or the date the manager gave the form itself
+   * (`eppFormDate`). Any other date the model passed is the plan's (its start date): never the form's, and the reply says
+   * the card is dated today.
+   */
+  const eppForm = isEppForm(template);
+  const eppDate = eppForm ? eppFormDate(requestWords, today) : null;
+  const eppDatedToday = eppForm && !eppDate && Boolean(date);
+  if (eppForm) date = eppDate;
+  /*
    * LATEST_INCIDENT_DATE_ENABLED (owner, 29 Nov 2026): "coaching for <P> for closing duties on 11/24 and being late on 11/7
    * 11/12" was asked "which one date?" again and again. Two or more incident dates, none chosen: the card is dated with
    * the latest ("today", "yesterday" and "last night" count; `latestIncidentDate`), the reply says so once
@@ -6592,7 +6602,7 @@ export async function proposeForm(
   const card: ChatFormProposal = {
     ...proposal,
     sourceMessageIds: requestIds,
-    formDate: exitTermination ? exitTermination.date : formDatedToday ? givenFormDate : datesAsked.length > 0 || futureDate ? null : date ?? (fromAnotherRequest(ownFormDate) || isPriorDate(ownFormDate) ? null : ownFormDate) ?? null,
+    formDate: eppForm ? eppDate : exitTermination ? exitTermination.date : formDatedToday ? givenFormDate : datesAsked.length > 0 || futureDate ? null : date ?? (fromAnotherRequest(ownFormDate) || isPriorDate(ownFormDate) ? null : ownFormDate) ?? null,
     fromAgentLoop: true as const,
     /* QA item 17 (20 Nov 2026): an exit card the model decided is a termination (locked on the word) tells Create, as the CA's does. */
     ...(level ? { warningLevel: level } : loopTermination || exitTermination ? { loopTermination: true as const } : {}),
@@ -7229,7 +7239,7 @@ export async function proposeForm(
     ...(corrective && payroll === "yes" && !amount && statedAmount ? { payroll_amount_said: `$${statedAmount}` } : {}),
     ...(cleaning && !careAndCleaning ? { cleaning_duty: cleaning } : {}),
     ...(awaiting ? { policy_named_by_manager: policyNamedByManager } : {}),
-    ...(datedToday && !formDatedToday && (card.formDate ?? today) === today ? { dated_today: true } : {}),
+    ...((datedToday || eppDatedToday) && !formDatedToday && (card.formDate ?? today) === today ? { dated_today: true } : {}),
     ...(noCreate ? { create_not_offered: { missing: noCreate, say_exactly: createNotOfferedLine(noCreate, datesAsked), note: CREATE_NOT_OFFERED_NOTE } } : {}),
     ...(followUpNotKept ? { follow_up_date_not_kept: { date: followUpNotKept, note: "follow_up_date was not kept: the quoted words are not the manager's in this request, or do not name that day (today or later). Never say a follow-up date is set; ask for it as follow_up_not_set says." } } : {}),
     /*
