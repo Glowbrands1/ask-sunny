@@ -21,8 +21,11 @@ export function replyOffersFormFor(reply: string, formName: string, names: reado
       const offer = new RegExp(`(?<![\\p{L}\\p{N}])(?:${form}(?: (?:form|card|draft))? for ${who}|${who}['’]s ${form})(?![\\p{L}\\p{N}'’-])`, "iu").exec(sentence);
       if (!offer || !STARTS.test(sentence.slice(0, offer.index))) return false;
       if (!sentence.endsWith("?") && !OFFERS.test(sentence.slice(0, offer.index))) return false;
+      const after = sentence.slice(offer.index + offer[0].length);
+      // A first name with a surname after it is part of a longer name: only that whole name decides ("<first>" in "<first> <last> or …").
+      if (/^\s+\p{Lu}/u.test(after)) return false;
       // A second person straight after the first (a capitalised word): the offer is not for this person alone.
-      return !/^\s*(?:,|&|\/|and\b|or\b)\s*(?:(?:and|or|for)\s+)*\p{Lu}/u.test(sentence.slice(offer.index + offer[0].length));
+      return !/^\s*(?:,|&|\/|and\b|or\b)\s*(?:(?:and|or|for)\s+)*\p{Lu}/u.test(after);
     }),
   );
 }

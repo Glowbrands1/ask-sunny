@@ -25,5 +25,9 @@ describe("replyOffersFormFor", () => {
     expect(offers("The SDIT EPP for Remy is already on file. Want me to start a Coaching Form?")).toBe(false);
     expect(offers("I can't start the SDIT EPP for Remy. Want me to ask HR?")).toBe(false);
     expect(offers("I can start the SDIT EPP for Remy.")).toBe(false);
+    // Full names: the first name inside "Remy Calder" is not a shorter offer that skips the second person, nor another Remy.
+    expect(offers("Want me to start the SDIT EPP for Remy Calder or Juno Marsh?")).toBe(false);
+    expect(offers("Want me to start the SDIT EPP for Remy Calder and Juno Marsh?")).toBe(false);
+    expect(offers("Want me to start the SDIT EPP for Remy Marsh?")).toBe(false);
   });
 });
