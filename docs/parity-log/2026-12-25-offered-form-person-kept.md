@@ -10,10 +10,12 @@ looks like", and the reply was "Who is this SDIT EPP for?".
 person is named, so the trainer's name made propose_form refuse the person the
 app had just offered the form for (`person_not_named`).
 
-Now the offer counts (`acceptsFormOfferedFor`, `replyOffersFormFor`) when the
-reply just before offered this form for this person alone, the manager named them
-in the chat, and the answer neither says no nor names someone else on the roster.
-With no such offer the guard is unchanged: it still asks.
+Now the offer counts (`answersFormOfferFor`, `replyOffersFormFor`) when the
+manager typed the person's name earlier in the request still open, the reply just
+before offered to start this form for them, and the answer names nobody else on
+the roster. It reads the app's own reply and roster names, with no word list over
+the manager's messages. `person-in-request.ts` and the flag are unchanged: with
+no such offer it still asks.
 
 The replay case uses the SDIT EPP in Ask Sunny and the General Manager
 Performance EPP in Ask Bubbles, where the SDIT EPP is hidden.

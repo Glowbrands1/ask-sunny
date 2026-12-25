@@ -91,11 +91,32 @@ export const DEC25_OFFERED_FORM_PERSON_KEPT_CASES: ReplayCase[] = [
     expect(thread.proposal ?? null).toBeNull();
     expect(reply.content).toMatch(/Who is this SDIT EPP for\?/);
   }),
-  replay("dec25-offered-form-turned-down-still-asked", "Control: \"no, start one for someone else\" is not a yes: no card for Remy", async (t) => {
+  replay("dec25-offered-form-answer-names-someone-else-still-asked", "Control: the answer to Remy's offer names Juno Paxton, and the model still proposes Remy: no card for Remy", async (t) => {
     const thread = chat(t, { offer: offerFor("Remy"), person: { employee_id: REMY } });
     await upToTheOffer(thread, "remy calder");
-    const reply = await thread.say("no, start one for someone else");
+    const reply = await thread.say("sure, but lets do juno paxton first");
     expect(thread.proposal ?? null, reply.content).toBeNull();
+    expect(reply.content).toMatch(/Who is this SDIT EPP for\?/);
+  }),
+  replay("dec25-offered-form-named-before-the-last-card-still-asked", "Control: Remy was named before a card made for Juno, which ended that request: Sunny's later offer alone does not seat Remy", async (t) => {
+    vi.setSystemTime(new Date("2026-12-24T01:47:51Z"));
+    t.directory([...STAFF]);
+    t.as("regional_manager", EVERY_SALON);
+    t.loopModel!(loopStandIn((view): LoopDecision => {
+      if (said(view) === 1) return { text: "Here's the training plan." };
+      if (said(view) === 3) return { text: offerFor("Remy") };
+      const result = lastResult(view, "propose_form");
+      if (result) return { text: typeof result.ask_exactly === "string" ? result.ask_exactly : "Here's the form." };
+      return { tool: "propose_form", input: { template_key: "sdit-epp", employee_id: said(view) === 2 ? "e-3" : REMY } };
+    }));
+    const thread = t.thread();
+    await thread.say("help me put together a training plan for remy calder");
+    const card = await thread.say("start the SDIT EPP for juno paxton");
+    expect(card.formProposal?.employeeName, card.content).toBe("Juno Paxton");
+    await thread.say("looks good for a test");
+    const reply = await thread.say("sure, lets see what that looks like");
+    expect(reply.formProposal ?? null, reply.content).toBeNull();
+    expect(reply.content).toMatch(/Who is this SDIT EPP for\?/);
   }),
   replay("dec25-form-asked-with-no-offer-still-asked", "Control: no offer from Sunny, the trainer named since: \"start the form\" still asks who it is for", async (t) => {
     const thread = chat(t, { offer: "That plan is ready to use.", person: { employee_id: REMY } });

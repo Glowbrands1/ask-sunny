@@ -65,20 +65,3 @@ export function personNamedInRequest(input: PersonInRequestInput): boolean {
     return at === -1 ? turnedAway === -1 : at >= turnedAway;
   });
 }
-
-/**
- * Whether the app's reply offered this form for this person ("I can start the **<form>** for <P> now … Want me to put that
- * draft together?"): the form's own name, then "for" and the person's name, in a reply that ends by asking. An offer that
- * goes on to a second person ("for <P> or <B>") names nobody alone, so it is not one. Reads the app's own reply only; the
- * caller checks that the manager named the person and what their answer says.
- */
-export function replyOffersFormFor(reply: string, formName: string, names: readonly string[]): boolean {
-  const plain = reply.replace(/[*_]/g, "").replace(/\s+/g, " ").trim();
-  if (!plain.endsWith("?")) return false;
-  const escaped = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  return names.some((name) => {
-    const offer = new RegExp(`(?<![\\p{L}\\p{N}])${escaped(formName)}(?: (?:form|card|draft))? for ${escaped(name)}(?![\\p{L}\\p{N}'’-])`, "iu").exec(plain);
-    // A second person straight after the first (a capitalised word): the offer is not for this person alone.
-    return offer !== null && !/^\s*(?:,|&|\/|and\b|or\b)\s*(?:(?:and|or|for)\s+)*\p{Lu}/u.test(plain.slice(offer.index + offer[0].length));
-  });
-}

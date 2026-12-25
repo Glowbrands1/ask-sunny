@@ -18,7 +18,8 @@ import { isoDate, monthDayToIso, readDates, sameDate, withoutDates, type ReadDat
 import { candidateNameWords, chatFormsActor, formDateRangeFromInput, formKindFromText, ofKind } from "@/lib/forms/chat-form-records";
 import { formsOnFileSameDay, sameDayOnFileQuestion, SameIncidentUncheckedError, sameIncidentUncheckedLine, type SameDayOnFile } from "@/lib/forms/same-incident";
 import { CURRENT_MESSAGE_ID, holdsPhrase, identifiedTurns, readEvidence, verifyEvidence, withoutMessageIdTags, type IdentifiedTurn } from "./evidence";
-import { personNamedInRequest, requestStart, replyOffersFormFor } from "./person-in-request";
+import { personNamedInRequest, requestStart } from "./person-in-request";
+import { replyOffersFormFor } from "./reply-offers-form";
 import { keptFormDate } from "./kept-form-date";
 import { formDateGiven } from "@/lib/forms/incident-dates";
 import { answeredNameQuestions, answerNamesSomeoneElse, everKeptOrUsedTyped, isConfirmedSpelling, latestTurnAnswersFor, latestTurnConfirms, latestTurnKeepsOrUsesTyped, latestTurnKeepsTyped, spellingKeysConfirmedFor, spellingsConfirmedFor, spellingKeysConfirmedForName, type NameQuestionView } from "./confirmed-spelling";
@@ -3850,6 +3851,21 @@ async function lockedForm(context: ToolContext, employee: { name: string; id?: s
   return open && open.status === "draft" && samePerson(open.employeeName, employee.name) ? { templateKey: open.templateKey, templateName: open.templateName, created: true } : null;
 }
 
+/** Whether a manager text names a roster person other than this one (and not this one too). Roster names only. */
+function namesAnotherPerson(row: RosterEmployee, roster: readonly RosterEmployee[], names: readonly string[]): (text: string) => boolean {
+  const rosterNames = roster.flatMap(fullNamesOf);
+  const others = roster.filter((person) => person.id !== row.id);
+  const ownFirst = new Set([row.firstName, row.preferredFirstName ?? ""].map((name) => name.trim().toLowerCase()).filter(Boolean));
+  /* A different roster person: their full name, or a whole first name no one else shares and that is not this person's. */
+  return (text) => {
+    const clean = withoutMessageIdTags(text);
+    if (names.some((name) => holdsPhrase(clean, name))) return false;
+    return others.some((person) =>
+      fullNamesOf(person).some((full) => mentionsPerson(clean, full, rosterNames)) ||
+      [person.firstName, person.preferredFirstName ?? ""].map((first) => first.trim()).filter((first) => first && !ownFirst.has(first.toLowerCase()) && others.filter((other) => [other.firstName, other.preferredFirstName ?? ""].some((candidate) => candidate.trim().toLowerCase() === first.toLowerCase())).length === 1).some((first) => holdsPhrase(clean, first)));
+  };
+}
+
 /**
  * CARD_PERSON_THIS_REQUEST_ENABLED: whether the manager named this roster person in THIS request (`person-in-request.ts`):
  * the turns after the chat's last card and after the last manager turn that named a different roster person, plus a card
@@ -3857,48 +3873,35 @@ async function lockedForm(context: ToolContext, employee: { name: string; id?: s
  */
 function personNamedInThisRequest(context: ToolContext, row: RosterEmployee, roster: readonly RosterEmployee[], names: readonly string[]): boolean {
   const turns = identifiedTurns(context.history as ChatMessage[], context.question, context.questionMessageId);
-  const rosterNames = roster.flatMap(fullNamesOf);
-  const others = roster.filter((person) => person.id !== row.id);
-  const ownFirst = new Set([row.firstName, row.preferredFirstName ?? ""].map((name) => name.trim().toLowerCase()).filter(Boolean));
-  /* A different roster person: their full name, or a whole first name no one else shares and that is not this person's. */
-  const namesAnother = (text: string) => {
-    const clean = withoutMessageIdTags(text);
-    if (names.some((name) => holdsPhrase(clean, name))) return false;
-    return others.some((person) =>
-      fullNamesOf(person).some((full) => mentionsPerson(clean, full, rosterNames)) ||
-      [person.firstName, person.preferredFirstName ?? ""].map((first) => first.trim()).filter((first) => first && !ownFirst.has(first.toLowerCase()) && others.filter((other) => [other.firstName, other.preferredFirstName ?? ""].some((candidate) => candidate.trim().toLowerCase() === first.toLowerCase())).length === 1).some((first) => holdsPhrase(clean, first)));
-  };
   const key = personKey(row.id);
   const cards = [...(context.cardRecords ?? []), ...(context.earlierCard ? [context.earlierCard] : [])];
   return personNamedInRequest({
     turns,
     namesThisPerson: (text) => names.some((name) => holdsPhrase(text, name)),
-    namesAnother,
+    namesAnother: namesAnotherPerson(row, roster, names),
     cardMessageIds: cards.map((card) => card.messageId),
     personCardMessageIds: cards.filter((card) => card.employeeKey === key).map((card) => card.messageId),
   });
 }
 
 /**
- * THE APP OFFERED THIS FORM FOR THIS PERSON AND THE MANAGER TOOK IT (production chat, 24 Dec 2026). A training plan for <P>
- * was given its details, naming <P>'s trainer and district manager, who are on the roster; the app then offered "the
+ * THE APP OFFERED THIS FORM FOR THIS PERSON AND THE MANAGER ANSWERED IT (production chat, 24 Dec 2026). A training plan for
+ * <P> was given its details, naming <P>'s trainer and district manager, who are on the roster; the app then offered "the
  * **SDIT EPP** for <P>", the manager said "sure, lets see what that looks like", and was asked "Who is this SDIT EPP for?":
- * the trainer's name had ended <P>'s request. The offer the manager is answering says whose form it is, when all hold:
- * the reply just before this message offered this form for this person alone (`replyOffersFormFor`); the manager named
- * them in this chat (their full name, or a first name nobody else on the roster has); and this message neither says no
- * nor names another roster person. A name only the app wrote is never enough.
+ * the trainer's name had ended <P>'s request (`requestStart`, unchanged). The offer says whose form it is when all hold:
+ *  - the manager typed this person's name in an earlier message of the request still open (`earlierTurnsOfOpenRequest`), so
+ *    a name only the app wrote, or one from before the last card or saved form, is never enough;
+ *  - the reply just before this message offered to start this form for them (`replyOffersFormFor`, the app's own words);
+ *  - this message names no other roster person.
+ * Whether the message takes the offer is the model's reading; no word list is held over the manager's words.
  */
-function acceptsFormOfferedFor(context: ToolContext, row: RosterEmployee, roster: readonly RosterEmployee[], formName: string): boolean {
+function answersFormOfferFor(context: ToolContext, row: RosterEmployee, roster: readonly RosterEmployee[], names: readonly string[], formName: string): boolean {
   const lastReply = [...(context.history as ChatMessage[])].reverse().find((turn) => turn.role === "assistant");
-  const firstsOf = (person: RosterEmployee) => [person.firstName, person.preferredFirstName ?? ""].map((first) => first.trim()).filter(Boolean);
-  const others = roster.filter((person) => person.id !== row.id);
-  const ownFirst = firstsOf(row).filter((first) => !others.some((person) => firstsOf(person).some((other) => other.toLowerCase() === first.toLowerCase())));
-  const names = [...fullNamesOf(row), ...ownFirst];
-  if (!lastReply || !replyOffersFormFor(String(lastReply.content ?? ""), formName, [...fullNamesOf(row), ...firstsOf(row)])) return false;
-  const answer = withoutMessageIdTags(context.question);
-  if (/^\s*(?:no|nope|nah|not)\b/i.test(answer)) return false;
-  if (others.some((person) => [...fullNamesOf(person), ...firstsOf(person)].some((name) => holdsPhrase(answer, name)))) return false;
-  return (context.history as ChatMessage[]).some((turn) => turn.role === "user" && names.some((name) => holdsPhrase(withoutMessageIdTags(String(turn.content ?? "")), name)));
+  return (
+    Boolean(lastReply && replyOffersFormFor(String(lastReply.content ?? ""), formName, names)) &&
+    earlierTurnsOfOpenRequest(context).some((text) => names.some((name) => holdsPhrase(text, name))) &&
+    !namesAnotherPerson(row, roster, names)(context.question)
+  );
 }
 
 /**
@@ -3931,7 +3934,7 @@ async function personNamedOrPicked(context: ToolContext, row: RosterEmployee, ro
       const firsts = [row.firstName, row.preferredFirstName].map((first) => (first ?? "").trim().toLowerCase()).filter(Boolean);
       if (firsts.includes(offered) && said.some((text) => names.some((name) => holdsPhrase(text, name)))) return true;
     }
-    if (acceptsFormOfferedFor(context, row, roster, formName)) return true;
+    if (answersFormOfferFor(context, row, roster, names, formName)) return true;
   } else if (said.some((text) => names.some((name) => holdsPhrase(text, name)))) return true;
   const view = nameQuestionView(context, roster);
   if (spellingKeysConfirmedFor(view, row.id).length > 0) return true;
