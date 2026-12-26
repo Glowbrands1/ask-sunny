@@ -200,6 +200,23 @@ export interface ExitOfferSlot {
   readonly nameKey: string;
 }
 
+/*
+ * THE FORM OFFER RECORD (the owner, 26 Dec 2026; the live QA of the 24 Dec chat): a turn whose offer_form said which form
+ * the reply offers and for whom writes `slots.agent_loop.form_offers = [{ templateKey, employeeKey }]`, one-way keys only.
+ * The next turn's propose_form reads this record, so an offer counts however the reply worded it.
+ */
+export interface FormOfferSlot {
+  readonly templateKey: string;
+  /** `personKey` of the person's roster id. */
+  readonly employeeKey: string;
+}
+
+export interface FormOfferRecord {
+  readonly offers: readonly FormOfferSlot[];
+  readonly messageId: string | null;
+  readonly questionKey?: string | null;
+}
+
 export interface ExitOfferRecord extends ExitOfferSlot {
   readonly messageId: string | null;
   readonly questionKey?: string | null;
@@ -219,7 +236,7 @@ export interface TeamConfirmRecord extends TeamConfirmSlot {
   readonly questionKey?: string | null;
 }
 
-type TraceRow = { message_id: string | null; slots: { agent_loop?: { card?: unknown; name_question?: unknown; person_asked?: unknown; same_incident?: unknown; exit_offer?: unknown; team_confirm?: unknown; which_form?: unknown; steps?: unknown; question_key?: unknown } } | null };
+type TraceRow = { message_id: string | null; slots: { agent_loop?: { card?: unknown; name_question?: unknown; person_asked?: unknown; same_incident?: unknown; exit_offer?: unknown; form_offers?: unknown; team_confirm?: unknown; which_form?: unknown; steps?: unknown; question_key?: unknown } } | null };
 
 /** The turn's one-way key of the manager's message (`question_key`), to find that message when its id does not match. */
 const questionKeyOf = (row: TraceRow): string | null => (typeof row.slots?.agent_loop?.question_key === "string" ? row.slots.agent_loop.question_key : null);
@@ -238,8 +255,8 @@ export interface TurnRecord {
   readonly card: boolean;
 }
 
-type LoopRecords = { cards: CardRecord[]; nameQuestions: NameQuestionRecord[]; personAsked: PersonAskedRecord[]; sameIncidents: SameIncidentRecord[]; exitOffers: ExitOfferRecord[]; teamConfirms: TeamConfirmRecord[]; whichForms: WhichFormRecord[]; turns: TurnRecord[] };
-const NO_RECORDS = (): LoopRecords => ({ cards: [], nameQuestions: [], personAsked: [], sameIncidents: [], exitOffers: [], teamConfirms: [], whichForms: [], turns: [] });
+type LoopRecords = { cards: CardRecord[]; nameQuestions: NameQuestionRecord[]; personAsked: PersonAskedRecord[]; sameIncidents: SameIncidentRecord[]; exitOffers: ExitOfferRecord[]; formOffers: FormOfferRecord[]; teamConfirms: TeamConfirmRecord[]; whichForms: WhichFormRecord[]; turns: TurnRecord[] };
+const NO_RECORDS = (): LoopRecords => ({ cards: [], nameQuestions: [], personAsked: [], sameIncidents: [], exitOffers: [], formOffers: [], teamConfirms: [], whichForms: [], turns: [] });
 
 /**
  * Port of Ask Bubbles #1079 (its QA, 23 Nov 2026, the duplicate-tab finding): the open chat's id is in the address
@@ -326,6 +343,13 @@ export async function readLoopRecords(conversationId: string | undefined, userId
       whichForms: rows.flatMap((row) => {
         const asked = row.slots?.agent_loop?.which_form;
         return isWhichFormSlot(asked) ? [{ forms: asked.forms, messageId: row.message_id, questionKey: questionKeyOf(row) }] : [];
+      }),
+      formOffers: rows.flatMap((row) => {
+        const saved = row.slots?.agent_loop?.form_offers;
+        const offers = (Array.isArray(saved) ? (saved as Partial<FormOfferSlot>[]) : []).flatMap((offer) =>
+          offer && typeof offer.templateKey === "string" && typeof offer.employeeKey === "string" ? [{ templateKey: offer.templateKey, employeeKey: offer.employeeKey }] : [],
+        );
+        return offers.length > 0 ? [{ offers, messageId: row.message_id, questionKey: questionKeyOf(row) }] : [];
       }),
       exitOffers: rows.flatMap((row) => {
         const offer = row.slots?.agent_loop?.exit_offer as Partial<ExitOfferSlot> | undefined;

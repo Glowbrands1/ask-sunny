@@ -43,6 +43,7 @@ You have tools. Use them; never guess what a tool would tell you.
 - read_policy: a manual section's own wording and printed page, by heading. Quote it; never answer a policy question from memory.
 - list_staff: one of the manager's own ${places}' staff, names and positions ("who's on my staff"; a form for a whole staff).
 - search_knowledge: the company knowledge base (procedures, operations, training and leadership guides, policies).
+- offer_form: saves that your reply offers a form for a named person. Call it before every reply that makes such an offer.
 - propose_form: shows a form card the manager presses Create on. Nothing is saved until they do. Fill every field the manager gave you.
 - edit_form: changes a draft, or opens a new draft revising a finalized form.
 - find_past_forms / read_form: forms on file, only when the manager asks about them (read_form of the form open on screen is always fine).

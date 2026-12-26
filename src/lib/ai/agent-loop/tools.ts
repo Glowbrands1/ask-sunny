@@ -113,7 +113,7 @@ import type { AccessScope, ChatFormProposal, ChatMessage, Role } from "@/types";
 import { adviceNotForm } from "@/lib/ai/agent-loop/advice-not-form";
 import { formAskedOutsideLibrary, formsYouCanCreate } from "@/lib/ai/agent-loop/form-not-in-library";
 import { asksForReword } from "@/lib/ai/agent-loop/reword-ask";
-import { accountKey, personKey, replyTurns, type CardRecord, type ExitOfferRecord, type NameQuestionRecord, type PersonAskedRecord, type SameIncidentRecord, type TurnRecord } from "@/lib/ai/agent-loop/card-record";
+import { accountKey, personKey, replyTurns, type CardRecord, type ExitOfferRecord, type FormOfferSlot, type NameQuestionRecord, type PersonAskedRecord, type SameIncidentRecord, type TurnRecord } from "@/lib/ai/agent-loop/card-record";
 import { priorFormsUncheckedLine, withHr } from "@/lib/forms/prior-forms-lines";
 
 /**
@@ -195,6 +195,8 @@ export interface ToolContext {
   readonly teamConfirmAsked?: boolean;
   /** QA (#1055's follow-up): the exit-form offer the last reply's tools made (its record), or null. Never read from the reply. */
   readonly exitOffered?: ExitOfferRecord | null;
+  /** The forms the last reply offered, and for whom (offer_form's record, never the reply's text). */
+  readonly formOffers?: readonly FormOfferSlot[];
   /** QA's review of #1062: each earlier loop turn's record (saved fields, a card), oldest first. */
   readonly turnRecords?: readonly TurnRecord[];
   /** Rebuild plan PR 6: what this turn already read, read once per turn (`turnManual`). A tool called outside a turn reads fresh. */
@@ -1279,6 +1281,8 @@ export interface ToolEffects {
   whichFormAsked?: WhichFormEntry[];
   /** QA (#1055's follow-up): this turn's tools offered the exit form for this person (the exit_offer record). */
   exitOffered?: { employeeId: string | null; name: string };
+  /** offer_form: the forms this turn's reply offers, and for whom (the form_offers record). */
+  formOffers?: { templateKey: string; employeeId: string }[];
   /** find_staff ran this turn: a person was named, so a card without one is not "nobody named" (item 6). */
   staffLookedUp?: boolean;
   /** Port of Ask Bubbles #1048 (A7): a card this turn was filed at the employee's roster salon (salon_from_woven), so the reply may say so. */
@@ -3892,14 +3896,16 @@ function personNamedInThisRequest(context: ToolContext, row: RosterEmployee, ros
  * the trainer's name had ended <P>'s request (`requestStart`, unchanged). The offer says whose form it is when all hold:
  *  - the manager typed this person's name in an earlier message of the request still open (`earlierTurnsOfOpenRequest`), so
  *    a name only the app wrote, or one from before the last card or saved form, is never enough;
- *  - the reply just before this message offered to start this form for them (`replyOffersFormFor`, the app's own words);
+ *  - the reply just before this message offered this form for them: by offer_form's record, else by the app's own words
+ *    (`replyOffersFormFor`), for a reply that offered without the record;
  *  - this message names no other roster person.
  * Whether the message takes the offer is the model's reading; no word list is held over the manager's words.
  */
-function answersFormOfferFor(context: ToolContext, row: RosterEmployee, roster: readonly RosterEmployee[], names: readonly string[], formName: string): boolean {
+function answersFormOfferFor(context: ToolContext, row: RosterEmployee, roster: readonly RosterEmployee[], names: readonly string[], template: { key: string; name: string }): boolean {
+  const recorded = (context.formOffers ?? []).some((offer) => offer.templateKey === template.key && offer.employeeKey === personKey(row.id));
   const lastReply = [...(context.history as ChatMessage[])].reverse().find((turn) => turn.role === "assistant");
   return (
-    Boolean(lastReply && replyOffersFormFor(String(lastReply.content ?? ""), formName, names)) &&
+    (recorded || Boolean(lastReply && replyOffersFormFor(String(lastReply.content ?? ""), template.name, names))) &&
     earlierTurnsOfOpenRequest(context).some((text) => names.some((name) => holdsPhrase(text, name))) &&
     !namesAnotherPerson(row, roster, names)(context.question)
   );
@@ -3911,7 +3917,7 @@ function answersFormOfferFor(context: ToolContext, row: RosterEmployee, roster: 
  * confirmed, from the server's records: a spelling confirmed as them, an answered name question that offered them (a
  * which-one pick, a yes), this message answering such a question, an earlier card for them, or the draft open for them.
  */
-async function personNamedOrPicked(context: ToolContext, row: RosterEmployee, roster: readonly RosterEmployee[], formName: string): Promise<boolean> {
+async function personNamedOrPicked(context: ToolContext, row: RosterEmployee, roster: readonly RosterEmployee[], template: { key: string; name: string }): Promise<boolean> {
   const said = [...(context.history as ChatMessage[]).filter((turn) => turn.role === "user").map((turn) => withoutMessageIdTags(String(turn.content ?? ""))), context.question];
   const names = [...fullNamesOf(row), row.firstName, row.preferredFirstName ?? ""].map((name) => name.trim()).filter(Boolean);
   /*
@@ -3935,7 +3941,7 @@ async function personNamedOrPicked(context: ToolContext, row: RosterEmployee, ro
       const firsts = [row.firstName, row.preferredFirstName].map((first) => (first ?? "").trim().toLowerCase()).filter(Boolean);
       if (firsts.includes(offered) && said.some((text) => names.some((name) => holdsPhrase(text, name)))) return true;
     }
-    if (answersFormOfferFor(context, row, roster, names, formName)) return true;
+    if (answersFormOfferFor(context, row, roster, names, template)) return true;
   } else if (said.some((text) => names.some((name) => holdsPhrase(text, name)))) return true;
   const view = nameQuestionView(context, roster);
   if (spellingKeysConfirmedFor(view, row.id).length > 0) return true;
@@ -3946,6 +3952,28 @@ async function personNamedOrPicked(context: ToolContext, row: RosterEmployee, ro
   if (!context.openFormId) return false;
   const open = await authorizeInstance(context.request, context.openFormId, "view").then(({ loaded }) => loaded.instance).catch(() => null);
   return Boolean(open && fullNamesOf(row).some((full) => samePerson(full, open.employeeName)));
+}
+
+/**
+ * offer_form: saves which form this turn's reply offers and for whom, for the next turn (`form_offers`). It makes nothing
+ * and decides nothing: the next propose_form still needs the manager to have named that person (`answersFormOfferFor`).
+ */
+export async function offerForm(context: ToolContext, effects: ToolEffects, args: unknown): Promise<ToolResult> {
+  const input = (args ?? {}) as { template_key?: unknown; employee_id?: unknown; employee_name?: unknown };
+  const key = typeof input.template_key === "string" ? input.template_key.trim() : "";
+  const templates = await creatableTemplates(context.actor.role).catch(() => null);
+  if (!templates) return { reason_code: "read_failed", error: "The forms library could not be read just now." };
+  const template = templates.find((row) => row.key === key);
+  if (!template) return { reason_code: "scope", error: "This manager cannot create that form, so do not offer it. Use one of these template keys.", templates: templates.map((row) => ({ key: row.key, name: row.name })) };
+  const id = typeof input.employee_id === "string" ? input.employee_id.trim() : "";
+  const typed = typeof input.employee_name === "string" ? input.employee_name.trim() : "";
+  const read = await rosterFor(context.actor.scope);
+  const matches = (read.kind === "read" ? read.roster : []).filter((row) => (id ? row.id === id : typed !== "" && fullNamesOf(row).some((full) => samePerson(full, typed))));
+  /* A person off the staff list needs no record: the card takes their name as the manager typed it. */
+  if (matches.length === 1 && !(effects.formOffers ?? []).some((offer) => offer.templateKey === key && offer.employeeId === matches[0]!.id)) {
+    effects.formOffers = [...(effects.formOffers ?? []), { templateKey: key, employeeId: matches[0]!.id }];
+  }
+  return { offer_noted: true, form: template.name, note: "Nothing was made. Offer it in your reply, by this form name; when the manager says yes, call propose_form." };
 }
 
 /** QA item 8: no card for a person nobody named; the app's who-is-it-for question. */
@@ -4203,6 +4231,22 @@ export function standaloneFigures(text: string): string[] {
 /** "in the format of <C>'s ca", "the same as <C>s", "look like <C>'s": another form as the model for this one. */
 export const FORMAT_OF_ANOTHER = /\b(?:format\s+of|same\s+as|look(?:s)?\s+(?:exactly\s+|exactally\s+)?like|copy(?:\s+of)?)\b/i;
 
+/**
+ * The people whose form the manager gave as the model for this one: named in the same message as the words above, when
+ * those words point at something ("the format of <C>'s ca", "it needs to look like this format" with <C>'s form pasted).
+ * Words with nothing after them ask to see the draft ("lets see what that looks like"; live QA, 26 Dec 2026: the
+ * trainer and district manager on <P>'s own plan were refused as another form's people), and a message that names nobody
+ * gives nobody's form.
+ */
+export function namedAsFormat(messages: readonly string[], roster: readonly RosterEmployee[]): string[] {
+  const pointsAtSomething = new RegExp(`${FORMAT_OF_ANOTHER.source}(?!\\s*(?:[,.;!?]|$))`, "i");
+  const giving = messages.map(withoutMessageIdTags).filter((text) => pointsAtSomething.test(text));
+  if (giving.length === 0) return [];
+  return roster
+    .filter((row) => giving.some((text) => [...fullNamesOf(row), row.firstName, row.preferredFirstName ?? ""].some((name) => name.trim() !== "" && holdsPhrase(text, name.trim()))))
+    .map(displayName);
+}
+
 /** The sentence so far before this point (from the last ". ", "! ", "? " or line break). */
 function sentenceBefore(text: string, index: number): string {
   const head = text.slice(0, index);
@@ -4346,6 +4390,11 @@ export function withoutNamedSalon(account: string, salonId: string): string {
 /** Every message the manager typed in this chat, the latest included. */
 function managerTurns(context: Pick<ToolContext, "question" | "history">): string {
   return [...context.history.filter((message) => message.role === "user").map((message) => message.content), context.question].join("\n");
+}
+
+/** The manager's messages in this chat, oldest first, this one last. */
+function managerMessages(context: Pick<ToolContext, "question" | "history">): string[] {
+  return [...context.history.filter((message) => message.role === "user").map((message) => String(message.content ?? "")), context.question];
 }
 
 /**
@@ -4824,7 +4873,7 @@ export async function proposeForm(
      * A roster person is seated only when the manager named them, as a close spelling (asked just above), or by a recorded
      * pick or confirmation (`personNamedOrPicked`); otherwise no card, and the who-is-it-for question.
      */
-    if (person && !(await personNamedOrPicked(context, person, read.roster, template.name))) return personNotNamed(context, template, effects, person);
+    if (person && !(await personNamedOrPicked(context, person, read.roster, template))) return personNotNamed(context, template, effects, person);
     /* fix-name, live s10 (Pau's ruling, 16 Nov 2026): a typed name that corrects the card's person goes through the roster check. */
     const corrected = person
       ? cardNameCorrection(context, effects, key, displayName(person), read.roster, { byId: person, newFormEvidence: input.new_form_evidence })
@@ -4892,7 +4941,7 @@ export async function proposeForm(
         offRosterName = lookedUp.name;
         effects.nameQuestion ??= { offeredIds: [], typed: lookedUp.name, asksFullName: true };
       }
-      else if (!(await personNamedOrPicked(context, lookedUp.person, read.roster, template.name))) return personNotNamed(context, template, effects, lookedUp.person);
+      else if (!(await personNamedOrPicked(context, lookedUp.person, read.roster, template))) return personNotNamed(context, template, effects, lookedUp.person);
       else employee = { name: nameAsSaid(lookedUp.person, managerTurns(context)), salonIds: lookedUp.person.salonIds, id: lookedUp.person.id };
     }
     else {
@@ -5377,9 +5426,10 @@ export async function proposeForm(
   /* HARD GUARD (QA, the MSB family): with another employee's form as the format, that employee never appears on this card. */
   if (whatHappened && FORMAT_OF_ANOTHER.test(managerTurns(context))) {
     const roster = await rosterFor(context.actor.scope);
-    if (roster.kind === "read") {
+    const formatOf = roster.kind === "read" ? namedAsFormat(managerMessages(context), roster.roster) : [];
+    if (roster.kind === "read" && formatOf.some((name) => !samePerson(name, employee.name))) {
       const names = roster.roster.map(displayName);
-      const other = names.find((name) => !samePerson(name, employee.name) && mentionsPerson(whatHappened, name, names));
+      const other = formatOf.find((name) => !samePerson(name, employee.name) && mentionsPerson(whatHappened, name, names));
       if (other) return { reason_code: "right_person", error: `${other}'s form is only the format. ${other} never appears on ${employee.name}'s card; write ${employee.name}'s own account.` };
       /* The format's own figures (a pasted "<C> completed 237 tanning transactions") are <C>'s, never this card's. */
       const sentences = managerTurns(context).split(/(?<=[.!?])\s+|\n+/);
