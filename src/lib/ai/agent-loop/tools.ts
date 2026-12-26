@@ -22,7 +22,7 @@ import { personNamedInRequest, requestStart } from "./person-in-request";
 import { replyOffersFormFor } from "./reply-offers-form";
 import { keptFormDate } from "./kept-form-date";
 import { formDateGiven } from "@/lib/forms/incident-dates";
-import { eppFormDate, isEppForm } from "@/lib/forms/epp-form-date";
+import { eppFormDate, isEppForm, withoutPastYearNotSaid } from "@/lib/forms/epp-form-date";
 import { answeredNameQuestions, answerNamesSomeoneElse, everKeptOrUsedTyped, isConfirmedSpelling, latestTurnAnswersFor, latestTurnConfirms, latestTurnKeepsOrUsesTyped, latestTurnKeepsTyped, spellingKeysConfirmedFor, spellingsConfirmedFor, spellingKeysConfirmedForName, type NameQuestionView } from "./confirmed-spelling";
 import { AFFIRMATIVE, displayName, editDistance, matchEmployeeName, nameConfirmationQuestion, possessiveRead, readNameConfirmation, rosterSpellingOf, type RosterEmployee } from "@/lib/forms/employee-match";
 import { offRosterTyped } from "@/lib/forms/roster-only-names";
@@ -697,6 +697,8 @@ export function requestTurns(
   kind: "request_evidence" | "account_evidence",
   /** `personKey`s of typed spellings the manager confirmed as this person (the name question record). */
   confirmedTypedKeys: readonly string[] = [],
+  /** The turn this person's request starts at, when the manager just took the app's offer of this form for them. */
+  offeredFrom: number = Number.POSITIVE_INFINITY,
 ): { ok: true; ids: string[]; quotes: string[]; texts: string[] } | { ok: false; result: ToolResult; near?: { typed: string; others: string[] } } {
   /*
    * Fix batch item 5 (QA's 266 shadow replay, c219; QA's ruling, 16 Nov 2026): a pasted script names the form's person by a
@@ -753,14 +755,14 @@ export function requestTurns(
     return [...typed, ...listed][0] ?? null;
   };
   const current = turns.length - 1;
-  const boundary = Math.max(-1, ...turns.filter((turn) => turn.role === "user" && turn.index < current && namesOther(turn.content) !== null).map((turn) => turn.index));
+  const boundary = Math.max(-1, ...turns.filter((turn) => turn.role === "user" && turn.index < current && turn.index < offeredFrom && namesOther(turn.content) !== null).map((turn) => turn.index));
   const ids: string[] = [];
   const quotes: string[] = [];
   const texts: string[] = [];
   for (const claim of Array.isArray(claims) ? claims : []) {
     const check = verifyEvidence(claim, turns);
     if (!check.ok) return { ok: false, result: { error: `${kind} must quote the manager's own messages in this chat. Nothing was written.`, reason_code: `${kind}_invalid`, evidence: check.reason } };
-    const other = namesOther(check.turn.content);
+    const other = check.turn.index >= offeredFrom ? null : namesOther(check.turn.content);
     const near = other ? nearName(withoutMessageIdTags(check.turn.content)) : null;
     if (near?.kind === "ambiguous") {
       const choices = [person, ...near.others].map((name) => `**${name}**`);
@@ -5325,7 +5327,17 @@ export async function proposeForm(
   const typedConfirmed = read.kind === "read" ? (employee.id ? confirmedKeys : spellingKeysConfirmedForName(nameQuestionView(context, read.roster), employee.name)) : [];
   /* A corrected card (name_corrected): turns that named the card's earlier name are this person's request. */
   const correctedKeys = nameCorrectedFrom !== null ? [personKey(nameCorrectedFrom)] : [];
-  const cited = requestTurns(conversation, input.request_evidence, employee.name, rosterNames, "request_evidence", [...typedConfirmed, ...correctedKeys]);
+  /*
+   * Live QA (26 Dec 2026): the manager took the app's offer of this form for <P>; the message giving the plan's details,
+   * which the model cited, names <P>'s trainer, and was refused as the trainer's. From the manager's last message naming
+   * <P> to that offer, the messages are <P>'s request (`answersFormOfferFor` holds every condition).
+   */
+  const ownRosterRow = cardPersonThisRequestEnabled() && read.kind === "read" && employee.id ? read.roster.find((row) => row.id === employee.id) : undefined;
+  const ownRowNames = ownRosterRow ? [...fullNamesOf(ownRosterRow), ownRosterRow.firstName, ownRosterRow.preferredFirstName ?? ""].map((name) => name.trim()).filter(Boolean) : [];
+  const offeredFrom = ownRosterRow && read.kind === "read" && answersFormOfferFor(context, ownRosterRow, read.roster, ownRowNames, template)
+    ? conversation.filter((turn) => turn.role === "user" && turn.index < conversation.length - 1 && ownRowNames.some((name) => holdsPhrase(turn.content, name))).at(-1)?.index
+    : undefined;
+  const cited = requestTurns(conversation, input.request_evidence, employee.name, rosterNames, "request_evidence", [...typedConfirmed, ...correctedKeys], offeredFrom);
   if (!cited.ok) {
     /* The "is <A'> <A> or <C>?" question is recorded like a Did-you-mean, so the manager's answer is read next turn. */
     if (cited.near && read.kind === "read") {
@@ -5934,6 +5946,13 @@ export async function proposeForm(
   const eppDate = eppForm ? eppFormDate(requestWords, today) : null;
   const eppDatedToday = eppForm && !eppDate && Boolean(date);
   if (eppForm) date = eppDate;
+  /* Live QA (26 Dec 2026): an EPP's plan never takes a past year the manager did not type, and its details are not left off. */
+  const planYears = eppForm && whatHappened ? withoutPastYearNotSaid(whatHappened, managerTurns(context), today) : null;
+  if (planYears) whatHappened = planYears.text;
+  const planWords = eppForm && !whatHappened ? [...earlierTurnsOfOpenRequest(context), context.question].map(withoutMessageIdTags) : [];
+  const planRoster = planWords.length > 0 ? await rosterFor(context.actor.scope) : null;
+  const planNames = planRoster?.kind === "read" ? planRoster.roster.map(displayName) : [];
+  const planDetailsMissing = planWords.some((text) => /\d/.test(text) || planNames.some((name) => !samePerson(name, employee.name) && mentionsPerson(text, name, planNames)));
   /*
    * LATEST_INCIDENT_DATE_ENABLED (owner, 29 Nov 2026): "coaching for <P> for closing duties on 11/24 and being late on 11/7
    * 11/12" was asked "which one date?" again and again. Two or more incident dates, none chosen: the card is dated with
@@ -7289,6 +7308,8 @@ export async function proposeForm(
     ...(corrective && payroll === "yes" && !amount && statedAmount ? { payroll_amount_said: `$${statedAmount}` } : {}),
     ...(cleaning && !careAndCleaning ? { cleaning_duty: cleaning } : {}),
     ...(awaiting ? { policy_named_by_manager: policyNamedByManager } : {}),
+    ...(planYears && planYears.dates.length > 0 ? { plan_year_not_said: { dates: planYears.dates, note: "The manager gave no year, and the past year you wrote was taken off the card. A date still to come is the next one given here: propose again with it in what_happened, everything else the same. Never say the past year." } } : {}),
+    ...(planDetailsMissing ? { plan_details_missing: { note: "The card holds none of the plan. If the manager gave its details in this chat (start date, trainer, district manager, place, what it covers), propose again with all of them in what_happened, names as typed." } } : {}),
     ...((datedToday || eppDatedToday) && !formDatedToday && (card.formDate ?? today) === today ? { dated_today: true } : {}),
     ...(noCreate ? { create_not_offered: { missing: noCreate, say_exactly: createNotOfferedLine(noCreate, datesAsked), note: CREATE_NOT_OFFERED_NOTE } } : {}),
     ...(followUpNotKept ? { follow_up_date_not_kept: { date: followUpNotKept, note: "follow_up_date was not kept: the quoted words are not the manager's in this request, or do not name that day (today or later). Never say a follow-up date is set; ask for it as follow_up_not_set says." } } : {}),

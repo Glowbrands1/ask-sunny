@@ -77,6 +77,8 @@ export function agentLoopSystem(input: {
   readonly role: string;
   readonly salons: readonly string[];
   readonly today: string;
+  /** Dates the manager gave with no year that are about to come (`comingDates`). */
+  readonly comingDates?: readonly { readonly said: string; readonly next: string; readonly last: string }[];
   readonly templates: readonly { key: string; name: string }[];
   readonly headings: readonly string[];
   readonly openFormId: string | null;
@@ -115,6 +117,7 @@ export function agentLoopSystem(input: {
     `Signed in: ${input.managerName || "a manager"} (${input.role}).`,
     input.salons.length > 0 ? `Their ${places}: ${input.salons.join(", ")}.` : `Their login is not tied to listed ${places}.`,
     `Today is ${weekday} ${input.today} (${place} local date).`,
+    ...(input.comingDates ?? []).map((date) => `The manager's "${date.said}" has no year: still to come, it is ${date.next}, so write the year ${date.next.slice(0, 4)}, in chat and on a card; only if it already happened is it ${date.last}.`),
     input.templates.length > 0
       ? `Forms this manager may create (template_key: name):\n${input.templates.map((row) => `- ${row.key}: ${row.name}`).join("\n")}`
       : "The forms library could not be read; do not propose a form.",

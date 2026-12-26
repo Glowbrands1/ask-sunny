@@ -24,7 +24,7 @@ const LIVE_OFFER = "Want this on a form? I can start the **SDIT EPP** for Remy C
 const READ_OFFER = "I can start the **SDIT EPP** for Remy now. Want me to put that draft together?";
 const said = (view: LoopView) => view.turns.filter((turn) => turn.role === "user").length;
 
-function chat(t: ReplayContext, input: { offer: string; record?: string; propose?: string; account?: string }) {
+function chat(t: ReplayContext, input: { offer: string; record?: string; propose?: string; account?: string; cite?: boolean }) {
   vi.setSystemTime(new Date("2026-12-24T01:47:51Z"));
   t.directory([...STAFF]);
   t.as("regional_manager", EVERY_SALON);
@@ -38,7 +38,8 @@ function chat(t: ReplayContext, input: { offer: string; record?: string; propose
     }
     const result = lastResult(view, "propose_form");
     if (result) return { text: typeof result.ask_exactly === "string" ? result.ask_exactly : "Here's the SDIT EPP." };
-    return { tool: "propose_form", input: { template_key: KEY, employee_id: input.propose ?? REMY, incident_date: "2027-01-04", what_happened: input.account ?? ACCOUNT } };
+    const details = view.turns.find((turn) => turn.role === "user" && turn.text.includes("start date january 4th"));
+    return { tool: "propose_form", input: { ...(input.cite ? { request_evidence: [{ message_id: details!.messageIds!.at(-1)!, quote: "start date january 4th" }] } : {}), template_key: KEY, employee_id: input.propose ?? REMY, incident_date: "2027-01-04", what_happened: input.account ?? ACCOUNT } };
   }));
   return { thread: t.thread(), seen };
 }
@@ -75,6 +76,35 @@ export const DEC26_LIVE_QA_OFFER_TAKEN_CASES: ReplayCase[] = [
     const id = await thread.create();
     const row = t.forms().find((form) => form.id === id);
     expect(row?.form_date, "dated the day it is written, never the training's start date").toBe("2026-12-23");
+  }),
+  replay("dec26-plan-start-date-never-a-past-year", "The model writes \"January 4, 2026\" for \"january 4th\": the card never holds the past year, and the model is told the next one", async (t) => {
+    const { thread, seen } = chat(t, { offer: READ_OFFER, account: ACCOUNT.replace("2027", "2026") });
+    await upToTheOffer(thread);
+    const reply = await thread.say("sure, lets see what that looks like");
+    expect(thread.proposal, reply.content).toMatchObject({ templateKey: KEY, employeeName: "Remy Calder" });
+    const card = JSON.stringify(lastResult(seen.at(-1)!, "propose_form"));
+    expect(card).not.toContain("January 4, 2026");
+    expect(card).toContain("2027-01-04");
+    expect(JSON.stringify(seen.at(-1)), "every turn is told the day it is, for a plan written in the chat").toContain("still to come, it is 2027-01-04");
+  }),
+  replay("dec26-plan-details-left-off-are-asked-for", "The model proposes the card with no plan on it: it is told to put the details the manager gave on it", async (t) => {
+    const { thread, seen } = chat(t, { offer: READ_OFFER, account: "" });
+    await upToTheOffer(thread);
+    await thread.say("sure, lets see what that looks like");
+    expect(JSON.stringify(lastResult(seen.at(-1)!, "propose_form"))).toContain("plan_details_missing");
+  }),
+  replay("dec26-details-message-naming-the-trainer-is-cited", "The model cites the manager's message with the plan's details, which names the trainer: it is Remy's request, and the card opens", async (t) => {
+    const { thread, seen } = chat(t, { offer: READ_OFFER, cite: true });
+    await upToTheOffer(thread);
+    const reply = await thread.say("i think this looks good for a test.  what does the draft look like");
+    expect(refusals(seen)).toEqual([]);
+    expect(thread.proposal, reply.content).toMatchObject({ templateKey: KEY, employeeName: "Remy Calder" });
+  }),
+  replay("dec26-details-cited-but-the-answer-names-someone-else", "Control: the same message cited, and the answer names Juno Paxton: no card for Remy", async (t) => {
+    const { thread } = chat(t, { offer: READ_OFFER, cite: true });
+    await upToTheOffer(thread);
+    const reply = await thread.say("sure, but lets do juno paxton first");
+    expect(thread.proposal ?? null, reply.content).toBeNull();
   }),
   replay("dec26-recorded-offer-any-wording", "The live reply's own wording of the offer, saved by offer_form: the next message makes Remy's card, never \"Who is this\"", async (t) => {
     const { thread } = chat(t, { offer: LIVE_OFFER, record: REMY });

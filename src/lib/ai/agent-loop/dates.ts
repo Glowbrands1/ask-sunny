@@ -140,3 +140,24 @@ export function isoDate(value: string, today: string): string | null {
   if (date.year !== null) return `${date.year}-${String(date.month).padStart(2, "0")}-${String(date.day).padStart(2, "0")}`;
   return monthDayToIso(`${date.month}/${date.day}`, today);
 }
+
+/**
+ * DATES GIVEN WITH NO YEAR THAT ARE ABOUT TO COME (live QA, 26 Dec 2026): "start date january 4th", said on 23 December 2026,
+ * was still written "January 4, 2026" now and then, with the rule for it in the rules book. So the app works the day out:
+ * each such date whose next day is nearer than its last one, with both. By the calendar only, so a date just past (an
+ * incident on 11/10) is never here.
+ */
+export function comingDates(texts: readonly string[], today: string): { said: string; next: string; last: string }[] {
+  const day = (iso: string) => Date.parse(`${iso}T00:00:00Z`) / 86_400_000;
+  const year = Number(today.slice(0, 4));
+  const found = new Map<string, { said: string; next: string; last: string }>();
+  for (const read of texts.flatMap(readDates)) {
+    if (read.year !== null) continue;
+    const monthDay = `${String(read.month).padStart(2, "0")}-${String(read.day).padStart(2, "0")}`;
+    const passed = `${year}-${monthDay}` <= today;
+    const next = `${passed ? year + 1 : year}-${monthDay}`;
+    const last = `${passed ? year : year - 1}-${monthDay}`;
+    if (day(next) - day(today) < day(today) - day(last)) found.set(monthDay, { said: read.text.trim(), next, last });
+  }
+  return [...found.values()];
+}

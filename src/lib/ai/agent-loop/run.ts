@@ -6,6 +6,7 @@ import { withCardOpening } from "./card-opening";
 import { exitReadBackMismatch, withoutUnsavedExitLines } from "./exit-read-back";
 import "server-only";
 
+import { comingDates } from "./dates";
 import { observationDateMismatch, withoutMisdatedRestatements } from "./observation-dates";
 import { withFullOffRosterName } from "./off-roster-line";
 import { speaksOfTheManager, withoutManagerReasoning } from "./reasoning-leak";
@@ -1250,6 +1251,7 @@ async function loop(input: AgentTurnInput): Promise<AskResponse> {
     role: input.actor.role,
     salons: authorizedSalonIds(input.actor.scope).map((id) => salonLabel(id)!),
     today: input.today,
+    comingDates: comingDates([...input.history.filter((message) => message.role === "user").map((message) => String(message.content ?? "")), input.question], input.today),
     templates,
     headings: manual?.headings ?? [],
     openFormId: input.openFormId,

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { eppFormDate } from "./epp-form-date";
+import { eppFormDate, withoutPastYearNotSaid } from "./epp-form-date";
 
 /** Production chat, 24 Dec 2026: "start date january 4th" is the training's, never the EPP's own date. */
 describe("eppFormDate: only a date the manager gives the form itself", () => {
@@ -27,4 +27,24 @@ describe("eppFormDate: only a date the manager gives the form itself", () => {
   ])("the form's own: %s", (text, iso) => {
     expect(date(text)).toBe(iso);
   });
+});
+
+describe("withoutPastYearNotSaid (live QA, 26 Dec 2026)", () => {
+  const TODAY = "2026-12-23";
+  const SAID = "testing this output, start date january 4th. ,";
+  it.each([
+    ["Start date January 4, 2026.", "Start date January 4.", "2027-01-04"],
+    ["Start date January 4th, 2026.", "Start date January 4th.", "2027-01-04"],
+    ["Start 1/4/2026, all weeks", "Start 1/4, all weeks", "2027-01-04"],
+  ])("%s", (account, text, next) => {
+    const read = withoutPastYearNotSaid(account, SAID, TODAY);
+    expect(read.text).toBe(text);
+    expect(read.dates.map((date) => date.next)).toEqual([next]);
+  });
+  it.each([
+    ["Start date January 4, 2027.", SAID],
+    ["Start date January 4th.", SAID],
+    ["Moved up on January 4, 2026.", "moved up on 1/4/26"],
+    ["Moved up on January 4, 2026.", "moved up january 4 2026"],
+  ])("kept: %s", (account, said) => expect(withoutPastYearNotSaid(account, said, TODAY)).toEqual({ text: account, dates: [] }));
 });
