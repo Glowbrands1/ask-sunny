@@ -19,6 +19,12 @@ import { rulesBookText } from "./rules-book";
  * the rules book. That line names no app, place, staff system or form key, so it reads the same under every config;
  * nothing else in either text changed.
  *
+ * Updated on purpose on 25 Dec 2026 (production chat, 24 Dec: "start date january 4th" became January 4, 2026): the dates
+ * line says a month and day still to come is the next such day; and one new line dates an EPP the day it is written. It names no app, place, staff system or form key.
+ *
+ * Updated on purpose on 26 Dec 2026 (live QA: an offer worded another way was not seen as one): the tool list gained
+ * offer_form. It names no app, place, staff system or form key.
+ *
  * Updated on purpose on 26 Nov 2026 (the Calendar): the prompt's tool list names read_calendar and propose_reminder,
  * and the rules book gains one rule for them (what is on the calendar comes only from read_calendar; adding is
  * propose_reminder's card, never "added"). Neither names an app, place, staff system or form key.

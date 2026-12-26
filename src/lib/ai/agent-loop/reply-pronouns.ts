@@ -34,7 +34,7 @@ const FIELD_WORDS = /\b(?:fields?|blanks?|boxes?|lines?|details|answers?|dates?|
 /** "their <person word>": the person's own things. */
 const THEIR_PERSON = /\btheir(?=\s+(?:\w+\s+)?(?:last\s+day|shift|shifts|manager|notice|job|title|position|schedule|salon|store|rehire|employment|paycheck|keys|conduct|termination|resignation|hours|role|start|end|card|form)\b)/gi;
 /** After "her", a word that is not the thing she owns: "for her and", "tell her that", "her." (object, not possessive). */
-const NOT_OWNED = /^\s+(?:to|and|or|that|a|an|the|about|if|so|now|yet|on|in|at|for|with|again|know|too|as|is|was|when|before|after|by|from|this|these|those|it)\b/i;
+const NOT_OWNED = /^\s+(?:to|and|or|that|a|an|the|about|if|so|now|yet|on|in|at|for|with|again|know|too|as|is|was|when|before|after|by|from|this|these|those|it|here|there|then|today|tonight|tomorrow|while|where|until|because|once|during|through|without|but|how|what|who|which|whether)\b/i;
 
 /**
  * "have her practice the call-in process" (the owner's live check, 28 Nov 2026: it read "have <P>'s practice"): "her" after
@@ -43,6 +43,11 @@ const NOT_OWNED = /^\s+(?:to|and|or|that|a|an|the|about|if|so|now|yet|on|in|at|f
  */
 const CAUSATIVE_BEFORE = /\b(?:have|has|had|having|let|lets|letting|make|makes|made|making|help|helps|helped|helping)[ \t]+$/i;
 const OBJECT_AFTER_NEXT = /^[ \t]+[a-z]+[ \t]+(?:the|a|an|this|that|these|those|it|them|him|me|you|us|what|how|his|their|your|my|each|every|some|any)\b/i;
+/**
+ * "let her build true independence" (production chat, 24 Dec 2026: it read "let <P>'s build"): the same with no article, when
+ * the next word is only ever something she does. A word that can also be hers ("her team", "her lead", "her work") is not here.
+ */
+const DOES_NEXT = /^[ \t]+(?:build|learn|complete|finish|take|get|do|know|see|try|handle|read|decide|choose|go|come|sit|become|gain|develop|demonstrate|understand|feel|keep|be)[ \t]+[a-z]/i;
 
 /** The card's account line (the Observation, coaching details): pronouns there are replaced too (QA, 16 Nov 2026). */
 export const ACCOUNT_LINE = /^[ \t*_>-]*(?:Observation(?: of Offense)?|Coaching Details|What happened)[*_]*\s*:.*$/gim;
@@ -347,7 +352,7 @@ export function withoutPersonPronouns(
     if (inQuote(at)) continue;
     const word = match[0].toLowerCase();
     const end = at + match[0].length;
-    const doerAfterCausative = word === "her" && CAUSATIVE_BEFORE.test(reply.slice(Math.max(0, at - 12), at)) && OBJECT_AFTER_NEXT.test(reply.slice(end));
+    const doerAfterCausative = word === "her" && CAUSATIVE_BEFORE.test(reply.slice(Math.max(0, at - 12), at)) && (OBJECT_AFTER_NEXT.test(reply.slice(end)) || DOES_NEXT.test(reply.slice(end)));
     const owns = word === "his" || word === "hers" || (word === "her" && !doerAfterCausative && /^\s+[A-Za-z0-9$]/.test(reply.slice(end)) && !NOT_OWNED.test(reply.slice(end)));
     const again = mentionedBefore(at);
     // Only after a place or time preposition ("into her scheduled shift"): "Remy said her car broke down" keeps the owner.
@@ -403,6 +408,12 @@ export function withoutPersonPronouns(
       }
     }
     // "her shift", "her 146 tans", "her own" own something; "for her.", "with her and", "talked to her" do not.
+    /* "She'll read" is "<Name> will read", never "<Name>'ll" (production chat, 24 Dec 2026). */
+    const will = word === "she" || word === "he" ? /^['’]ll\b/i.exec(reply.slice(end)) : null;
+    if (will) {
+      edits.push({ from: at, to: end + will[0].length, text: `${display} will` });
+      continue;
+    }
     const text = owns ? possessive(display) : display;
     edits.push({ from: at, to: end, text });
   }

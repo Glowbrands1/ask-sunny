@@ -36,7 +36,7 @@ vi.mock("server-only", () => ({}));
 vi.mock("./card-record", async (importOriginal) => ({
   ...(await importOriginal<typeof import("./card-record")>()),
   readLoopRecords: async (conversationId: string | undefined) =>
-    tracked("records", conversationId, () => ({ cards: [], nameQuestions: [], personAsked: [], sameIncidents: [], exitOffers: [], teamConfirms: [], whichForms: [], turns: [] })),
+    tracked("records", conversationId, () => ({ cards: [], nameQuestions: [], personAsked: [], sameIncidents: [], exitOffers: [], formOffers: [], teamConfirms: [], whichForms: [], turns: [] })),
 }));
 
 vi.mock("@/lib/forms/form-noop-reply", async (importOriginal) => ({

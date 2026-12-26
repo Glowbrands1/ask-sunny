@@ -19,8 +19,10 @@ import { candidateNameWords, chatFormsActor, formDateRangeFromInput, formKindFro
 import { formsOnFileSameDay, sameDayOnFileQuestion, SameIncidentUncheckedError, sameIncidentUncheckedLine, type SameDayOnFile } from "@/lib/forms/same-incident";
 import { CURRENT_MESSAGE_ID, holdsPhrase, identifiedTurns, readEvidence, verifyEvidence, withoutMessageIdTags, type IdentifiedTurn } from "./evidence";
 import { personNamedInRequest, requestStart } from "./person-in-request";
+import { replyOffersFormFor } from "./reply-offers-form";
 import { keptFormDate } from "./kept-form-date";
 import { formDateGiven } from "@/lib/forms/incident-dates";
+import { eppFormDate, isEppForm, withoutPastYearNotSaid } from "@/lib/forms/epp-form-date";
 import { answeredNameQuestions, answerNamesSomeoneElse, everKeptOrUsedTyped, isConfirmedSpelling, latestTurnAnswersFor, latestTurnConfirms, latestTurnKeepsOrUsesTyped, latestTurnKeepsTyped, spellingKeysConfirmedFor, spellingsConfirmedFor, spellingKeysConfirmedForName, type NameQuestionView } from "./confirmed-spelling";
 import { AFFIRMATIVE, displayName, editDistance, matchEmployeeName, nameConfirmationQuestion, possessiveRead, readNameConfirmation, rosterSpellingOf, type RosterEmployee } from "@/lib/forms/employee-match";
 import { offRosterTyped } from "@/lib/forms/roster-only-names";
@@ -111,7 +113,7 @@ import type { AccessScope, ChatFormProposal, ChatMessage, Role } from "@/types";
 import { adviceNotForm } from "@/lib/ai/agent-loop/advice-not-form";
 import { formAskedOutsideLibrary, formsYouCanCreate } from "@/lib/ai/agent-loop/form-not-in-library";
 import { asksForReword } from "@/lib/ai/agent-loop/reword-ask";
-import { accountKey, personKey, replyTurns, type CardRecord, type ExitOfferRecord, type NameQuestionRecord, type PersonAskedRecord, type SameIncidentRecord, type TurnRecord } from "@/lib/ai/agent-loop/card-record";
+import { accountKey, personKey, replyTurns, type CardRecord, type ExitOfferRecord, type FormOfferSlot, type NameQuestionRecord, type PersonAskedRecord, type SameIncidentRecord, type TurnRecord } from "@/lib/ai/agent-loop/card-record";
 import { priorFormsUncheckedLine, withHr } from "@/lib/forms/prior-forms-lines";
 
 /**
@@ -193,6 +195,8 @@ export interface ToolContext {
   readonly teamConfirmAsked?: boolean;
   /** QA (#1055's follow-up): the exit-form offer the last reply's tools made (its record), or null. Never read from the reply. */
   readonly exitOffered?: ExitOfferRecord | null;
+  /** The forms the last reply offered, and for whom (offer_form's record, never the reply's text). */
+  readonly formOffers?: readonly FormOfferSlot[];
   /** QA's review of #1062: each earlier loop turn's record (saved fields, a card), oldest first. */
   readonly turnRecords?: readonly TurnRecord[];
   /** Rebuild plan PR 6: what this turn already read, read once per turn (`turnManual`). A tool called outside a turn reads fresh. */
@@ -693,6 +697,8 @@ export function requestTurns(
   kind: "request_evidence" | "account_evidence",
   /** `personKey`s of typed spellings the manager confirmed as this person (the name question record). */
   confirmedTypedKeys: readonly string[] = [],
+  /** The turn this person's request starts at, when the manager just took the app's offer of this form for them. */
+  offeredFrom: number = Number.POSITIVE_INFINITY,
 ): { ok: true; ids: string[]; quotes: string[]; texts: string[] } | { ok: false; result: ToolResult; near?: { typed: string; others: string[] } } {
   /*
    * Fix batch item 5 (QA's 266 shadow replay, c219; QA's ruling, 16 Nov 2026): a pasted script names the form's person by a
@@ -749,14 +755,14 @@ export function requestTurns(
     return [...typed, ...listed][0] ?? null;
   };
   const current = turns.length - 1;
-  const boundary = Math.max(-1, ...turns.filter((turn) => turn.role === "user" && turn.index < current && namesOther(turn.content) !== null).map((turn) => turn.index));
+  const boundary = Math.max(-1, ...turns.filter((turn) => turn.role === "user" && turn.index < current && turn.index < offeredFrom && namesOther(turn.content) !== null).map((turn) => turn.index));
   const ids: string[] = [];
   const quotes: string[] = [];
   const texts: string[] = [];
   for (const claim of Array.isArray(claims) ? claims : []) {
     const check = verifyEvidence(claim, turns);
     if (!check.ok) return { ok: false, result: { error: `${kind} must quote the manager's own messages in this chat. Nothing was written.`, reason_code: `${kind}_invalid`, evidence: check.reason } };
-    const other = namesOther(check.turn.content);
+    const other = check.turn.index >= offeredFrom ? null : namesOther(check.turn.content);
     const near = other ? nearName(withoutMessageIdTags(check.turn.content)) : null;
     if (near?.kind === "ambiguous") {
       const choices = [person, ...near.others].map((name) => `**${name}**`);
@@ -1277,6 +1283,8 @@ export interface ToolEffects {
   whichFormAsked?: WhichFormEntry[];
   /** QA (#1055's follow-up): this turn's tools offered the exit form for this person (the exit_offer record). */
   exitOffered?: { employeeId: string | null; name: string };
+  /** offer_form: the forms this turn's reply offers, and for whom (the form_offers record). */
+  formOffers?: { templateKey: string; employeeId: string }[];
   /** find_staff ran this turn: a person was named, so a card without one is not "nobody named" (item 6). */
   staffLookedUp?: boolean;
   /** Port of Ask Bubbles #1048 (A7): a card this turn was filed at the employee's roster salon (salon_from_woven), so the reply may say so. */
@@ -3850,6 +3858,21 @@ async function lockedForm(context: ToolContext, employee: { name: string; id?: s
   return open && open.status === "draft" && samePerson(open.employeeName, employee.name) ? { templateKey: open.templateKey, templateName: open.templateName, created: true } : null;
 }
 
+/** Whether a manager text names a roster person other than this one (and not this one too). Roster names only. */
+function namesAnotherPerson(row: RosterEmployee, roster: readonly RosterEmployee[], names: readonly string[]): (text: string) => boolean {
+  const rosterNames = roster.flatMap(fullNamesOf);
+  const others = roster.filter((person) => person.id !== row.id);
+  const ownFirst = new Set([row.firstName, row.preferredFirstName ?? ""].map((name) => name.trim().toLowerCase()).filter(Boolean));
+  /* A different roster person: their full name, or a whole first name no one else shares and that is not this person's. */
+  return (text) => {
+    const clean = withoutMessageIdTags(text);
+    if (names.some((name) => holdsPhrase(clean, name))) return false;
+    return others.some((person) =>
+      fullNamesOf(person).some((full) => mentionsPerson(clean, full, rosterNames)) ||
+      [person.firstName, person.preferredFirstName ?? ""].map((first) => first.trim()).filter((first) => first && !ownFirst.has(first.toLowerCase()) && others.filter((other) => [other.firstName, other.preferredFirstName ?? ""].some((candidate) => candidate.trim().toLowerCase() === first.toLowerCase())).length === 1).some((first) => holdsPhrase(clean, first)));
+  };
+}
+
 /**
  * CARD_PERSON_THIS_REQUEST_ENABLED: whether the manager named this roster person in THIS request (`person-in-request.ts`):
  * the turns after the chat's last card and after the last manager turn that named a different roster person, plus a card
@@ -3857,26 +3880,37 @@ async function lockedForm(context: ToolContext, employee: { name: string; id?: s
  */
 function personNamedInThisRequest(context: ToolContext, row: RosterEmployee, roster: readonly RosterEmployee[], names: readonly string[]): boolean {
   const turns = identifiedTurns(context.history as ChatMessage[], context.question, context.questionMessageId);
-  const rosterNames = roster.flatMap(fullNamesOf);
-  const others = roster.filter((person) => person.id !== row.id);
-  const ownFirst = new Set([row.firstName, row.preferredFirstName ?? ""].map((name) => name.trim().toLowerCase()).filter(Boolean));
-  /* A different roster person: their full name, or a whole first name no one else shares and that is not this person's. */
-  const namesAnother = (text: string) => {
-    const clean = withoutMessageIdTags(text);
-    if (names.some((name) => holdsPhrase(clean, name))) return false;
-    return others.some((person) =>
-      fullNamesOf(person).some((full) => mentionsPerson(clean, full, rosterNames)) ||
-      [person.firstName, person.preferredFirstName ?? ""].map((first) => first.trim()).filter((first) => first && !ownFirst.has(first.toLowerCase()) && others.filter((other) => [other.firstName, other.preferredFirstName ?? ""].some((candidate) => candidate.trim().toLowerCase() === first.toLowerCase())).length === 1).some((first) => holdsPhrase(clean, first)));
-  };
   const key = personKey(row.id);
   const cards = [...(context.cardRecords ?? []), ...(context.earlierCard ? [context.earlierCard] : [])];
   return personNamedInRequest({
     turns,
     namesThisPerson: (text) => names.some((name) => holdsPhrase(text, name)),
-    namesAnother,
+    namesAnother: namesAnotherPerson(row, roster, names),
     cardMessageIds: cards.map((card) => card.messageId),
     personCardMessageIds: cards.filter((card) => card.employeeKey === key).map((card) => card.messageId),
   });
+}
+
+/**
+ * THE APP OFFERED THIS FORM FOR THIS PERSON AND THE MANAGER ANSWERED IT (production chat, 24 Dec 2026). A training plan for
+ * <P> was given its details, naming <P>'s trainer and district manager, who are on the roster; the app then offered "the
+ * **SDIT EPP** for <P>", the manager said "sure, lets see what that looks like", and was asked "Who is this SDIT EPP for?":
+ * the trainer's name had ended <P>'s request (`requestStart`, unchanged). The offer says whose form it is when all hold:
+ *  - the manager typed this person's name in an earlier message of the request still open (`earlierTurnsOfOpenRequest`), so
+ *    a name only the app wrote, or one from before the last card or saved form, is never enough;
+ *  - the reply just before this message offered this form for them: by offer_form's record, else by the app's own words
+ *    (`replyOffersFormFor`), for a reply that offered without the record;
+ *  - this message names no other roster person.
+ * Whether the message takes the offer is the model's reading; no word list is held over the manager's words.
+ */
+function answersFormOfferFor(context: ToolContext, row: RosterEmployee, roster: readonly RosterEmployee[], names: readonly string[], template: { key: string; name: string }): boolean {
+  const recorded = (context.formOffers ?? []).some((offer) => offer.templateKey === template.key && offer.employeeKey === personKey(row.id));
+  const lastReply = [...(context.history as ChatMessage[])].reverse().find((turn) => turn.role === "assistant");
+  return (
+    (recorded || Boolean(lastReply && replyOffersFormFor(String(lastReply.content ?? ""), template.name, names))) &&
+    earlierTurnsOfOpenRequest(context).some((text) => names.some((name) => holdsPhrase(text, name))) &&
+    !namesAnotherPerson(row, roster, names)(context.question)
+  );
 }
 
 /**
@@ -3885,7 +3919,7 @@ function personNamedInThisRequest(context: ToolContext, row: RosterEmployee, ros
  * confirmed, from the server's records: a spelling confirmed as them, an answered name question that offered them (a
  * which-one pick, a yes), this message answering such a question, an earlier card for them, or the draft open for them.
  */
-async function personNamedOrPicked(context: ToolContext, row: RosterEmployee, roster: readonly RosterEmployee[]): Promise<boolean> {
+async function personNamedOrPicked(context: ToolContext, row: RosterEmployee, roster: readonly RosterEmployee[], template: { key: string; name: string }): Promise<boolean> {
   const said = [...(context.history as ChatMessage[]).filter((turn) => turn.role === "user").map((turn) => withoutMessageIdTags(String(turn.content ?? ""))), context.question];
   const names = [...fullNamesOf(row), row.firstName, row.preferredFirstName ?? ""].map((name) => name.trim()).filter(Boolean);
   /*
@@ -3909,6 +3943,7 @@ async function personNamedOrPicked(context: ToolContext, row: RosterEmployee, ro
       const firsts = [row.firstName, row.preferredFirstName].map((first) => (first ?? "").trim().toLowerCase()).filter(Boolean);
       if (firsts.includes(offered) && said.some((text) => names.some((name) => holdsPhrase(text, name)))) return true;
     }
+    if (answersFormOfferFor(context, row, roster, names, template)) return true;
   } else if (said.some((text) => names.some((name) => holdsPhrase(text, name)))) return true;
   const view = nameQuestionView(context, roster);
   if (spellingKeysConfirmedFor(view, row.id).length > 0) return true;
@@ -3919,6 +3954,28 @@ async function personNamedOrPicked(context: ToolContext, row: RosterEmployee, ro
   if (!context.openFormId) return false;
   const open = await authorizeInstance(context.request, context.openFormId, "view").then(({ loaded }) => loaded.instance).catch(() => null);
   return Boolean(open && fullNamesOf(row).some((full) => samePerson(full, open.employeeName)));
+}
+
+/**
+ * offer_form: saves which form this turn's reply offers and for whom, for the next turn (`form_offers`). It makes nothing
+ * and decides nothing: the next propose_form still needs the manager to have named that person (`answersFormOfferFor`).
+ */
+export async function offerForm(context: ToolContext, effects: ToolEffects, args: unknown): Promise<ToolResult> {
+  const input = (args ?? {}) as { template_key?: unknown; employee_id?: unknown; employee_name?: unknown };
+  const key = typeof input.template_key === "string" ? input.template_key.trim() : "";
+  const templates = await creatableTemplates(context.actor.role).catch(() => null);
+  if (!templates) return { reason_code: "read_failed", error: "The forms library could not be read just now." };
+  const template = templates.find((row) => row.key === key);
+  if (!template) return { reason_code: "scope", error: "This manager cannot create that form, so do not offer it. Use one of these template keys.", templates: templates.map((row) => ({ key: row.key, name: row.name })) };
+  const id = typeof input.employee_id === "string" ? input.employee_id.trim() : "";
+  const typed = typeof input.employee_name === "string" ? input.employee_name.trim() : "";
+  const read = await rosterFor(context.actor.scope);
+  const matches = (read.kind === "read" ? read.roster : []).filter((row) => (id ? row.id === id : typed !== "" && fullNamesOf(row).some((full) => samePerson(full, typed))));
+  /* A person off the staff list needs no record: the card takes their name as the manager typed it. */
+  if (matches.length === 1 && !(effects.formOffers ?? []).some((offer) => offer.templateKey === key && offer.employeeId === matches[0]!.id)) {
+    effects.formOffers = [...(effects.formOffers ?? []), { templateKey: key, employeeId: matches[0]!.id }];
+  }
+  return { offer_noted: true, form: template.name, note: "Nothing was made. Offer it in your reply, by this form name; when the manager says yes, call propose_form." };
 }
 
 /** QA item 8: no card for a person nobody named; the app's who-is-it-for question. */
@@ -4176,6 +4233,22 @@ export function standaloneFigures(text: string): string[] {
 /** "in the format of <C>'s ca", "the same as <C>s", "look like <C>'s": another form as the model for this one. */
 export const FORMAT_OF_ANOTHER = /\b(?:format\s+of|same\s+as|look(?:s)?\s+(?:exactly\s+|exactally\s+)?like|copy(?:\s+of)?)\b/i;
 
+/**
+ * The people whose form the manager gave as the model for this one: named in the same message as the words above, when
+ * those words point at something ("the format of <C>'s ca", "it needs to look like this format" with <C>'s form pasted).
+ * Words with nothing after them ask to see the draft ("lets see what that looks like"; live QA, 26 Dec 2026: the
+ * trainer and district manager on <P>'s own plan were refused as another form's people), and a message that names nobody
+ * gives nobody's form.
+ */
+export function namedAsFormat(messages: readonly string[], roster: readonly RosterEmployee[]): string[] {
+  const pointsAtSomething = new RegExp(`${FORMAT_OF_ANOTHER.source}(?!\\s*(?:[,.;!?]|$))`, "i");
+  const giving = messages.map(withoutMessageIdTags).filter((text) => pointsAtSomething.test(text));
+  if (giving.length === 0) return [];
+  return roster
+    .filter((row) => giving.some((text) => [...fullNamesOf(row), row.firstName, row.preferredFirstName ?? ""].some((name) => name.trim() !== "" && holdsPhrase(text, name.trim()))))
+    .map(displayName);
+}
+
 /** The sentence so far before this point (from the last ". ", "! ", "? " or line break). */
 function sentenceBefore(text: string, index: number): string {
   const head = text.slice(0, index);
@@ -4319,6 +4392,11 @@ export function withoutNamedSalon(account: string, salonId: string): string {
 /** Every message the manager typed in this chat, the latest included. */
 function managerTurns(context: Pick<ToolContext, "question" | "history">): string {
   return [...context.history.filter((message) => message.role === "user").map((message) => message.content), context.question].join("\n");
+}
+
+/** The manager's messages in this chat, oldest first, this one last. */
+function managerMessages(context: Pick<ToolContext, "question" | "history">): string[] {
+  return [...context.history.filter((message) => message.role === "user").map((message) => String(message.content ?? "")), context.question];
 }
 
 /**
@@ -4797,7 +4875,7 @@ export async function proposeForm(
      * A roster person is seated only when the manager named them, as a close spelling (asked just above), or by a recorded
      * pick or confirmation (`personNamedOrPicked`); otherwise no card, and the who-is-it-for question.
      */
-    if (person && !(await personNamedOrPicked(context, person, read.roster))) return personNotNamed(context, template, effects, person);
+    if (person && !(await personNamedOrPicked(context, person, read.roster, template))) return personNotNamed(context, template, effects, person);
     /* fix-name, live s10 (Pau's ruling, 16 Nov 2026): a typed name that corrects the card's person goes through the roster check. */
     const corrected = person
       ? cardNameCorrection(context, effects, key, displayName(person), read.roster, { byId: person, newFormEvidence: input.new_form_evidence })
@@ -4865,7 +4943,7 @@ export async function proposeForm(
         offRosterName = lookedUp.name;
         effects.nameQuestion ??= { offeredIds: [], typed: lookedUp.name, asksFullName: true };
       }
-      else if (!(await personNamedOrPicked(context, lookedUp.person, read.roster))) return personNotNamed(context, template, effects, lookedUp.person);
+      else if (!(await personNamedOrPicked(context, lookedUp.person, read.roster, template))) return personNotNamed(context, template, effects, lookedUp.person);
       else employee = { name: nameAsSaid(lookedUp.person, managerTurns(context)), salonIds: lookedUp.person.salonIds, id: lookedUp.person.id };
     }
     else {
@@ -5249,7 +5327,17 @@ export async function proposeForm(
   const typedConfirmed = read.kind === "read" ? (employee.id ? confirmedKeys : spellingKeysConfirmedForName(nameQuestionView(context, read.roster), employee.name)) : [];
   /* A corrected card (name_corrected): turns that named the card's earlier name are this person's request. */
   const correctedKeys = nameCorrectedFrom !== null ? [personKey(nameCorrectedFrom)] : [];
-  const cited = requestTurns(conversation, input.request_evidence, employee.name, rosterNames, "request_evidence", [...typedConfirmed, ...correctedKeys]);
+  /*
+   * Live QA (26 Dec 2026): the manager took the app's offer of this form for <P>; the message giving the plan's details,
+   * which the model cited, names <P>'s trainer, and was refused as the trainer's. From the manager's last message naming
+   * <P> to that offer, the messages are <P>'s request (`answersFormOfferFor` holds every condition).
+   */
+  const ownRosterRow = cardPersonThisRequestEnabled() && read.kind === "read" && employee.id ? read.roster.find((row) => row.id === employee.id) : undefined;
+  const ownRowNames = ownRosterRow ? [...fullNamesOf(ownRosterRow), ownRosterRow.firstName, ownRosterRow.preferredFirstName ?? ""].map((name) => name.trim()).filter(Boolean) : [];
+  const offeredFrom = ownRosterRow && read.kind === "read" && answersFormOfferFor(context, ownRosterRow, read.roster, ownRowNames, template)
+    ? conversation.filter((turn) => turn.role === "user" && turn.index < conversation.length - 1 && ownRowNames.some((name) => holdsPhrase(turn.content, name))).at(-1)?.index
+    : undefined;
+  const cited = requestTurns(conversation, input.request_evidence, employee.name, rosterNames, "request_evidence", [...typedConfirmed, ...correctedKeys], offeredFrom);
   if (!cited.ok) {
     /* The "is <A'> <A> or <C>?" question is recorded like a Did-you-mean, so the manager's answer is read next turn. */
     if (cited.near && read.kind === "read") {
@@ -5350,9 +5438,10 @@ export async function proposeForm(
   /* HARD GUARD (QA, the MSB family): with another employee's form as the format, that employee never appears on this card. */
   if (whatHappened && FORMAT_OF_ANOTHER.test(managerTurns(context))) {
     const roster = await rosterFor(context.actor.scope);
-    if (roster.kind === "read") {
+    const formatOf = roster.kind === "read" ? namedAsFormat(managerMessages(context), roster.roster) : [];
+    if (roster.kind === "read" && formatOf.some((name) => !samePerson(name, employee.name))) {
       const names = roster.roster.map(displayName);
-      const other = names.find((name) => !samePerson(name, employee.name) && mentionsPerson(whatHappened, name, names));
+      const other = formatOf.find((name) => !samePerson(name, employee.name) && mentionsPerson(whatHappened, name, names));
       if (other) return { reason_code: "right_person", error: `${other}'s form is only the format. ${other} never appears on ${employee.name}'s card; write ${employee.name}'s own account.` };
       /* The format's own figures (a pasted "<C> completed 237 tanning transactions") are <C>'s, never this card's. */
       const sentences = managerTurns(context).split(/(?<=[.!?])\s+|\n+/);
@@ -5848,6 +5937,22 @@ export async function proposeForm(
   const ownCard = [context.cardOnScreen, context.earlierCard].find((record) => Boolean(record?.incidentDate) && (employee.id ? record!.employeeKey === personKey(employee.id) : !record!.employeeKey && record!.nameKey === personKey(employee.name)));
   const dateKept = keptFormDate({ accountForm: ACCOUNT_FORMS.has(template.key), date, asksNewForm, latestDates, datesGiven, today, ownCardDate: ownCard?.incidentDate });
   if (dateKept) date = dateKept;
+  /*
+   * AN EPP IS DATED THE DAY IT IS WRITTEN (Pau, 25 Dec 2026), or the date the manager gave the form itself
+   * (`eppFormDate`). Any other date the model passed is the plan's (its start date): never the form's, and the reply says
+   * the card is dated today.
+   */
+  const eppForm = isEppForm(template);
+  const eppDate = eppForm ? eppFormDate(requestWords, today) : null;
+  const eppDatedToday = eppForm && !eppDate && Boolean(date);
+  if (eppForm) date = eppDate;
+  /* Live QA (26 Dec 2026): an EPP's plan never takes a past year the manager did not type, and its details are not left off. */
+  const planYears = eppForm && whatHappened ? withoutPastYearNotSaid(whatHappened, managerTurns(context), today) : null;
+  if (planYears) whatHappened = planYears.text;
+  const planWords = eppForm && !whatHappened ? [...earlierTurnsOfOpenRequest(context), context.question].map(withoutMessageIdTags) : [];
+  const planRoster = planWords.length > 0 ? await rosterFor(context.actor.scope) : null;
+  const planNames = planRoster?.kind === "read" ? planRoster.roster.map(displayName) : [];
+  const planDetailsMissing = planWords.some((text) => /\d/.test(text) || planNames.some((name) => !samePerson(name, employee.name) && mentionsPerson(text, name, planNames)));
   /*
    * LATEST_INCIDENT_DATE_ENABLED (owner, 29 Nov 2026): "coaching for <P> for closing duties on 11/24 and being late on 11/7
    * 11/12" was asked "which one date?" again and again. Two or more incident dates, none chosen: the card is dated with
@@ -6566,7 +6671,7 @@ export async function proposeForm(
   const card: ChatFormProposal = {
     ...proposal,
     sourceMessageIds: requestIds,
-    formDate: exitTermination ? exitTermination.date : formDatedToday ? givenFormDate : datesAsked.length > 0 || futureDate ? null : date ?? (fromAnotherRequest(ownFormDate) || isPriorDate(ownFormDate) ? null : ownFormDate) ?? null,
+    formDate: eppForm ? eppDate : exitTermination ? exitTermination.date : formDatedToday ? givenFormDate : datesAsked.length > 0 || futureDate ? null : date ?? (fromAnotherRequest(ownFormDate) || isPriorDate(ownFormDate) ? null : ownFormDate) ?? null,
     fromAgentLoop: true as const,
     /* QA item 17 (20 Nov 2026): an exit card the model decided is a termination (locked on the word) tells Create, as the CA's does. */
     ...(level ? { warningLevel: level } : loopTermination || exitTermination ? { loopTermination: true as const } : {}),
@@ -7203,7 +7308,9 @@ export async function proposeForm(
     ...(corrective && payroll === "yes" && !amount && statedAmount ? { payroll_amount_said: `$${statedAmount}` } : {}),
     ...(cleaning && !careAndCleaning ? { cleaning_duty: cleaning } : {}),
     ...(awaiting ? { policy_named_by_manager: policyNamedByManager } : {}),
-    ...(datedToday && !formDatedToday && (card.formDate ?? today) === today ? { dated_today: true } : {}),
+    ...(planYears && planYears.dates.length > 0 ? { plan_year_not_said: { dates: planYears.dates, note: "The manager gave no year, and the past year you wrote was taken off the card. A date still to come is the next one given here: propose again with it in what_happened, everything else the same. Never say the past year." } } : {}),
+    ...(planDetailsMissing ? { plan_details_missing: { note: "The card holds none of the plan. If the manager gave its details in this chat (start date, trainer, district manager, place, what it covers), propose again with all of them in what_happened, names as typed." } } : {}),
+    ...((datedToday || eppDatedToday) && !formDatedToday && (card.formDate ?? today) === today ? { dated_today: true } : {}),
     ...(noCreate ? { create_not_offered: { missing: noCreate, say_exactly: createNotOfferedLine(noCreate, datesAsked), note: CREATE_NOT_OFFERED_NOTE } } : {}),
     ...(followUpNotKept ? { follow_up_date_not_kept: { date: followUpNotKept, note: "follow_up_date was not kept: the quoted words are not the manager's in this request, or do not name that day (today or later). Never say a follow-up date is set; ask for it as follow_up_not_set says." } } : {}),
     /*

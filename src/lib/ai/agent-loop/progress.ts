@@ -35,6 +35,7 @@ export function progressStatus(tool: string, args: unknown): string {
       return "Reading the policy…";
     case "search_knowledge":
       return "Searching the knowledge base…";
+    case "offer_form":
     case "propose_form":
     case "coach_team":
       return "Building the card…";

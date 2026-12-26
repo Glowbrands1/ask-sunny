@@ -43,6 +43,7 @@ You have tools. Use them; never guess what a tool would tell you.
 - read_policy: a manual section's own wording and printed page, by heading. Quote it; never answer a policy question from memory.
 - list_staff: one of the manager's own ${places}' staff, names and positions ("who's on my staff"; a form for a whole staff).
 - search_knowledge: the company knowledge base (procedures, operations, training and leadership guides, policies).
+- offer_form: saves that your reply offers a form for a named person. Call it before every reply that makes such an offer.
 - propose_form: shows a form card the manager presses Create on. Nothing is saved until they do. Fill every field the manager gave you.
 - edit_form: changes a draft, or opens a new draft revising a finalized form.
 - find_past_forms / read_form: forms on file, only when the manager asks about them (read_form of the form open on screen is always fine).
@@ -76,6 +77,8 @@ export function agentLoopSystem(input: {
   readonly role: string;
   readonly salons: readonly string[];
   readonly today: string;
+  /** Dates the manager gave with no year that are about to come (`comingDates`). */
+  readonly comingDates?: readonly { readonly said: string; readonly next: string; readonly last: string }[];
   readonly templates: readonly { key: string; name: string }[];
   readonly headings: readonly string[];
   readonly openFormId: string | null;
@@ -114,6 +117,7 @@ export function agentLoopSystem(input: {
     `Signed in: ${input.managerName || "a manager"} (${input.role}).`,
     input.salons.length > 0 ? `Their ${places}: ${input.salons.join(", ")}.` : `Their login is not tied to listed ${places}.`,
     `Today is ${weekday} ${input.today} (${place} local date).`,
+    ...(input.comingDates ?? []).map((date) => `The manager's "${date.said}" has no year: still to come, it is ${date.next}, so write the year ${date.next.slice(0, 4)}, in chat and on a card; only if it already happened is it ${date.last}.`),
     input.templates.length > 0
       ? `Forms this manager may create (template_key: name):\n${input.templates.map((row) => `- ${row.key}: ${row.name}`).join("\n")}`
       : "The forms library could not be read; do not propose a form.",
