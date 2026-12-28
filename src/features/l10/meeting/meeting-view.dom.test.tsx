@@ -922,10 +922,12 @@ describe("the STC SD L10s", () => {
     view("stc-sd-three", save as unknown as SaveFn);
     fireEvent.click(within(screen.getByRole("region", { name: "Agenda" })).getByRole("button", { name: /Scorecard/ }));
     const setup = within(screen.getByRole("region", { name: "Set up the salon scorecard" }));
-    expect(setup.getAllByRole("checkbox").map((c) => c.parentElement?.textContent)).toEqual(["Lawrence", "Overland Park", "Shawnee"]);
+    expect(setup.getAllByRole("checkbox").map((c) => c.parentElement?.textContent)).toEqual(["Lawrence", "Overland Park", "Shawnee", "St. Joseph"]);
     fireEvent.change(setup.getByLabelText("DM for these salons"), { target: { value: "Bo Lark" } });
     fireEvent.change(setup.getByLabelText("Goal for Club Close"), { target: { value: "≥ 30%" } });
     fireEvent.click(setup.getByRole("checkbox", { name: "Shawnee" }));
+    // St. Joseph meets with Kansas City from January 2027 (Madeline, 28 Dec 2026); unticked here so two salons are added.
+    fireEvent.click(setup.getByRole("checkbox", { name: "St. Joseph" }));
     fireEvent.click(setup.getByRole("button", { name: "Add 2 salons" }));
 
     const table = within(screen.getByTestId("bloom-scorecard"));
@@ -935,8 +937,8 @@ describe("the STC SD L10s", () => {
     const lawrence = within(table.getByRole("rowgroup", { name: "Lawrence metrics" }));
     expect(lawrence.getByRole("rowheader", { name: /Lawrence/ }).textContent).toBe("Lawrence");
     expect(lawrence.getAllByRole("row").slice(1).map((r) => r.querySelectorAll("td")[0]?.textContent?.replace("✕", "").trim())).toEqual(["YOY Revenue", "Club Close", "PPTA", "Spa per Unique", "SMS Opt-in %"]);
-    // Shawnee was left out, so the set-up stays for it.
-    expect(within(screen.getByRole("region", { name: "Set up the salon scorecard" })).getAllByRole("checkbox").map((c) => c.parentElement?.textContent)).toEqual(["Shawnee"]);
+    // Shawnee and St. Joseph were left out, so the set-up stays for them.
+    expect(within(screen.getByRole("region", { name: "Set up the salon scorecard" })).getAllByRole("checkbox").map((c) => c.parentElement?.textContent)).toEqual(["Shawnee", "St. Joseph"]);
 
     await waitFor(() => expect(save).toHaveBeenCalled());
     const rows = (save.mock.calls.at(-1)![2] as { scorecard: { metric: string; owner: string; salon?: string; goal: string; goalValue: number; format: string; weeks: unknown[] }[] }).scorecard;
@@ -946,9 +948,10 @@ describe("the STC SD L10s", () => {
 
   it("each district lists only its own salons", async () => {
     const { SD_DISTRICT_SALONS } = await import("@/features/l10/lib/config");
-    expect(SD_DISTRICT_SALONS["stc-sd-one"].map((s) => s.name)).toEqual(["Manhattan", "Lincoln O Street", "Lincoln 27th", "Lincoln Pine Lake", "Grand Island", "Kearney"]);
-    expect(SD_DISTRICT_SALONS["stc-sd-two"].map((s) => s.name)).toEqual(["Omaha Maple", "Omaha Center", "Omaha Pacific", "St. Joseph", "Liberty", "Wornall"]);
-    expect(SD_DISTRICT_SALONS["stc-sd-three"].map((s) => s.name)).toEqual(["Lawrence", "Overland Park", "Shawnee"]);
+    // Changed on purpose (Madeline, 28 Dec 2026): Lincoln joins Omaha NE; St. Joseph leaves it and meets with Kansas City.
+    expect(SD_DISTRICT_SALONS["stc-sd-one"].map((s) => s.name)).toEqual(["Manhattan", "Grand Island", "Kearney"]);
+    expect(SD_DISTRICT_SALONS["stc-sd-two"].map((s) => s.name)).toEqual(["Omaha Maple", "Omaha Center", "Omaha Pacific", "Lincoln O Street", "Lincoln 27th", "Lincoln Pine Lake", "Liberty", "Wornall"]);
+    expect(SD_DISTRICT_SALONS["stc-sd-three"].map((s) => s.name)).toEqual(["Lawrence", "Overland Park", "Shawnee", "St. Joseph"]);
     const { salonByNumber } = await import("@/data/salons");
     for (const list of Object.values(SD_DISTRICT_SALONS)) for (const s of list) expect(salonByNumber(s.number)).toBeTruthy();
   });

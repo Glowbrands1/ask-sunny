@@ -1,4 +1,5 @@
 import { PRODUCTION_DISTRICTS, PRODUCTION_REGIONS, type ProductionArea } from "@/data/salons";
+import { DISTRICT_MOVES } from "@/data/district-moves";
 import type { AccessScope, Role } from "@/types";
 
 /**
@@ -35,6 +36,17 @@ function names(area: ProductionArea, email: string | null, displayName: string |
   if (!person) return false;
   const candidates = [letters(email?.split("@")[0]), letters(displayName)];
   return candidates.some((text) => text.includes(person.first) && text.includes(person.last));
+}
+
+/**
+ * The salons (`loc-0495`) this DM ran until a move took them away, as of `today` (`YYYY-MM-DD`). Woven may still list
+ * them; forms visibility leaves them out.
+ */
+export function salonsHandedOver(role: Role, email: string | null, displayName: string | null, today: string): string[] {
+  if (role !== "district_manager") return [];
+  return DISTRICT_MOVES.filter(
+    (move) => move.formerManager && today >= move.effective && names({ id: "", name: move.to, manager: move.formerManager }, email, displayName),
+  ).map((move) => `loc-${move.salonNumber}`);
 }
 
 /** The district or region scope the roster gives this manager, or null. */

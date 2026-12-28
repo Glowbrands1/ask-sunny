@@ -73,7 +73,7 @@ export function buildIngestionPayload(report: ParsedReport) {
     })),
     attributes: report.salonPeriodAttributes.map((attributes) => ({
       salon_number: attributes.salonNumber,
-      district_label: correctedDistrictLabel(attributes.salonNumber, attributes.districtLabel),
+      district_label: correctedDistrictLabel(attributes.salonNumber, attributes.districtLabel, report.period.periodEnd),
       region_label: attributes.regionLabel,
       company: attributes.company,
       ownership_group: attributes.ownershipGroup,

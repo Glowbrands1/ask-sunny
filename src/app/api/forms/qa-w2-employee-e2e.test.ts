@@ -395,7 +395,8 @@ describe("F-02: a salon reply never replaces the employee — on the card or on 
   // it is now the salon on the form (`dm-district-forms-visibility.test.ts`). The employee still stays.
   it("a district manager: the employee stays, and a salon of their district is the salon", async () => {
     state.role = "district_manager";
-    state.scope = DISTRICT;
+    // Pat's salon (Lincoln O Street) is in Omaha NE from January 2027 (Madeline, 28 Dec 2026), so this manager covers both.
+    state.scope = { ...DISTRICT, alsoCoversAreaIds: ["dist-omaha-ne"] };
     const { proposal } = await conversation([OPEN, "at kearney"]);
     // Changed on purpose (E2, owner's review, 28 Nov 2026): a district manager's names are checked against the roster of
     // the salons they cover, so the card takes the roster's spelling, as a salon manager's does ("Pat Rivera", above).

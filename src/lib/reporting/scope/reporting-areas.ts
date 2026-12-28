@@ -56,7 +56,7 @@ interface SalonArea {
 }
 
 interface AttributeRow {
-  period_id: string;
+  report_periods: { period_end: string } | null;
   district_label: string | null;
   region_label: string | null;
   salons: { salon_number: string } | null;
@@ -72,14 +72,23 @@ interface AttributeRow {
 async function currentSalonAreas(): Promise<SalonArea[]> {
   const { data, error } = await getSupabaseAdmin()
     .from("salon_period_attributes")
-    .select("period_id, district_label, region_label, salons!inner(salon_number)")
+    .select("district_label, region_label, salons!inner(salon_number), report_periods!inner(period_end)")
     .is("superseded_by_ingestion_id", null)
-    .order("period_id", { ascending: false });
+    .order("report_periods(period_end)", { ascending: false });
 
   if (error) throw new Error(`Could not read salon areas: ${error.message}`);
 
+  /*
+   * NEWEST BY THE PERIOD'S OWN DATE. This ordered by `period_id`, a random uuid, so "newest" was whichever period drew
+   * the highest id. The query's order matters as well as this sort: the API returns at most 1,000 rows and the table is
+   * past that, so unordered it could drop the newest period altogether.
+   */
+  const rows = ((data ?? []) as unknown as AttributeRow[])
+    .filter((row) => row.report_periods?.period_end)
+    .sort((a, b) => b.report_periods!.period_end.localeCompare(a.report_periods!.period_end));
+
   const seen = new Map<string, SalonArea>();
-  for (const row of (data ?? []) as unknown as AttributeRow[]) {
+  for (const row of rows) {
     const salonNumber = row.salons?.salon_number;
     if (!salonNumber || seen.has(salonNumber)) continue;
     if (!row.district_label && !row.region_label) continue;

@@ -94,14 +94,12 @@ export const NO_ROCKS_AGENDA: AgendaSection[] = [
 
 /**
  * The salons on each district's SD scorecard (17 Nov 2026: "On the STC SD scorecard, please list each store
- * individually with its assigned DM"), by salon number (src/data/salons.ts) with the name the scorecard shows.
+ * individually with its assigned DM"; from January 2027 the Lincoln salons are Omaha NE's and St. Joseph meets with Kansas
+ * City, as the Hub's 20270112120000 moves their rows), by salon number (src/data/salons.ts) with the name the scorecard shows.
  */
 export const SD_DISTRICT_SALONS: Record<StcSdKey, readonly { number: string; name: string }[]> = {
   "stc-sd-one": [
     { number: "0462", name: "Manhattan" },
-    { number: "0311", name: "Lincoln O Street" },
-    { number: "0310", name: "Lincoln 27th" },
-    { number: "0312", name: "Lincoln Pine Lake" },
     { number: "0307", name: "Grand Island" },
     { number: "0309", name: "Kearney" },
   ],
@@ -109,7 +107,9 @@ export const SD_DISTRICT_SALONS: Record<StcSdKey, readonly { number: string; nam
     { number: "0313", name: "Omaha Maple" },
     { number: "0314", name: "Omaha Center" },
     { number: "0410", name: "Omaha Pacific" },
-    { number: "0495", name: "St. Joseph" },
+    { number: "0311", name: "Lincoln O Street" },
+    { number: "0310", name: "Lincoln 27th" },
+    { number: "0312", name: "Lincoln Pine Lake" },
     { number: "0394", name: "Liberty" },
     { number: "0306", name: "Wornall" },
   ],
@@ -117,6 +117,7 @@ export const SD_DISTRICT_SALONS: Record<StcSdKey, readonly { number: string; nam
     { number: "0468", name: "Lawrence" },
     { number: "0476", name: "Overland Park" },
     { number: "0463", name: "Shawnee" },
+    { number: "0495", name: "St. Joseph" },
   ],
 };
 
