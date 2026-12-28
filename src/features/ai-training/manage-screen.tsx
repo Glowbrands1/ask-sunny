@@ -490,6 +490,9 @@ function ReviewCard({ submission }: { submission: TrainingSubmission }) {
       </div>
       <SubmissionBody submission={{ ...submission, feedback: "" }} />
       <div className="mt-4 space-y-2 border-t border-border pt-3">
+        {submission.status === "approved" ? null : (
+          <p className="text-xs text-muted-foreground">Approved here, it counts for the assignment period it was sent in. To choose another period, approve it in the Leadership Hub.</p>
+        )}
         <Label htmlFor={`fb-${submission.id}`}>Feedback</Label>
         <Textarea id={`fb-${submission.id}`} value={feedback} onChange={(e) => setFeedback(e.target.value)} rows={3} maxLength={10000} placeholder="Optional for approval; say what to change when requesting changes." />
         {error ? <p className="text-sm text-status-failed" role="alert">{error}</p> : null}

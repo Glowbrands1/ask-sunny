@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 
-import { fetchRemoteSubmitters, readSubmitters, submitterSources } from "./assignment-sources";
+import { fetchRemoteSubmitters, readRoster, readSubmitters, submitterSources } from "./assignment-sources";
 
 /* Pau, 15 Dec 2026: "in all apps" / "bubble suny  and leadership": the tracker reads who submitted in the other two apps. */
 
@@ -57,6 +57,32 @@ describe("reading an answer", () => {
     expect(result).toEqual({
       rows: [{ userName: "Wren", status: "approved", createdAt: "2026-12-02T15:00:00Z", app: "Sibling App" }],
       unreachable: ["Leadership Hub"],
+      // Added 28 Dec 2026: the Hub's roster, when it answers with one.
+      roster: null,
     });
+  });
+});
+
+/* Pau, 28 Dec 2026: "its not syncing i think". Marks set in one app never reached the others; the Hub's list now does. */
+describe("the Hub's roster", () => {
+  const ID = "6f1c2d3e-4a5b-4c6d-8e7f-0a1b2c3d4e5f";
+  const roster = {
+    people: [{ id: "p1", name: "Wren", group: "STC", startDate: null, sortOrder: 2 }, { id: "p2", name: " " }],
+    marks: [{ personId: "p1", month: "2026-12", half: 0, state: "done" }, { personId: "p1", month: "Dec", half: 0, state: "done" }],
+    periods: [{ submissionId: ID, month: "2026-12", half: 0 }, { submissionId: ID, month: "2026-12", half: 3 }],
+  };
+
+  it("reads the people, marks and periods, and drops rows it cannot read", () => {
+    expect(readRoster({ submitters: [], roster })).toEqual({
+      people: [{ id: "p1", name: "Wren", group: "STC", startDate: null, sortOrder: 2 }],
+      marks: [{ personId: "p1", month: "2026-12", half: 0, state: "done" }],
+      periods: { [ID]: { month: "2026-12", half: 0 } },
+    });
+    expect(readRoster({ submitters: [] })).toBeNull();
+  });
+
+  it("is taken from the Hub only, never from the sibling app", async () => {
+    const fetchImpl = vi.fn(async (url: string) => ({ ok: true, status: 200, json: async () => ({ submitters: [], ...(url.includes("sibling") ? { roster } : {}) }) }));
+    expect((await fetchRemoteSubmitters("2026-09-30", ENV, fetchImpl)).roster).toBeNull();
   });
 });

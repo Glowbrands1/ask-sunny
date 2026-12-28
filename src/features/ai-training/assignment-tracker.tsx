@@ -26,6 +26,7 @@ import {
   statusOf,
   trackerMarks,
   unmatchedSubmitters,
+  waitingReviews,
   type AssignmentMark,
   type AssignmentPerson,
   type AssignmentTracker,
@@ -47,8 +48,10 @@ const VISIBLE_MONTHS = 6;
 
 const TONE: Record<HalfStatus, BadgeTone> = {
   done: "ready",
+  done_late: "ready",
   extended: "primary",
   submitted: "processing",
+  submitted_late: "processing",
   due: "attention",
   missing: "failed",
   upcoming: "outline",
@@ -92,8 +95,8 @@ export function AssignmentTrackerPanel({ tracker, today }: { tracker: Assignment
     setMarks(tracker.marks);
   }
   const view = useMemo(
-    () => ({ people: tracker.people, marks, submissions: tracker.submissions, unreachable: tracker.unreachable }),
-    [tracker.people, marks, tracker.submissions, tracker.unreachable],
+    () => ({ people: tracker.people, marks, submissions: tracker.submissions, unreachable: tracker.unreachable, managedIn: tracker.managedIn }),
+    [tracker.people, marks, tracker.submissions, tracker.unreachable, tracker.managedIn],
   );
   const { message, run } = useAction();
 
@@ -107,7 +110,7 @@ export function AssignmentTrackerPanel({ tracker, today }: { tracker: Assignment
     <div className="space-y-6">
       <Summary tracker={view} today={today} onDone={(p, month, half) => mark(p, month, half, "done")} />
       <Grid tracker={view} today={today} message={message} onMark={mark} />
-      <People people={tracker.people} marks={marks} />
+      {tracker.managedIn ? null : <People people={tracker.people} marks={marks} />}
     </div>
   );
 }
@@ -132,7 +135,7 @@ function Summary({
       <EmptyState
         icon={<ClipboardCheck />}
         title="No one is on the tracker yet"
-        description="Add names under People below. Each person has two AI assignments a month: the 1st to 15th, and the 16th to month end."
+        description={tracker.managedIn ? `Names are added in the ${tracker.managedIn}.` : "Add names under People below. Each person has two AI assignments a month: the 1st to 15th, and the 16th to month end."}
       />
     );
   }
@@ -152,11 +155,13 @@ function Summary({
           <div>
             <p className="mb-2 text-[13px] font-medium text-foreground">
               Still to do{now.due.length ? ` (${now.due.length})` : ""}
-              <span className="font-normal text-muted-foreground"> · select a name to mark it done</span>
+              {tracker.managedIn ? null : <span className="font-normal text-muted-foreground"> · select a name to mark it done</span>}
             </p>
             <div className="flex flex-wrap gap-2">
               {now.due.length ? (
-                now.due.map((p) => (
+                now.due.map((p) => tracker.managedIn ? (
+                  <Badge key={p.id} tone="attention" size="md">{p.name}</Badge>
+                ) : (
                   <Button key={p.id} type="button" size="sm" variant="secondary" onClick={() => onDone(p, now.month, now.half)} aria-label={`Mark ${p.name} done for ${now.label}`}>
                     {p.name}
                   </Button>
@@ -185,7 +190,9 @@ function Summary({
             <div>
               <p className="mb-2 text-[13px] font-medium text-foreground">Asked for more time ({now.extended.length})</p>
               <div className="flex flex-wrap gap-2">
-                {now.extended.map((p) => (
+                {now.extended.map((p) => tracker.managedIn ? (
+                  <Badge key={p.id} tone="primary" size="md">{p.name}</Badge>
+                ) : (
                   <Button key={p.id} type="button" size="sm" variant="soft" onClick={() => onDone(p, now.month, now.half)} aria-label={`Mark ${p.name} done for ${now.label}`}>
                     {p.name}
                   </Button>
@@ -218,9 +225,10 @@ function Grid({
   const [offset, setOffset] = useState(thisMonthStart);
   const months = Array.from({ length: VISIBLE_MONTHS }, (_, i) => monthInfo(offset + i));
   const marks = useMemo(() => trackerMarks(tracker), [tracker]);
+  const waiting = useMemo(() => waitingReviews(tracker), [tracker]);
   const unmatched = useMemo(() => unmatchedSubmitters(tracker), [tracker]);
   const people = sortPeople(tracker.people);
-  const columns = 3 + VISIBLE_MONTHS * 2;
+  const columns = 4 + VISIBLE_MONTHS * 2;
 
   return (
     <Card className="p-5 sm:p-6">
@@ -228,7 +236,10 @@ function Grid({
         <div>
           <h2 className="text-lg font-semibold text-foreground">Monthly grid</h2>
           <p className="text-[13px] text-muted-foreground">
-            Submitted and approved work fills in by itself, from this app, its sibling app and the Leadership Hub. Select a box to change it: Due, Done, More time, then back.
+            Submitted and approved work fills in by itself, from this app, its sibling app and the Leadership Hub.{" "}
+            {tracker.managedIn
+              ? `This is the ${tracker.managedIn}'s list. To change a box, a name or the period work counts for, use AI Training there.`
+              : "Select a box to change it: Due, Done, More time, then back."}
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
@@ -257,6 +268,7 @@ function Grid({
               <th scope="col" rowSpan={2} className="sticky left-0 z-10 min-w-[160px] bg-surface-muted px-3 py-2 text-left font-semibold">Name</th>
               <th scope="col" rowSpan={2} className="px-3 py-2 font-semibold">Done</th>
               <th scope="col" rowSpan={2} className="px-3 py-2 font-semibold">Missing</th>
+              <th scope="col" rowSpan={2} className="px-3 py-2 font-semibold">Late</th>
               {months.map((m) => (
                 <th key={m.key} scope="colgroup" colSpan={2} className={cn("border-l border-border px-3 pt-2 font-semibold whitespace-nowrap text-foreground", m.index === current && "bg-accent-soft")}>
                   {m.label}
@@ -294,34 +306,40 @@ function Grid({
                     <th scope="row" className="sticky left-0 z-10 bg-surface px-3 py-2 text-left text-[13px] font-medium text-foreground">{person.name}</th>
                     <td className="px-3 py-2 font-semibold text-foreground">{totals.done}</td>
                     <td className={cn("px-3 py-2", totals.missing ? "font-semibold text-status-failed" : "text-muted-foreground")}>{totals.missing}</td>
+                    <td className={cn("px-3 py-2", totals.late ? "font-semibold text-foreground" : "text-muted-foreground")}>{totals.late}</td>
                     {months.map((m) =>
                       ([0, 1] as const).map((half) => {
                         const status = statusOf(person, m.key, half, marks, today);
                         const range = half === 0 ? "1st to 15th" : "16th to month end";
                         const fromSubmission = marks.get(markKey(person.id, m.key, half));
+                        const approved = fromSubmission === "approved" || fromSubmission === "approved_late";
+                        const isDone = status === "done" || status === "done_late";
+                        const more = isDone ? (waiting.get(markKey(person.id, m.key, half)) ?? 0) : 0;
+                        const said = `${HALF_STATUS_LABEL[status]}${approved ? " (submission approved)" : ""}${more ? `, ${more} more to review` : ""}`;
+                        const box = (
+                          <Badge tone={TONE[status]} className={cn("w-full min-w-[76px] justify-center", !approved && !tracker.managedIn && "hover:brightness-95", status === "upcoming" && "border-dashed")}>
+                            {isDone ? <Check aria-hidden className="size-3" /> : null}
+                            {status === "upcoming" ? "–" : HALF_STATUS_LABEL[status]}
+                            {more ? <span className="font-semibold">· {more} to review</span> : null}
+                          </Badge>
+                        );
                         return (
                           <td key={`${m.key}-${half}`} className={cn("px-1.5 py-1.5", half === 0 && "border-l border-border", m.index === current && "bg-accent-soft/40")}>
                             {status === "not_started" ? (
                               <span className="text-muted-foreground" title="Before their start date">–</span>
-                            ) : fromSubmission === "approved" ? (
-                              <span role="img" aria-label={`${person.name}, ${m.label}, ${range}: Done (submission approved)`} title="Their AI Training submission was approved" className="block w-full">
-                                <Badge tone="ready" className="w-full min-w-[76px] justify-center">
-                                  <Check aria-hidden className="size-3" />
-                                  Done
-                                </Badge>
+                            ) : approved || tracker.managedIn ? (
+                              <span role="img" aria-label={`${person.name}, ${m.label}, ${range}: ${said}`} title={approved ? "Their AI Training submission was approved" : undefined} className="block w-full">
+                                {box}
                               </span>
                             ) : (
                               <button
                                 type="button"
                                 onClick={() => onMark(person, m.key, half, nextMarkState(fromSubmission))}
-                                aria-label={`${person.name}, ${m.label}, ${range}: ${HALF_STATUS_LABEL[status]}`}
-                                title={status === "submitted" ? "Submitted, waiting for approval" : undefined}
+                                aria-label={`${person.name}, ${m.label}, ${range}: ${said}`}
+                                title={status === "submitted" || status === "submitted_late" ? "Submitted, waiting for approval" : undefined}
                                 className="block w-full rounded-full focus-visible:outline-2 focus-visible:outline-offset-2"
                               >
-                                <Badge tone={TONE[status]} className={cn("w-full min-w-[76px] justify-center hover:brightness-95", status === "upcoming" && "border-dashed")}>
-                                  {status === "done" ? <Check aria-hidden className="size-3" /> : null}
-                                  {status === "upcoming" ? "–" : HALF_STATUS_LABEL[status]}
-                                </Badge>
+                                {box}
                               </button>
                             )}
                           </td>
@@ -338,6 +356,7 @@ function Grid({
 
       <div className="mt-4 flex flex-wrap items-center gap-x-5 gap-y-2 text-[12.5px] text-muted-foreground">
         <span className="flex items-center gap-1.5"><Badge tone="ready"><Check aria-hidden className="size-3" />Done</Badge> submission approved, or marked complete</span>
+        <span className="flex items-center gap-1.5"><Badge tone="ready"><Check aria-hidden className="size-3" />Done (late)</Badge> approved, sent after the half ended</span>
         <span className="flex items-center gap-1.5"><Badge tone="processing">Submitted</Badge> sent, waiting for approval</span>
         <span className="flex items-center gap-1.5"><Badge tone="attention">Due</Badge> this half, not done yet</span>
         <span className="flex items-center gap-1.5"><Badge tone="primary">More time</Badge> asked for an extension</span>
@@ -345,7 +364,8 @@ function Grid({
       </div>
       {unmatched.length ? (
         <p className="mt-3 text-[12.5px] text-muted-foreground">
-          Submitted, but not matched to a name on the roster (add them below, or use the same name they sign in with):{" "}
+          Submitted, but not matched to a name on the roster (
+          {tracker.managedIn ? `someone new is added when the tracker is next opened in the ${tracker.managedIn}` : "add them below, or use the same name they sign in with"}):{" "}
           {unmatched.map((u) => `${u.name} (${u.app})`).join(", ")}.
         </p>
       ) : null}

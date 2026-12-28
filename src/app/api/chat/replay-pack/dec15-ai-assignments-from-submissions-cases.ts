@@ -91,4 +91,28 @@ export const DEC15_AI_ASSIGNMENTS_FROM_SUBMISSIONS_CASES: ReplayCase[] = [
       expect(text, "the new submitter's earlier halves read Missing").toContain("- Juno Castellan (New submitters; started Dec 1, 2026): 0 done, 0 missing");
     },
   },
+  {
+    id: "dec28-ai-assignments-late-work-reads-late",
+    title: "\"who sent their AI assignment late?\": work sent on the 16th for the 1st to 15th reaches the model as Submitted (late), not Missing",
+    report: "Pau, 28 Dec 2026: \"can you check the problem in the AI assignment pls its not syncing i think\" / \"should be done (late)\"",
+    status: "fixed",
+    fixFlags: [FLAG],
+    async run(t) {
+      if (!t.loopOn?.()) return;
+      tracker(t);
+      vi.setSystemTime(new Date("2026-12-28T18:00:00Z"));
+      t.addRows!("ai_training_submissions", [
+        { id: "cccccccc-0000-4000-8000-000000000004", user_name: "Wren", status: "pending", created_at: "2026-12-16T16:00:00Z" },
+      ]);
+      t.as("admin", GLOBAL);
+      const model = loopStandIn((view: LoopView): LoopDecision =>
+        lastResult(view, "read_ai_assignments") ? { text: "Here is the AI assignment tracker." } : { tool: "read_ai_assignments", input: {} },
+      );
+      t.loopModel!(model);
+      await withList(SIGNED_IN, () => t.thread().say("who sent their AI assignment late?"));
+      const output = (model.views.flatMap((view) => view.results.filter((r) => r.tool === "read_ai_assignments")).at(-1)?.output ?? {}) as Record<string, unknown>;
+      const text = String((output.tracker as { untrusted_text?: string } | undefined)?.untrusted_text ?? "");
+      expect(text, "late work did not read late").toMatch(/- Wren \(STC\): .*1 sent late\..*Dec 1–15, 2026: Submitted \(late\)/);
+    },
+  },
 ];

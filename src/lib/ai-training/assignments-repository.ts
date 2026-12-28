@@ -5,6 +5,7 @@ import { getSupabaseAdmin } from "@/lib/supabase/server";
 
 import { MAX_SUBMITTERS, fetchRemoteSubmitters, type Submitter, type SubmitterStatus } from "./assignment-sources";
 import { REVIEW_BRIDGE_APP } from "./review-bridge";
+import { HUB_APP_NAME } from "./sync";
 import { NEW_SUBMITTER_GROUP, TRACKER_START_MONTH, newSubmitters, type AssignmentMark, type AssignmentPerson, type AssignmentSubmission, type AssignmentTracker, type Half, type MarkState } from "./assignments";
 
 /**
@@ -39,20 +40,20 @@ export const SUBMITTERS_SINCE = (() => {
 })();
 
 /**
- * Who sent AI Training work in THIS app since `since` (YYYY-MM-DD): name, review status and when, nothing else. Read by
+ * Who sent AI Training work in THIS app since `since` (YYYY-MM-DD): name, review status, when and the submission's id. Read by
  * the tracker here, and by the sibling app and the Leadership Hub through the review bridge's "submitters".
  */
 export async function listSubmittersSince(since: string): Promise<Submitter[]> {
   const { data, error } = await getSupabaseAdmin()
     .from("ai_training_submissions")
-    .select("user_name, status, created_at")
+    .select("id, user_name, status, created_at")
     .gte("created_at", `${since}T00:00:00Z`)
     .order("created_at", { ascending: true })
     .limit(MAX_SUBMITTERS);
   if (error) fail("read who submitted", error);
-  return ((data ?? []) as { user_name: string | null; status: SubmitterStatus; created_at: string }[])
+  return ((data ?? []) as { id: string; user_name: string | null; status: SubmitterStatus; created_at: string }[])
     .filter((r) => r.user_name && r.created_at)
-    .map((r) => ({ userName: r.user_name!, status: r.status, createdAt: r.created_at }));
+    .map((r) => ({ id: r.id, userName: r.user_name!, status: r.status, createdAt: r.created_at }));
 }
 
 const toSubmission = (row: Submitter, app: string): AssignmentSubmission => ({
@@ -60,12 +61,20 @@ const toSubmission = (row: Submitter, app: string): AssignmentSubmission => ({
   day: businessToday(new Date(row.createdAt)),
   status: row.status === "approved" || row.status === "changes_requested" ? row.status : "pending",
   app,
+  ...(row.id ? { id: row.id } : {}),
 });
+
+/** The Hub keeps the tracker and could not be read. This app's own rows are old, so they are not shown instead. */
+export class TrackerHubUnreachable extends Error {}
 
 /**
  * The roster, the editors' marks, and who submitted in this app, the sibling app and the Leadership Hub (Pau,
  * 15 Dec 2026), which the grid lays over the marks (`trackerMarks`). The other apps are read live; one that cannot be
- * read is named in `unreachable`, never a failed page.
+ * read is named in `unreachable`.
+ *
+ * ONE LIST FOR ALL THREE APPS (Pau, 28 Dec 2026, "its not syncing i think": marks set in one app never reached the
+ * others). When the Hub sends its roster, that roster, its marks and the periods its reviewers chose are shown here, and
+ * changed only there (`managedIn`). A Hub too old to send one, or none connected: this app's own rows, as before.
  */
 export async function loadAssignmentTracker(): Promise<AssignmentTracker> {
   const db = getSupabaseAdmin();
@@ -81,12 +90,27 @@ export async function loadAssignmentTracker(): Promise<AssignmentTracker> {
     ),
     fetchRemoteSubmitters(SUBMITTERS_SINCE),
   ]);
+  const submissions = [...own.rows.map((r) => toSubmission(r, REVIEW_BRIDGE_APP.name)), ...remote.rows.map((r) => toSubmission(r, r.app))];
+  const unreachable = [...(own.failed ? [REVIEW_BRIDGE_APP.name] : []), ...remote.unreachable];
+  if (unreachable.includes(HUB_APP_NAME)) {
+    throw new TrackerHubUnreachable(`The assignment tracker is kept in the ${HUB_APP_NAME}, which could not be reached just now. Try again in a minute.`);
+  }
+  if (remote.roster) {
+    const { people, marks, periods } = remote.roster;
+    return {
+      people,
+      marks,
+      submissions: submissions.map((s) => (s.id && periods[s.id] ? { ...s, period: periods[s.id] } : s)),
+      unreachable,
+      managedIn: HUB_APP_NAME,
+    };
+  }
   if (people.error) fail("read the people", people.error);
   if (marks.error) fail("read the marks", marks.error);
   const toPerson = (r: PersonDb): AssignmentPerson => ({ id: r.id, name: r.name, group: r.group_name, startDate: r.start_date, sortOrder: r.sort_order });
   const tracker: AssignmentTracker = {
-    submissions: [...own.rows.map((r) => toSubmission(r, REVIEW_BRIDGE_APP.name)), ...remote.rows.map((r) => toSubmission(r, r.app))],
-    unreachable: [...(own.failed ? [REVIEW_BRIDGE_APP.name] : []), ...remote.unreachable],
+    submissions,
+    unreachable,
     people: ((people.data ?? []) as PersonDb[]).map(toPerson),
     marks: ((marks.data ?? []) as MarkDb[]).map(
       (r): AssignmentMark => ({ personId: r.person_id, month: r.month, half: (r.half === 1 ? 1 : 0) as Half, state: r.state }),
