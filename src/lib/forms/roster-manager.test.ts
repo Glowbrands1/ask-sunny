@@ -55,7 +55,8 @@ describe("she should though: a DM on a global scope reads the district the roste
 // other two. The districts are named by area now; a DM left on "whole company" must still read the district they run.
 describe("districts named by area keep their DM's forms", () => {
   it("each DM still reads the district they run, though its name is an area", () => {
-    expect(WITH_MANAGER.map((district) => district.name).sort()).toEqual(["Kansas City", "Omaha NE"]);
+    // Changed on purpose (Pau, 29 Dec 2026): St Joseph is a district of its own, run by Madeline Patterson.
+    expect(WITH_MANAGER.map((district) => district.name).sort()).toEqual(["Kansas City", "Omaha NE", "St Joseph"]);
     for (const district of WITH_MANAGER) {
       expect(district.name).not.toContain(",");
       const account = accountFor(district.manager!);
