@@ -59,6 +59,7 @@ export async function listSubmittersSince(since: string): Promise<Submitter[]> {
 const toSubmission = (row: Submitter, app: string): AssignmentSubmission => ({
   name: row.userName,
   day: businessToday(new Date(row.createdAt)),
+  sentAt: row.createdAt,
   status: row.status === "approved" || row.status === "changes_requested" ? row.status : "pending",
   app,
   ...(row.id ? { id: row.id } : {}),
