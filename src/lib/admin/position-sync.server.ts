@@ -3,6 +3,7 @@ import "server-only";
 import { patchUser, DirectoryError, type DirectoryActor } from "@/lib/admin/user-directory";
 import { loadAccessPlan } from "@/lib/employees/woven/access/load";
 import type { AccessPlan } from "@/lib/employees/woven/access/build";
+import { ensureDistrictsLoaded, readPositionHolds } from "@/lib/districts/store";
 import { createNotifications } from "@/lib/notifications/repository";
 import { ADMIN_CONSOLE_ROLES } from "@/lib/permissions";
 import { getSupabaseAdmin } from "@/lib/supabase/server";
@@ -25,6 +26,8 @@ export interface PositionSyncDeps {
   actor(email: string): Promise<DirectoryActor | null>;
   loadPlan(now: Date): Promise<AccessPlan>;
   alsoCovers(appUserIds: readonly string[]): Promise<Map<string, { alsoCoversAreaIds: string[] }>>;
+  /** Accounts whose role and area an admin set by hand: never changed here. Absent: none. */
+  heldAccounts?(): Promise<ReadonlySet<string>>;
   apply(change: PositionChange, actor: DirectoryActor): Promise<void>;
   tellAdmins(changes: readonly PositionChange[]): Promise<void>;
   /** More than the cap would change: one bell to the admin the sync acts as, nobody else. Absent: none. */
@@ -41,7 +44,7 @@ export async function runPositionSync(input: { env?: Record<string, string | und
     const plan = await deps.loadPlan(input.now ?? new Date());
     if (!plan.guard.mutationsAllowed) return { status: "blocked", code: "guards" };
     const linked = plan.rows.filter((r) => r.account?.via === "link").map((r) => r.account!.appUserId);
-    const { changes, skipped } = decidePositionChanges(plan.rows, await deps.alsoCovers(linked));
+    const { changes, skipped } = decidePositionChanges(plan.rows, await deps.alsoCovers(linked), await deps.heldAccounts?.());
     if (changes.length > MAX_CHANGES_PER_RUN) {
       await deps.tellActorHeld?.(changes.length, actor).catch(() => undefined);
       return { status: "blocked", code: "too_many_changes", changes: changes.length };
@@ -127,7 +130,10 @@ async function readActor(email: string): Promise<DirectoryActor | null> {
 export function realPositionSyncDeps(): PositionSyncDeps {
   return {
     actor: readActor,
-    loadPlan: (now) => loadAccessPlan(now),
+    async loadPlan(now) {
+      await ensureDistrictsLoaded();
+      return loadAccessPlan(now);
+    },
     async alsoCovers(ids) {
       const out = new Map<string, { alsoCoversAreaIds: string[] }>();
       for (let i = 0; i < ids.length; i += 200) {
@@ -139,6 +145,7 @@ export function realPositionSyncDeps(): PositionSyncDeps {
       }
       return out;
     },
+    heldAccounts: readPositionHolds,
     async apply(change, actor) {
       await patchUser(change.appUserId, { role: change.to.role, scope: change.to.scope }, actor);
     },

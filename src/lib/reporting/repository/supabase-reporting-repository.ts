@@ -5,6 +5,7 @@ import { createHash } from "node:crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { getSupabaseAdmin } from "@/lib/supabase/server";
+import { loadDistrictsForIngest } from "@/lib/districts/store";
 import type { ParsedReport } from "../types";
 import type { IngestionResult, ReportingRepository, SourceFileRecord } from "./types";
 import { correctedDistrictLabel } from "../district-overrides";
@@ -117,6 +118,7 @@ export class SupabaseReportingRepository implements ReportingRepository {
     report: ParsedReport;
   }): Promise<IngestionResult> {
     const { sourceCode, file, report } = input;
+    await loadDistrictsForIngest();
 
     const begun = await this.client.rpc("begin_report_ingestion", {
       p_source_code: sourceCode,

@@ -11,6 +11,8 @@ import {
 import { PRODUCTION_DISTRICTS, PRODUCTION_REGIONS, PRODUCTION_SALONS } from "@/data/salons";
 import { ACTIVE_BRAND } from "@/lib/brand";
 import { ROLES, ROLE_LABEL, activePermissionMatrix, hasPermission } from "@/lib/permissions";
+import { changeDistricts, districtBoard, type DistrictRequest } from "@/lib/districts/hub.server";
+import { ensureDistrictsLoaded, readPositionHolds, setPositionHold } from "@/lib/districts/store";
 import { ensurePermissionsLoaded } from "@/lib/permissions/store";
 import type { ScopeLevel } from "@/types";
 
@@ -27,7 +29,8 @@ import type { ScopeLevel } from "@/types";
 export type HubUsersRequest = { actor: string[] } & (
   | { action: "list" }
   | { action: "invite"; user: { email: unknown; displayName: unknown; role: unknown; scope: unknown } }
-  | { action: "update"; id: string; changes: { displayName?: unknown; role?: unknown; status?: unknown; scope?: unknown } }
+  | { action: "update"; id: string; changes: { displayName?: unknown; role?: unknown; status?: unknown; scope?: unknown }; followWoven?: boolean }
+  | DistrictRequest
 );
 
 const EMAIL = /^[^\s@]{1,100}@[^\s@]{1,150}$/;
@@ -61,8 +64,19 @@ export function parseHubUsersRequest(raw: unknown): HubUsersRequest | null {
         ...(c.status !== undefined ? { status: c.status } : {}),
         ...(c.scope !== undefined ? { scope: c.scope } : {}),
       },
+      ...(typeof o.followWoven === "boolean" ? { followWoven: o.followWoven } : {}),
     };
   }
+  const short = (value: unknown): value is string => typeof value === "string" && value.length <= 80;
+  const person = o.managerId === null || (typeof o.managerId === "string" && UUID.test(o.managerId));
+  if (o.action === "district_move") {
+    if (!Array.isArray(o.locationIds) || o.locationIds.length > 60 || !o.locationIds.every(short) || !short(o.district) || !short(o.effective) || !person) return null;
+    return { actor, action: "district_move", locationIds: o.locationIds, district: o.district, effective: o.effective, managerId: o.managerId as string | null };
+  }
+  if (o.action === "district_manager") {
+    return short(o.district) && short(o.effective) && person ? { actor, action: "district_manager", district: o.district, effective: o.effective, managerId: o.managerId as string | null } : null;
+  }
+  if (o.action === "district_cancel") return typeof o.id === "string" && UUID.test(o.id) ? { actor, action: "district_cancel", id: o.id } : null;
   return null;
 }
 
@@ -86,12 +100,14 @@ export interface HubUser {
   role: string;
   status: DirectoryUser["status"];
   scope: DirectoryUser["scope"];
+  /** Role and area were set by hand, so Woven's nightly sync leaves them alone. */
+  held?: boolean;
 }
 const forHub = (u: DirectoryUser): HubUser => ({ id: u.id, email: u.email, displayName: u.displayName, role: u.role, status: u.status, scope: u.scope });
 
 /** The acting admin's own account here. Throws when they have none that may manage users. */
 async function actorFrom(emails: readonly string[], users: readonly DirectoryUser[]): Promise<DirectoryActor> {
-  await ensurePermissionsLoaded();
+  await Promise.all([ensurePermissionsLoaded(), ensureDistrictsLoaded()]);
   const mine = users.find(
     (u) => u.status === "active" && emails.includes(u.email.trim().toLowerCase()) && hasPermission(activePermissionMatrix(), u.role, "manage_users"),
   );
@@ -103,15 +119,45 @@ export async function hubUsersForPartner(request: HubUsersRequest, redirectTo: s
   const users = await listUsers();
   const actor = await actorFrom(request.actor, users);
   if (request.action === "list") {
+    const [held, districts] = await Promise.all([readPositionHolds().catch(() => new Set<string>()), districtBoard().catch(() => null)]);
     return {
       app: ACTIVE_BRAND.productName,
       actorId: actor.id,
       roles: ROLES.map((value) => ({ value: value as string, label: ROLE_LABEL[value] })),
       levels: LEVELS,
       areas: areas(),
-      users: users.map(forHub),
+      districts,
+      users: users.map((u) => ({ ...forHub(u), held: held.has(u.id) })),
     };
   }
-  const user = request.action === "invite" ? await inviteUser({ ...request.user, redirectTo }, actor) : await patchUser(request.id, request.changes, actor);
-  return { user: forHub(user) };
+  if (request.action === "invite") return { user: forHub(await inviteUser({ ...request.user, redirectTo }, actor)) };
+  if (request.action !== "update") return { notes: await changeDistricts(request, actor, users) };
+  const before = users.find((u) => u.id === request.id);
+  const hold = await holdFromWoven(request, before, actor);
+  try {
+    return { user: forHub(await patchUser(request.id, request.changes, actor)) };
+  } catch (error) {
+    // Refused, so nothing was set by hand.
+    if (hold === "added") await setPositionHold(request.id, false, actor.email).catch(() => undefined);
+    throw error;
+  }
+}
+
+/**
+ * A role or area changed here is set by hand: the nightly Woven position sync then leaves both alone, until the admin
+ * lets Woven update them again. A termination in Woven still turns the account off.
+ */
+async function holdFromWoven(request: Extract<HubUsersRequest, { action: "update" }>, before: DirectoryUser | undefined, actor: DirectoryActor): Promise<"added" | null> {
+  const { role, scope } = request.changes;
+  if (!before || (role === undefined && scope === undefined && request.followWoven === undefined)) return null;
+  const held = (await readPositionHolds()).has(before.id);
+  const area = (value: unknown) => {
+    const s = record(value);
+    return JSON.stringify([s?.level, s?.primaryAreaId ?? null, Array.isArray(s?.alsoCoversAreaIds) ? [...s.alsoCoversAreaIds].map(String).sort() : []]);
+  };
+  const changed = (role !== undefined && role !== before.role) || (scope !== undefined && area(scope) !== area(before.scope));
+  const want = request.followWoven === undefined ? held || changed : !request.followWoven;
+  if (want === held) return null;
+  await setPositionHold(before.id, want, actor.email);
+  return want ? "added" : null;
 }

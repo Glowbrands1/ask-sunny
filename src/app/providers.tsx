@@ -3,6 +3,8 @@
 import type { ReactNode } from "react";
 
 import { TooltipProvider } from "@/components/ui/overlays";
+import type { DistrictState } from "@/lib/districts/changes";
+import { DistrictsProvider } from "@/lib/districts/provider";
 import type { PermissionOverrides } from "@/lib/permissions";
 import type { AuthenticatedSession } from "@/lib/session/authenticated-user";
 import { SessionProvider } from "@/lib/session/session-context";
@@ -25,23 +27,28 @@ export function Providers({
   session = null,
   productionAuth = false,
   initialPermissionOverrides,
+  districts = null,
 }: {
   children: ReactNode;
+  /** The districts set on the Leadership Hub's People page; null for the checked-in ones. */
+  districts?: DistrictState | null;
   initialPermissionOverrides?: PermissionOverrides;
   session?: AuthenticatedSession | null;
   productionAuth?: boolean;
 }) {
   return (
-    <AppStoreProvider>
-      <SessionProvider
-        session={session}
-        productionAuth={productionAuth}
-        initialPermissionOverrides={initialPermissionOverrides}
-      >
-        <TooltipProvider delayDuration={220} skipDelayDuration={400}>
-          {children}
-        </TooltipProvider>
-      </SessionProvider>
-    </AppStoreProvider>
+    <DistrictsProvider state={districts}>
+      <AppStoreProvider>
+        <SessionProvider
+          session={session}
+          productionAuth={productionAuth}
+          initialPermissionOverrides={initialPermissionOverrides}
+        >
+          <TooltipProvider delayDuration={220} skipDelayDuration={400}>
+            {children}
+          </TooltipProvider>
+        </SessionProvider>
+      </AppStoreProvider>
+    </DistrictsProvider>
   );
 }

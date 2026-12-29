@@ -9,6 +9,7 @@ import type { ParsedSpaWellnessReport, ParsedSpaWellnessWindow } from "../spa-we
 import { ingestionFingerprint, REPORTING_BUCKET } from "./supabase-reporting-repository";
 import { safeFailureReason } from "./supabase-reporting-repository";
 import type { IngestionResult, SourceFileRecord } from "./types";
+import { loadDistrictsForIngest } from "@/lib/districts/store";
 import { correctedDistrictLabel, correctedDistrictLabelByStoreName, renamedDistrictLabel } from "../district-overrides";
 
 /**
@@ -311,6 +312,7 @@ export class SupabaseBedSpaRepository {
     file: SourceFileRecord;
     report: ParsedSpaWellnessReport;
   }): Promise<BedSpaIngestionResult[]> {
+    await loadDistrictsForIngest();
     const results: BedSpaIngestionResult[] = [];
     for (const window of input.report.windows) {
       results.push(
@@ -339,6 +341,7 @@ export class SupabaseBedSpaRepository {
     file: SourceFileRecord;
     report: ParsedSpaEngagementReport;
   }): Promise<BedSpaIngestionResult> {
+    await loadDistrictsForIngest();
     return this.run({
       sourceCode: input.sourceCode ?? "spa_engagement_email",
       file: input.file,

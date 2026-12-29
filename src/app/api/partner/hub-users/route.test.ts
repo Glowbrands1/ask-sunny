@@ -11,10 +11,16 @@ type Row = { id: string; email: string; displayName: string; role: string; statu
 const GLOBAL = { level: "global", primaryAreaId: null, alsoCoversAreaIds: [] };
 const ADMIN = "10000000-0000-4000-8000-000000000001";
 const MANAGER = "10000000-0000-4000-8000-000000000002";
-const db = vi.hoisted(() => ({ users: [] as Row[], invited: [] as unknown[][], patched: [] as unknown[][], fail: null as Error | null }));
+const db = vi.hoisted(() => ({ users: [] as Row[], invited: [] as unknown[][], patched: [] as unknown[][], fail: null as Error | null, held: new Set<string>() }));
 
 vi.mock("server-only", () => ({}));
 vi.mock("@/lib/permissions/store", () => ({ ensurePermissionsLoaded: async () => undefined }));
+vi.mock("@/lib/districts/store", () => ({
+  ensureDistrictsLoaded: async () => undefined,
+  readPositionHolds: async () => new Set(db.held),
+  setPositionHold: async (id: string, held: boolean) => void (held ? db.held.add(id) : db.held.delete(id)),
+  reloadDistricts: async () => null,
+}));
 vi.mock("@/lib/admin/user-directory", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/admin/user-directory")>()),
   listUsers: async () => db.users,
@@ -56,6 +62,7 @@ beforeEach(() => {
   db.fail = null;
   db.invited = [];
   db.patched = [];
+  db.held = new Set();
   db.users = [
     { id: ADMIN, email: "ada.admin@example.com", displayName: "Ada Admin", role: "admin", status: "active", scope: GLOBAL },
     { id: MANAGER, email: "mo.manager@example.com", displayName: "Mo Manager", role: "district_manager", status: "active", scope: GLOBAL },
@@ -128,5 +135,31 @@ describe("what it does", () => {
 
   it("refuses a body it cannot read", async () => {
     for (const body of [{}, { actor: [], action: "list" }, { actor, action: "delete" }, { actor, action: "update", id: "1", changes: {} }, { actor, action: "invite" }]) expect((await post(body)).status).toBe(400);
+  });
+
+  it("a role or area set here is kept from Woven until the admin lets Woven update it again", async () => {
+    const change = (changes: object, followWoven?: boolean) => post({ actor, action: "update", id: MANAGER, changes, ...(followWoven === undefined ? {} : { followWoven }) });
+    await change({ displayName: "Mo Manager", role: "district_manager", scope: GLOBAL });
+    expect(db.held.size).toBe(0);
+    await change({ role: "regional_manager" });
+    expect(db.held).toEqual(new Set([MANAGER]));
+    const listed = await (await post({ actor, action: "list" })).json();
+    expect(listed.users.map((u: { held: boolean }) => u.held)).toEqual([false, true]);
+    await change({ displayName: "Mo Manager" });
+    expect(db.held.size).toBe(1);
+    await change({ role: "regional_manager" }, true);
+    expect(db.held.size).toBe(0);
+    // A refused change holds nothing.
+    db.fail = new DirectoryError("last_admin", "This is the last active administrator.", 409);
+    await change({ role: "employee" });
+    expect(db.held.size).toBe(0);
+  });
+
+  it("says when districts are not set up here, and refuses a badly formed change", async () => {
+    expect((await (await post({ actor, action: "list" })).json()).districts).toBeNull();
+    const res = await post({ actor, action: "district_cancel", id: MANAGER });
+    expect(res.status).toBe(409);
+    expect((await post({ actor, action: "district_move", locationIds: "loc-1", district: "X", effective: "2027-01-01", managerId: null })).status).toBe(400);
+    expect((await post({ actor: ["mo.manager@example.com"], action: "district_cancel", id: MANAGER })).status).toBe(403);
   });
 });

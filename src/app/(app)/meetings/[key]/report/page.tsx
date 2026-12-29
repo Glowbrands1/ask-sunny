@@ -213,7 +213,7 @@ async function Report({ meetingKey: key, mine }: { meetingKey: string; mine: Awa
   const seats = seatTree(doc.seats);
   const issues = issuesSection(doc.issues, recaps, roster);
   // A salon scorecard (the STC SD L10s) prints one table per salon, as the meeting page shows it (Pau, 7 Dec 2026).
-  const metrics = metricsSection(doc, 13, isStcSd(key) ? salonsFor(key).map((s) => s.name) : undefined);
+  const metrics = metricsSection(doc, 13, isStcSd(key) ? salonsFor(key, doc.scorecard).map((s) => s.name) : undefined);
   const recapLines = recapsSection(recaps);
   const pct = goals.total ? Math.round((goals.done / goals.total) * 100) : 0;
 

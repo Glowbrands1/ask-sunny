@@ -6,6 +6,7 @@ import {
   canAccessAdminConsole,
   hasPermission,
 } from "@/lib/permissions";
+import { ensureDistrictsLoaded } from "@/lib/districts/store";
 import { ensurePermissionsLoaded } from "@/lib/permissions/store";
 import type { Permission } from "@/types";
 import { getAuthProvider } from "./index";
@@ -115,7 +116,7 @@ export async function authorizeRequest(
   const context = await authenticateForPermission(request, permission);
 
   /* 4. Permission. The saved matrix is loaded first (cached ten seconds), so every synchronous check after this runs on it. */
-  await ensurePermissionsLoaded();
+  await Promise.all([ensurePermissionsLoaded(), ensureDistrictsLoaded()]);
   if (!hasPermission(activePermissionMatrix(), context.identity.role, permission)) {
     throw new AuthError(
       "forbidden",
@@ -134,7 +135,7 @@ export async function authorizeRequest(
  */
 export async function authenticateRequest(request: Request): Promise<AuthorizedContext> {
   const context = await authenticateForPermission(request, "ask_questions");
-  await ensurePermissionsLoaded();
+  await Promise.all([ensurePermissionsLoaded(), ensureDistrictsLoaded()]);
   return context;
 }
 

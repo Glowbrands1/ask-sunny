@@ -4,7 +4,8 @@ import { businessToday } from "@/lib/business-date";
 import { getSupabaseAdmin } from "@/lib/supabase/server";
 import { canAccessAdminConsole } from "@/lib/permissions";
 import { authorizedSalonIds } from "./location-scope";
-import { DISTRICT_MOVES } from "@/data/district-moves";
+import { formerManagers } from "@/lib/districts/roster";
+import { ensureDistrictsLoaded } from "@/lib/districts/store";
 import { rosterScopeForManager, salonsHandedOver } from "./roster-manager";
 import type { AccessScope, Role } from "@/types";
 
@@ -226,6 +227,7 @@ async function visibilityWith(identity: VisibilityIdentity, failures: Failures):
    * further location they are assigned to.
    */
   const { scope } = identity;
+  await ensureDistrictsLoaded();
   const account = await managerAccount(identity, failures);
   const assigned =
     scope && scope.level !== "global" ? authorizedSalonIds(scope) : rosterAreaSalons(identity, account);
@@ -241,7 +243,7 @@ async function visibilityWith(identity: VisibilityIdentity, failures: Failures):
       ? []
       : account
         ? salonsHandedOver(identity.role, account.email, account.displayName, businessToday())
-        : DISTRICT_MOVES.filter((move) => move.formerManager).map((move) => `loc-${move.salonNumber}`),
+        : formerManagers(businessToday()).map((entry) => entry.locationId),
   );
   const fromWoven = [...(woven?.primarySalon ? [woven.primarySalon] : []), ...affiliated].filter((id) => !handedOver.has(id));
   const salons = [...new Set([...assigned, ...fromWoven])];
