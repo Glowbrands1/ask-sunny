@@ -4,7 +4,7 @@
  *
  * Each saved change has a first day. It applies from that day on and never to anything earlier (the 28 Dec 2026 meeting:
  * "only data moving forward"). The checked-in roster is the starting point; the changes are replayed on it in date order.
- * Woven is never written to. Pure, and the same file in Ask Sunny and Ask Bubbles.
+ * Woven is never written to. Pure, and the same file in both sibling apps.
  */
 export interface DistrictChange {
   readonly id: string;
