@@ -74,7 +74,8 @@ export class TrackerHubUnreachable extends Error {}
  *
  * ONE LIST FOR ALL THREE APPS (Pau, 28 Dec 2026, "its not syncing i think": marks set in one app never reached the
  * others). When the Hub sends its roster, that roster, its marks and the periods its reviewers chose are shown here, and
- * changed only there (`managedIn`). A Hub too old to send one, or none connected: this app's own rows, as before.
+ * changed only there (`managedIn`). A Hub too old to send one, or none connected: this app's own rows, read-only too since
+ * 29 Dec 2026 (one place to change the tracker, with its confirmation and history).
  */
 export async function loadAssignmentTracker(): Promise<AssignmentTracker> {
   const db = getSupabaseAdmin();
@@ -113,7 +114,7 @@ export async function loadAssignmentTracker(): Promise<AssignmentTracker> {
     unreachable,
     people: ((people.data ?? []) as PersonDb[]).map(toPerson),
     marks: ((marks.data ?? []) as MarkDb[]).map(
-      (r): AssignmentMark => ({ personId: r.person_id, month: r.month, half: (r.half === 1 ? 1 : 0) as Half, state: r.state }),
+      (r): AssignmentMark => ({ personId: r.person_id, period: { month: r.month, half: (r.half === 1 ? 1 : 0) as Half }, state: r.state }),
     ),
   };
   // Pau, 15 Dec 2026: "if new person submits, add them there". Someone who submitted in any app and is not on the
@@ -132,46 +133,4 @@ export async function loadAssignmentTracker(): Promise<AssignmentTracker> {
     return tracker;
   }
   return { ...tracker, people: [...tracker.people, ...((added ?? []) as PersonDb[]).map(toPerson)] };
-}
-
-export async function addAssignmentPeople(input: {
-  names: readonly string[];
-  group: string | null;
-  startDate: string | null;
-  by: string;
-}): Promise<void> {
-  if (!input.names.length) return;
-  const { error } = await getSupabaseAdmin()
-    .from("ai_assignment_people")
-    .insert(input.names.map((name) => ({ name, group_name: input.group, start_date: input.startDate, created_by: input.by })));
-  if (error) fail("add the people", error);
-}
-
-/** Removes the person; their marks go with them (on delete cascade). */
-export async function removeAssignmentPerson(id: string): Promise<void> {
-  const db = getSupabaseAdmin();
-  const marks = await db.from("ai_assignment_marks").delete().eq("person_id", id);
-  if (marks.error) fail("clear the person's marks", marks.error);
-  const { error } = await db.from("ai_assignment_people").delete().eq("id", id);
-  if (error) fail("remove the person", error);
-}
-
-/** Sets a half's mark; `null` clears it (the half reads Due or Missing again). */
-export async function setAssignmentMark(input: { personId: string; month: string; half: Half; state: MarkState | null; by: string }): Promise<void> {
-  const db = getSupabaseAdmin();
-  if (input.state === null) {
-    const { error } = await db
-      .from("ai_assignment_marks")
-      .delete()
-      .eq("person_id", input.personId)
-      .eq("month", input.month)
-      .eq("half", input.half);
-    if (error) fail("clear the mark", error);
-    return;
-  }
-  const { error } = await db.from("ai_assignment_marks").upsert(
-    { person_id: input.personId, month: input.month, half: input.half, state: input.state, marked_by: input.by, marked_at: new Date().toISOString() },
-    { onConflict: "person_id,month,half" },
-  );
-  if (error) fail("save the mark", error);
 }

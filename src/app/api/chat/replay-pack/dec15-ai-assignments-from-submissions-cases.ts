@@ -26,6 +26,13 @@ function tracker(t: ReplayContext): void {
     { id: "bbbbbbbb-0000-4000-8000-000000000002", name: "Oskar Penhallow", group_name: "STC", start_date: null, sort_order: null },
     { id: "bbbbbbbb-0000-4000-8000-000000000003", name: "Tilda Marsh", group_name: "Support staff", start_date: null, sort_order: null },
   ]);
+  // Their earlier halves are done, so December's work counts for December (AI Training reviewer, 29 Dec 2026: a missed half is filled first).
+  t.addRows!(
+    "ai_assignment_marks",
+    ["1", "2", "3"].flatMap((n) =>
+      ["2026-10", "2026-11"].flatMap((month) => [0, 1].map((half) => ({ person_id: `bbbbbbbb-0000-4000-8000-00000000000${n}`, month, half, state: "done" }))),
+    ),
+  );
   t.addRows!("ai_training_submissions", [
     { id: "cccccccc-0000-4000-8000-000000000001", user_name: "Oskar Penhallow", status: "approved", created_at: "2026-12-04T16:00:00Z" },
     { id: "cccccccc-0000-4000-8000-000000000002", user_name: "Tilda R. Marsh", status: "pending", created_at: "2026-12-10T16:00:00Z" },
@@ -93,7 +100,7 @@ export const DEC15_AI_ASSIGNMENTS_FROM_SUBMISSIONS_CASES: ReplayCase[] = [
   },
   {
     id: "dec28-ai-assignments-late-work-reads-late",
-    title: "\"who sent their AI assignment late?\": work sent on the 16th for the 1st to 15th reaches the model as Submitted (late), not Missing",
+    title: "\"who sent their AI assignment late?\": work sent on the 16th for the 1st to 15th reaches the model as Submitted, late, not Missing",
     report: "Pau, 28 Dec 2026: \"can you check the problem in the AI assignment pls its not syncing i think\" / \"should be done (late)\"",
     status: "fixed",
     fixFlags: [FLAG],
@@ -112,7 +119,33 @@ export const DEC15_AI_ASSIGNMENTS_FROM_SUBMISSIONS_CASES: ReplayCase[] = [
       await withList(SIGNED_IN, () => t.thread().say("who sent their AI assignment late?"));
       const output = (model.views.flatMap((view) => view.results.filter((r) => r.tool === "read_ai_assignments")).at(-1)?.output ?? {}) as Record<string, unknown>;
       const text = String((output.tracker as { untrusted_text?: string } | undefined)?.untrusted_text ?? "");
-      expect(text, "late work did not read late").toMatch(/- Wren \(STC\): .*1 sent late\..*Dec 1–15, 2026: Submitted \(late\)/);
+      expect(text, "late work did not read late").toMatch(/- Wren \(STC\): .*1 late, .*Dec 1–15, 2026: Submitted, late \(sent Dec 16, 2026\)/);
+    },
+  },
+  {
+    id: "dec29-ai-assignments-missed-half-filled-first-and-done-late",
+    title: "\"who still owes their AI assignment?\": work sent on the 16th fills the missed 1st to 15th as Done, late, and the 16th to 31st is still owed",
+    report:
+      "AI Training reviewer, 29 Dec 2026: \"It shows Done, but they still owe it. The work they submitted Dec 16 was for Dec 1–15.\" / \"If they have a missed half, their next submission fills that one first.\" / \"it should count as Done but be clearly flagged, with the date submitted\"",
+    status: "fixed",
+    fixFlags: [FLAG],
+    async run(t) {
+      if (!t.loopOn?.()) return;
+      tracker(t);
+      vi.setSystemTime(new Date("2026-12-29T18:00:00Z"));
+      t.addRows!("ai_training_submissions", [
+        { id: "cccccccc-0000-4000-8000-000000000005", user_name: "Wren", status: "approved", created_at: "2026-12-16T16:00:00Z" },
+      ]);
+      t.as("admin", GLOBAL);
+      const model = loopStandIn((view: LoopView): LoopDecision =>
+        lastResult(view, "read_ai_assignments") ? { text: "Here is the AI assignment tracker." } : { tool: "read_ai_assignments", input: {} },
+      );
+      t.loopModel!(model);
+      await withList(SIGNED_IN, () => t.thread().say("who still owes their AI assignment?"));
+      const output = (model.views.flatMap((view) => view.results.filter((r) => r.tool === "read_ai_assignments")).at(-1)?.output ?? {}) as Record<string, unknown>;
+      const text = String((output.tracker as { untrusted_text?: string } | undefined)?.untrusted_text ?? "");
+      expect(text, "late work did not fill the missed half").toMatch(/- Wren \(STC\): 5 done, 0 missing, 1 late, 0 extended\..*Dec 1–15, 2026: Done, late \(sent Dec 16, 2026\)/);
+      expect(text, "the half still owed did not read due").toMatch(/Still due this half: .*Wren/);
     },
   },
 ];

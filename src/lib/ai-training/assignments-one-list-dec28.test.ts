@@ -19,7 +19,7 @@ vi.mock("@/lib/supabase/server", () => ({
 }));
 
 const { TrackerHubUnreachable, loadAssignmentTracker } = await import("./assignments-repository");
-const { statusOf, trackerMarks } = await import("./assignments");
+const { statusOf, trackerBoxes } = await import("./assignments");
 
 const hub = (body: unknown, status = 200) =>
   vi.stubGlobal("fetch", vi.fn(async () => ({ ok: status === 200, status, json: async () => body })));
@@ -48,14 +48,14 @@ describe("one tracker for all three apps", () => {
       submitters: [],
       roster: {
         people: [{ id: "h1", name: "Wren", group: null, startDate: null, sortOrder: null }],
-        marks: [{ personId: "h1", month: "2026-11", half: 1, state: "done" }],
-        periods: [{ submissionId: ID, month: "2026-12", half: 0 }],
+        marks: [{ personId: "h1", period: { month: "2026-11", half: 1 }, state: "done" }],
+        periods: [{ submissionId: ID, period: { month: "2026-12", half: 0 } }],
       },
     });
     const tracker = await loadAssignmentTracker();
     expect(tracker.managedIn).toBe("Leadership Hub");
-    const boxes = trackerMarks(tracker);
-    const at = (month: string, half: 0 | 1) => statusOf(tracker.people[0]!, month, half, boxes, "2026-12-28");
+    const boxes = trackerBoxes(tracker);
+    const at = (month: string, half: 0 | 1) => statusOf(tracker.people[0]!, { month, half }, boxes, "2026-12-28");
     expect([at("2026-11", 1), at("2026-12", 0), at("2026-12", 1)]).toEqual(["done", "done_late", "due"]);
     expect(insert).not.toHaveBeenCalled();
   });

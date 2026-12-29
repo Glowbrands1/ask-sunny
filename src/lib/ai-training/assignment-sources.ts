@@ -1,4 +1,4 @@
-import type { AssignmentMark, AssignmentPeriod, AssignmentPerson } from "./assignments";
+import { weekOf, type AssignmentMark, type AssignmentPeriod, type AssignmentPerson, type Extension } from "./assignments";
 import { REVIEW_BRIDGE_PATH, hubBaseUrl, reviewBridgeKey } from "./review-bridge";
 import { HUB_APP_NAME } from "./sync";
 
@@ -70,6 +70,7 @@ const STATUSES: readonly SubmitterStatus[] = ["pending", "approved", "changes_re
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const MONTH = /^20[0-9]{2}-(0[1-9]|1[0-2])$/;
+const DAY = /^20[0-9]{2}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$/;
 
 /** The Hub's roster, marks and the periods its reviewers chose (by submission id). */
 export interface HubRoster {
@@ -83,8 +84,18 @@ export function readRoster(body: unknown): HubRoster | null {
   const roster = (body as { roster?: Record<string, unknown> } | null)?.roster;
   if (!roster || !Array.isArray(roster.people) || !Array.isArray(roster.marks) || !Array.isArray(roster.periods)) return null;
   const rows = (list: unknown[]) => list.filter((r): r is Record<string, unknown> => !!r && typeof r === "object");
-  const period = (r: Record<string, unknown>): AssignmentPeriod | null =>
-    typeof r.month === "string" && MONTH.test(r.month) && (r.half === 0 || r.half === 1) ? { month: r.month, half: r.half } : null;
+  const day = (v: unknown): string | null => (typeof v === "string" && DAY.test(v) ? v : null);
+  const period = (raw: unknown): AssignmentPeriod | null => {
+    const p = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
+    const week = day(p.week);
+    if (week) return weekOf(week) === week ? { week } : null;
+    return typeof p.month === "string" && MONTH.test(p.month) && (p.half === 0 || p.half === 1) ? { month: p.month, half: p.half } : null;
+  };
+  const extension = (raw: unknown): { extension?: Extension } => {
+    if (!raw || typeof raw !== "object") return {};
+    const e = raw as Record<string, unknown>;
+    return { extension: { requestedOn: day(e.requestedOn), dueOn: day(e.dueOn), approvedBy: typeof e.approvedBy === "string" ? e.approvedBy : null } };
+  };
   return {
     people: rows(roster.people).flatMap((r) =>
       typeof r.id === "string" && typeof r.name === "string" && r.name.trim()
@@ -94,16 +105,17 @@ export function readRoster(body: unknown): HubRoster | null {
             group: typeof r.group === "string" ? r.group : null,
             startDate: typeof r.startDate === "string" ? r.startDate : null,
             sortOrder: typeof r.sortOrder === "number" ? r.sortOrder : null,
+            cadence: r.cadence === "week" ? "week" : "half",
           }]
         : [],
     ),
     marks: rows(roster.marks).flatMap((r) => {
-      const p = period(r);
-      return p && typeof r.personId === "string" && (r.state === "done" || r.state === "extended") ? [{ personId: r.personId, ...p, state: r.state }] : [];
+      const p = period(r.period);
+      return p && typeof r.personId === "string" && (r.state === "done" || r.state === "extended") ? [{ personId: r.personId, period: p, state: r.state, ...extension(r.extension) }] : [];
     }),
     periods: Object.fromEntries(
       rows(roster.periods).flatMap((r) => {
-        const p = period(r);
+        const p = period(r.period);
         return p && typeof r.submissionId === "string" ? [[r.submissionId, p] as const] : [];
       }),
     ),
