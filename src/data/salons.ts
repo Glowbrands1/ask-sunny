@@ -134,7 +134,7 @@ const PATTERSON = "Patterson, Madeline";
 const NE_CENTRAL = "NE Central";
 const OMAHA_NE = "Omaha NE";
 const KANSAS_CITY = "Kansas City";
-/** St Joseph has no DM from January 2027; the region covers it (src/data/district-moves.ts). */
+/** St Joseph is Madeline Patterson's own from January 2027 (src/data/district-moves.ts). */
 const ST_JOSEPH = "St Joseph";
 
 const DIST_NE_CENTRAL = "dist-ne-central";
@@ -190,7 +190,7 @@ export const PRODUCTION_DISTRICTS: readonly ProductionDistrict[] = [
   { id: DIST_OMAHA_NE, name: OMAHA_NE, manager: "Cotton, Sarah", regionId: REGION_PATTERSON },
   { id: DIST_NE_CENTRAL, name: NE_CENTRAL, regionId: REGION_PATTERSON },
   { id: DIST_KANSAS_CITY, name: KANSAS_CITY, manager: "Harrison, Shelley", regionId: REGION_PATTERSON },
-  { id: DIST_ST_JOSEPH, name: ST_JOSEPH, regionId: REGION_PATTERSON },
+  { id: DIST_ST_JOSEPH, name: ST_JOSEPH, manager: PATTERSON, regionId: REGION_PATTERSON },
 ];
 
 export const PRODUCTION_REGIONS: readonly ProductionArea[] = [

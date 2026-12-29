@@ -27,7 +27,7 @@ export interface DistrictMove {
 
 export const DISTRICT_MOVES: readonly DistrictMove[] = [
   // Madeline, 28 Dec 2026: "Sarah Cotton is no longer overseeing St Joseph in her district and needs the 3 Lincoln
-  // stores added to her district." St Joseph has no DM; Madeline covers it, so it is a district of its own and is
+  // stores added to her district." Pau, 29 Dec 2026: St Joseph goes to Madeline Patterson, so it is a district of its own and is
   // counted under no other DM.
   { salonNumber: "0495", storeName: "MO St Joseph", from: "Omaha NE", to: "St Joseph", effective: "2027-01-01", formerManager: "Cotton, Sarah" },
   { salonNumber: "0310", storeName: "NE Lincoln 27th Street", from: "NE Central", to: "Omaha NE", effective: "2027-01-01" },
