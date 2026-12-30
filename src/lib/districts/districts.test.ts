@@ -48,6 +48,7 @@ vi.mock("@/lib/supabase/server", () => ({
 
 const { PRODUCTION_DISTRICTS, PRODUCTION_SALONS, salonByNumber } = await import("@/data/salons");
 const { changeDistricts, districtBoard } = await import("./hub.server");
+const { isManager } = await import("./changes");
 const { ensureDistrictsLoaded, loadDistrictsForIngest, __resetDistrictStore } = await import("./store");
 const { correctedDistrictLabel, correctedDistrictLabelByStoreName } = await import("@/lib/reporting/district-overrides");
 const { salonsFor } = await import("@/features/l10/lib/config");
@@ -106,6 +107,10 @@ describe("Assign and change their district", () => {
     expect(correctedDistrictLabel("0307", "NE Central", "2027-03-07")).toBe("Omaha NE");
     expect(correctedDistrictLabelByStoreName("NE Grand Island", "NE Central", "2027-03-31")).toBe("Omaha NE");
     expect(correctedDistrictLabel("0309", "NE Central", "2027-03-31")).toBe("NE Central");
+    // Moved in March then April; with March cancelled, February is still the district it was really in.
+    await move(["loc-0307"], "Kansas City", "2027-04-01");
+    await changeDistricts({ action: "district_cancel", id: "c1" }, ACTOR, USERS);
+    expect(["2027-02-28", "2027-03-31", "2027-04-30"].map((end) => correctedDistrictLabel("0307", "x", end))).toEqual(["NE Central", "NE Central", "Kansas City"]);
     // A salon whose earlier move is in the code keeps that history too.
     await move(["loc-0495"], "Kansas City");
     expect(["2026-12-31", "2027-01-31", "2027-03-31"].map((end) => correctedDistrictLabel("0495", "x", end))).toEqual(["Omaha NE", "St Joseph", "Kansas City"]);
@@ -186,5 +191,21 @@ describe("override what is not right in Woven", () => {
     const { changes, skipped } = decidePositionChanges([row("hand"), row("other")], new Map(), new Set(["hand"]));
     expect(changes.map((c) => c.appUserId)).toEqual(["other"]);
     expect(skipped).toEqual([{ appUserId: "hand", reason: "set_by_hand" }]);
+  });
+});
+
+describe("who a district's manager is", () => {
+  it("whole names only: a name inside another name is someone else", () => {
+    expect(isManager("Smith, Ann", "joann.smithson@example.com", "Joann Smithson")).toBe(false);
+    expect(isManager("Smith, Ann", "x@example.com", "Annette Smith")).toBe(false);
+    for (const [email, name] of [["Ann.Smith@example.com", "Ann"], ["annsmith@example.com", null], ["x@example.com", "Ann Lee Smith"], ["ann.smith2@example.com", null]] as const) expect(isManager("Smith, Ann", email, name)).toBe(true);
+    expect(isManager("O'Neil-Ray, Ann", "x@example.com", "Ann ONeil Ray")).toBe(true);
+  });
+
+  it("two accounts with one name: neither is given the district", async () => {
+    const twice = [...USERS, user("quill2", "Quill Marlowe")];
+    const district = "NE Central";
+    await expect(changeDistricts({ action: "district_manager", district, managerId: "quill", effective: db.today }, ACTOR, twice)).rejects.toThrow("also named Quill Marlowe");
+    expect(db.rows).toEqual([]);
   });
 });

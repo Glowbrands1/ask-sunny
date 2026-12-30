@@ -80,11 +80,18 @@ export function savedDistrictOn(changes: readonly DistrictChange[], locationId: 
   return inOrder(changes).filter((c) => c.kind === "move" && c.locationId === locationId && c.effective <= day).at(-1)?.district ?? null;
 }
 
-/** Whether this account is the person named `"Last, First"`: its email name or display name holds both names. */
+const wordsOf = (value: string | null | undefined): string[] => (value ?? "").toLowerCase().replace(/['’]/g, "").split(/[^a-z]+/).filter(Boolean);
+
+/**
+ * Whether this account is the person named `"Last, First"`: its email name or display name has both names as whole words,
+ * so "Ann Smith" is not "Joann Smithson". An email with no separator counts when it is exactly the two names.
+ */
 export function isManager(manager: string | null | undefined, email: string | null, displayName: string | null): boolean {
-  const [last, first] = (manager ?? "").split(",").map((part) => letters(part));
-  if (!first || !last) return false;
-  return [letters(email?.split("@")[0]), letters(displayName)].some((text) => text.includes(first) && text.includes(last));
+  const [last, first] = (manager ?? "").split(",").map(wordsOf);
+  if (!first?.length || !last?.length) return false;
+  const mailbox = email?.split("@")[0];
+  if ([[...first, ...last], [...last, ...first]].some((name) => name.join("") === letters(mailbox))) return true;
+  return [wordsOf(mailbox), wordsOf(displayName)].some((words) => [...first, ...last].every((word) => words.includes(word)));
 }
 
 /** `"Quill Marlowe"` → `"Marlowe, Quill"`. Null when there is no first and last name. */

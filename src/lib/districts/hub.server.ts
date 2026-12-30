@@ -115,5 +115,7 @@ function managerFor(id: string | null, users: readonly DirectoryUser[]): { name:
   if (!user) throw refuse("That person has no working account here.");
   const name = managerNameOf(user.displayName);
   if (!name) throw refuse(`${user.displayName} needs a first and last name on their account before they can run a district.`);
+  // A district is run by a name, so a second account with it would see the district's forms too.
+  if (users.some((u) => u.id !== id && u.status !== "disabled" && isManager(name, u.email, u.displayName))) throw refuse(`Another account here is also named ${spokenName(name)}. Change one of the names first.`);
   return { name, user };
 }

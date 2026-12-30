@@ -153,6 +153,10 @@ describe("what it does", () => {
     db.fail = new DirectoryError("last_admin", "This is the last active administrator.", 409);
     await change({ role: "employee" });
     expect(db.held.size).toBe(0);
+    // And one that would have let Woven update them again leaves them kept from Woven.
+    db.held.add(MANAGER);
+    await change({ role: "employee" }, true);
+    expect(db.held).toEqual(new Set([MANAGER]));
   });
 
   it("says when districts are not set up here, and refuses a badly formed change", async () => {

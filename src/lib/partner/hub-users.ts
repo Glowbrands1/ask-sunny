@@ -137,8 +137,8 @@ export async function hubUsersForPartner(request: HubUsersRequest, redirectTo: s
   try {
     return { user: forHub(await patchUser(request.id, request.changes, actor)) };
   } catch (error) {
-    // Refused, so nothing was set by hand.
-    if (hold === "added") await setPositionHold(request.id, false, actor.email).catch(() => undefined);
+    // Refused, so the account is kept from Woven, or not, exactly as before.
+    if (hold) await setPositionHold(request.id, hold === "removed", actor.email).catch(() => undefined);
     throw error;
   }
 }
@@ -147,7 +147,7 @@ export async function hubUsersForPartner(request: HubUsersRequest, redirectTo: s
  * A role or area changed here is set by hand: the nightly Woven position sync then leaves both alone, until the admin
  * lets Woven update them again. A termination in Woven still turns the account off.
  */
-async function holdFromWoven(request: Extract<HubUsersRequest, { action: "update" }>, before: DirectoryUser | undefined, actor: DirectoryActor): Promise<"added" | null> {
+async function holdFromWoven(request: Extract<HubUsersRequest, { action: "update" }>, before: DirectoryUser | undefined, actor: DirectoryActor): Promise<"added" | "removed" | null> {
   const { role, scope } = request.changes;
   if (!before || (role === undefined && scope === undefined && request.followWoven === undefined)) return null;
   const held = (await readPositionHolds()).has(before.id);
@@ -159,5 +159,5 @@ async function holdFromWoven(request: Extract<HubUsersRequest, { action: "update
   const want = request.followWoven === undefined ? held || changed : !request.followWoven;
   if (want === held) return null;
   await setPositionHold(before.id, want, actor.email);
-  return want ? "added" : null;
+  return want ? "added" : "removed";
 }

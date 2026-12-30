@@ -1,7 +1,7 @@
 import { DISTRICT_MOVES, type DistrictMove } from "@/data/district-moves";
 import { PRODUCTION_SALONS } from "@/data/salons";
 import { inOrder } from "@/lib/districts/changes";
-import { activeDistrictChanges } from "@/lib/districts/roster";
+import { activeDistrictChanges, BASE_STATE } from "@/lib/districts/roster";
 
 /**
  * District corrections applied while a workbook is ingested.
@@ -68,12 +68,13 @@ export function renamedDistrictLabel(label: string | null): string | null {
 /**
  * The district a salon that changed district had in the period ending `periodEnd`, or null when no move names it. The
  * date decides, not the workbook: see DISTRICT_MOVES. Moves saved on the Leadership Hub's People page count the same way
- * and win on the same day; whoever ingests loads them first (`loadDistrictsForIngest`).
+ * and win on the same day. Before the first of them it is the checked-in district, not the one a saved change noted: that
+ * one may come from a change cancelled since. Whoever ingests loads them first (`loadDistrictsForIngest`).
  */
 function movedDistrict(matches: (move: DistrictMove) => boolean, periodEnd: string): string | null {
   const saved = inOrder(activeDistrictChanges()).flatMap((change): DistrictMove[] => {
     const salon = change.kind === "move" ? PRODUCTION_SALONS.find((entry) => entry.id === change.locationId) : undefined;
-    return salon ? [{ salonNumber: salon.salonNumber, storeName: salon.name, from: change.fromDistrict ?? salon.districtName, to: change.district, effective: change.effective }] : [];
+    return salon ? [{ salonNumber: salon.salonNumber, storeName: salon.name, from: BASE_STATE.locations[salon.id] ?? salon.districtName, to: change.district, effective: change.effective }] : [];
   });
   const moves = [...DISTRICT_MOVES, ...saved].filter(matches).sort((a, b) => a.effective.localeCompare(b.effective));
   if (moves.length === 0) return null;
