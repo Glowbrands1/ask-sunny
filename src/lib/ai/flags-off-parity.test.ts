@@ -1351,6 +1351,11 @@ describe("new flags default off and wrappers are inert", () => {
           // PERMISSIONS MATRIX SAVED TO THE DATABASE (Pau, 23 Nov 2026, both apps): the admin Permissions screen saves its
           // overrides through PUT /api/admin/permissions instead of showing a read-only policy. Admin screen only.
           ":(exclude)src/features/admin/permissions-matrix.tsx",
+          // DISTRICTS CHANGED FROM THE LEADERSHIP HUB (Madeline, 25 Dec 2026: "manage users and districts ourselves ...
+          // Assign and change their district, stores and teams"; built for Pau, 28-30 Dec 2026): the Users screen reads its
+          // area list when it is drawn, not once at load, so a district made there can be picked and is shown
+          // by name. With no saved district change the list is exactly the same. Admin screen only.
+          ":(exclude)src/features/admin/directory-screen.tsx",
           // INVITE_LINK_HOLD_ENABLED (QA approved 28 Oct 2026, both apps): the new
           // invitation Continue page and its form. Off, the page never shows Continue.
           ":(exclude)src/app/auth/invite-continue/page.tsx",
