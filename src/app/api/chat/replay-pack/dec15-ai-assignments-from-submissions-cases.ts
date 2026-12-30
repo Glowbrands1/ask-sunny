@@ -148,4 +148,29 @@ export const DEC15_AI_ASSIGNMENTS_FROM_SUBMISSIONS_CASES: ReplayCase[] = [
       expect(text, "the half still owed did not read due").toMatch(/Still due this half: .*Wren/);
     },
   },
+  {
+    id: "dec30-ai-assignments-every-day-work-was-sent",
+    title: "\"when did they send their AI assignments?\": every day work was sent reaches the model, not only a late one",
+    report: "Pau, 30 Dec 2026: \"add all submission date like sent dec 16 or something\"",
+    status: "fixed",
+    fixFlags: [FLAG],
+    async run(t) {
+      if (!t.loopOn?.()) return;
+      tracker(t);
+      vi.setSystemTime(new Date("2026-12-29T18:00:00Z"));
+      t.addRows!("ai_training_submissions", [
+        { id: "cccccccc-0000-4000-8000-000000000006", user_name: "Wren", status: "approved", created_at: "2026-12-02T16:00:00Z" },
+        { id: "cccccccc-0000-4000-8000-000000000007", user_name: "Wren", status: "approved", created_at: "2026-12-10T16:00:00Z" },
+      ]);
+      t.as("admin", GLOBAL);
+      const model = loopStandIn((view: LoopView): LoopDecision =>
+        lastResult(view, "read_ai_assignments") ? { text: "Here is the AI assignment tracker." } : { tool: "read_ai_assignments", input: {} },
+      );
+      t.loopModel!(model);
+      await withList(SIGNED_IN, () => t.thread().say("when did they send their AI assignments?"));
+      const output = (model.views.flatMap((view) => view.results.filter((r) => r.tool === "read_ai_assignments")).at(-1)?.output ?? {}) as Record<string, unknown>;
+      const text = String((output.tracker as { untrusted_text?: string } | undefined)?.untrusted_text ?? "");
+      expect(text, "a day work was sent is missing").toMatch(/- Wren \(STC\): .*Dec 1–15, 2026: Done \(sent Dec 2, 2026 and Dec 10, 2026; 2 submissions\)/);
+    },
+  },
 ];

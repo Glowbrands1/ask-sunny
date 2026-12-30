@@ -16,12 +16,12 @@ import {
   extensionText,
   formatDay,
   gridGroups,
-  lateDay,
   peopleOn,
   periodKey,
   periodLabel,
   personTotals,
   statusOf,
+  sentDays,
   submissionCount,
   toReview,
   trackerBoxes,
@@ -57,6 +57,13 @@ const TONE: Record<HalfStatus, BadgeTone> = {
   missing: "failed",
   upcoming: "outline",
   not_started: "outline",
+};
+
+/** Green done, red missing (Pau, 30 Dec 2026), as in the Hub. The words and the tick still say it without the colour. */
+const COLOR: Partial<Record<HalfStatus, string>> = {
+  done: "border-[#14532d]/20 bg-[#d5edd3] text-[#14532d]",
+  done_late: "border-[#14532d]/20 bg-[#d5edd3] text-[#14532d]",
+  missing: "border-[#8a1c1c]/25 bg-[#f9d5d2] text-[#8a1c1c]",
 };
 
 export function AssignmentTrackerPanel({ tracker, today }: { tracker: AssignmentTracker; today: string }) {
@@ -241,12 +248,12 @@ function Grid({ tracker, boxes, today, cadence }: { tracker: AssignmentTracker; 
 
       {cadence === "half" ? (
         <div className="mt-4 flex flex-wrap items-center gap-x-5 gap-y-2 text-[12.5px] text-muted-foreground">
-          <span className="flex items-center gap-1.5"><Badge tone="ready"><Check aria-hidden className="size-3" />Done</Badge> submission approved, or marked by hand</span>
-          <span className="flex items-center gap-1.5"><Badge tone="ready"><Check aria-hidden className="size-3" />Done, late</Badge> approved, sent after the due date</span>
+          <span className="flex items-center gap-1.5"><Badge tone="ready" className={COLOR.done}><Check aria-hidden className="size-3" />Done</Badge> submission approved, or marked by hand</span>
+          <span className="flex items-center gap-1.5"><Badge tone="ready" className={COLOR.done_late}><Check aria-hidden className="size-3" />Done, late</Badge> approved, sent after the due date</span>
           <span className="flex items-center gap-1.5"><Badge tone="processing">Submitted</Badge> sent, waiting for approval</span>
           <span className="flex items-center gap-1.5"><Badge tone="attention">Due</Badge> not sent yet</span>
           <span className="flex items-center gap-1.5"><Badge tone="primary">More time</Badge> has a new due date</span>
-          <span className="flex items-center gap-1.5"><Badge tone="failed">Missing</Badge> due date passed, nothing sent</span>
+          <span className="flex items-center gap-1.5"><Badge tone="failed" className={COLOR.missing}>Missing</Badge> due date passed, nothing sent</span>
         </div>
       ) : null}
       {unmatched.length ? (
@@ -266,12 +273,12 @@ function GridBox({ person, period, boxes, today }: { person: AssignmentPerson; p
   if (status === "not_started") return <span className="text-muted-foreground" title="Before their start date">–</span>;
   if (status === "upcoming") return <Badge tone="outline" className="w-full min-w-[76px] justify-center border-dashed">–</Badge>;
   const box = boxOf(boxes, person, period);
-  const sentOn = lateDay(box, status);
+  const sent = sentDays(box);
   const isDone = status === "done" || status === "done_late";
   const waiting = isDone ? toReview(box) : 0;
   const count = box.submissions.length;
   const notes = [
-    sentOn && `sent ${shortDay(sentOn)}`,
+    sent.length > 0 && `sent ${sent.map(shortDay).join(", ")}`,
     status === "extended" && box.extension?.dueOn && `new due date ${shortDay(box.extension.dueOn)}`,
     status !== "extended" && box.extension && "had more time",
     count > 0 && `${count} ${count === 1 ? "submission" : "submissions"}`,
@@ -283,12 +290,12 @@ function GridBox({ person, period, boxes, today }: { person: AssignmentPerson; p
       aria-label={`${person.name}, ${periodLabel(period)}: ${[HALF_STATUS_LABEL[status], ...notes].join("; ")}`}
       title={box.extension ? `More time: ${extensionText(box.extension)}` : undefined}
     >
-      <Badge tone={TONE[status]} className="w-full min-w-[76px] justify-center">
+      <Badge tone={TONE[status]} className={cn("w-full min-w-[76px] justify-center", COLOR[status])}>
         {isDone ? <Check aria-hidden className="size-3" /> : null}
         {HALF_STATUS_LABEL[status]}
       </Badge>
       {notes.map((n) => (
-        <span key={n} className="mt-0.5 block text-[11px] leading-tight whitespace-nowrap text-muted-foreground first-letter:uppercase">{n}</span>
+        <span key={n} className="mt-0.5 block mx-auto max-w-[130px] text-[11px] leading-tight text-balance text-muted-foreground first-letter:uppercase">{n}</span>
       ))}
     </div>
   );
