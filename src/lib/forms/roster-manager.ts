@@ -1,4 +1,6 @@
 import { PRODUCTION_DISTRICTS, PRODUCTION_REGIONS, type ProductionArea } from "@/data/salons";
+import { isManager } from "@/lib/districts/changes";
+import { formerManagers } from "@/lib/districts/roster";
 import type { AccessScope, Role } from "@/types";
 
 /**
@@ -19,22 +21,19 @@ import type { AccessScope, Role } from "@/types";
  * Management, and Reporting (which reads the stored scope) is untouched.
  *
  * The match is strict: the account's email name or display name must contain
- * BOTH the first and the last name, and exactly one area may match. Anything
+ * BOTH the first and the last name, and only one person's areas may match. Anything
  * else names no area: fails closed, never to all salons.
  */
 
-const letters = (value: string | null | undefined): string => (value ?? "").toLowerCase().replace(/[^a-z]/g, "");
+const names = (area: ProductionArea, email: string | null, displayName: string | null): boolean => isManager(area.manager ?? area.name, email, displayName);
 
-function personNames(area: ProductionArea): { first: string; last: string } | null {
-  const [last, first] = (area.manager ?? area.name).split(",").map((part) => letters(part));
-  return first && last ? { first, last } : null;
-}
-
-function names(area: ProductionArea, email: string | null, displayName: string | null): boolean {
-  const person = personNames(area);
-  if (!person) return false;
-  const candidates = [letters(email?.split("@")[0]), letters(displayName)];
-  return candidates.some((text) => text.includes(person.first) && text.includes(person.last));
+/**
+ * The salons (`loc-0495`) this DM ran until a change took them away, as of `today` (`YYYY-MM-DD`). Woven may still list
+ * them; forms visibility leaves them out.
+ */
+export function salonsHandedOver(role: Role, email: string | null, displayName: string | null, today: string): string[] {
+  if (role !== "district_manager") return [];
+  return [...new Set(formerManagers(today).filter((entry) => isManager(entry.manager, email, displayName)).map((entry) => entry.locationId))];
 }
 
 /** The district or region scope the roster gives this manager, or null. */
@@ -51,6 +50,7 @@ export function rosterScopeForManager(
         : [null, [] as readonly ProductionArea[]];
   if (!level) return null;
   const matches = areas.filter((area) => names(area, email, displayName));
-  if (matches.length !== 1) return null;
-  return { level, primaryAreaId: matches[0]!.id, alsoCoversAreaIds: [] };
+  // Several districts are one manager's own when the roster names the same person on each (set on the Hub's People page).
+  if (matches.length === 0 || new Set(matches.map((area) => area.manager ?? area.name)).size > 1) return null;
+  return { level, primaryAreaId: matches[0]!.id, alsoCoversAreaIds: matches.slice(1).map((area) => area.id) };
 }

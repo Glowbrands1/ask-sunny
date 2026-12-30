@@ -4,7 +4,9 @@ import { businessToday } from "@/lib/business-date";
 import { getSupabaseAdmin } from "@/lib/supabase/server";
 import { canAccessAdminConsole } from "@/lib/permissions";
 import { authorizedSalonIds } from "./location-scope";
-import { rosterScopeForManager } from "./roster-manager";
+import { formerManagers } from "@/lib/districts/roster";
+import { ensureDistrictsLoaded } from "@/lib/districts/store";
+import { rosterScopeForManager, salonsHandedOver } from "./roster-manager";
 import type { AccessScope, Role } from "@/types";
 
 /**
@@ -165,8 +167,20 @@ async function wovenAffiliatedSalons(employeeId: string, failures: Failures): Pr
  * region the roster names them on (`roster-manager.ts`; Pau, 26 Nov 2026 —
  * "she should though"). Reads the account's own email and name. Fails closed.
  */
-async function rosterAreaSalons(identity: VisibilityIdentity, failures: Failures): Promise<string[]> {
-  if (identity.role !== "district_manager" && identity.role !== "regional_manager") return [];
+function rosterAreaSalons(identity: VisibilityIdentity, account: ManagerAccount | null): string[] {
+  if (!account) return [];
+  const scope = rosterScopeForManager(identity.role, account.email, account.displayName);
+  return scope ? authorizedSalonIds(scope) : [];
+}
+
+interface ManagerAccount {
+  email: string | null;
+  displayName: string | null;
+}
+
+/** The name and email a district or regional manager is matched to the roster by. Null for any other role, or on failure. */
+async function managerAccount(identity: VisibilityIdentity, failures: Failures): Promise<ManagerAccount | null> {
+  if (identity.role !== "district_manager" && identity.role !== "regional_manager") return null;
   try {
     const { data, error } = await getSupabaseAdmin()
       .from("app_users")
@@ -174,17 +188,15 @@ async function rosterAreaSalons(identity: VisibilityIdentity, failures: Failures
       .eq("id", identity.subject)
       .maybeSingle();
     if (error) failed(failures, "app_users", error);
-    if (error || !data) return [];
+    if (error || !data) return null;
     const row = data as { email?: unknown; display_name?: unknown };
-    const scope = rosterScopeForManager(
-      identity.role,
-      typeof row.email === "string" ? row.email : null,
-      typeof row.display_name === "string" ? row.display_name : null,
-    );
-    return scope ? authorizedSalonIds(scope) : [];
+    return {
+      email: typeof row.email === "string" ? row.email : null,
+      displayName: typeof row.display_name === "string" ? row.display_name : null,
+    };
   } catch (error) {
     failed(failures, "app_users", error);
-    return [];
+    return null;
   }
 }
 
@@ -215,13 +227,26 @@ async function visibilityWith(identity: VisibilityIdentity, failures: Failures):
    * further location they are assigned to.
    */
   const { scope } = identity;
+  await ensureDistrictsLoaded();
+  const account = await managerAccount(identity, failures);
   const assigned =
-    scope && scope.level !== "global" ? authorizedSalonIds(scope) : await rosterAreaSalons(identity, failures);
+    scope && scope.level !== "global" ? authorizedSalonIds(scope) : rosterAreaSalons(identity, account);
   const woven = await wovenEmployee(identity.subject, failures);
   const affiliated = woven?.employeeId ? await wovenAffiliatedSalons(woven.employeeId, failures) : [];
-  const salons = [
-    ...new Set([...assigned, ...(woven?.primarySalon ? [woven.primarySalon] : []), ...affiliated]),
-  ];
+  /*
+   * A salon this DM no longer runs is not theirs because Woven still lists it (28 Dec 2026: the district set in the app
+   * decides who oversees a salon; Woven's setup is not changed). Only Woven's listing is dropped: a salon an
+   * administrator assigned in User Management stays. With no account to match, every handed-over salon is dropped.
+   */
+  const handedOver = new Set(
+    identity.role !== "district_manager"
+      ? []
+      : account
+        ? salonsHandedOver(identity.role, account.email, account.displayName, businessToday())
+        : formerManagers(businessToday()).map((entry) => entry.locationId),
+  );
+  const fromWoven = [...(woven?.primarySalon ? [woven.primarySalon] : []), ...affiliated].filter((id) => !handedOver.has(id));
+  const salons = [...new Set([...assigned, ...fromWoven])];
   if (salons.length === 0) return NO_SALON;
   const [primary, ...rest] = salons;
   return { level: "salon", primaryAreaId: primary!, alsoCoversAreaIds: rest };

@@ -10,6 +10,7 @@ import {
   canAccessAdminConsole,
   hasPermission,
 } from "@/lib/permissions";
+import { ensureDistrictsLoaded } from "@/lib/districts/store";
 import { ensurePermissionsLoaded } from "@/lib/permissions/store";
 import type { Permission, Role } from "@/types";
 import { getAuthProvider } from "./index";
@@ -137,7 +138,7 @@ export async function requirePagePermission(
   if (!pageAuthorizationEnforced()) return pageIdentity();
 
   // The saved matrix first, so this check and every synchronous one the page runs after it use it.
-  await ensurePermissionsLoaded();
+  await Promise.all([ensurePermissionsLoaded(), ensureDistrictsLoaded()]);
   const identity = await requireAuthenticatedPage();
   // Unreachable when enforcing — requireAuthenticatedPage redirects — but the
   // types do not know that, and a null here must never read as "allowed".
@@ -223,7 +224,7 @@ export function pageGuardsAreAdvisoryOnly(): boolean {
 export async function pageCan(permission: Permission): Promise<boolean> {
   if (!pageAuthorizationEnforced()) return true;
 
-  await ensurePermissionsLoaded();
+  await Promise.all([ensurePermissionsLoaded(), ensureDistrictsLoaded()]);
   const identity = await pageIdentity();
   if (!identity || !identity.verified) return false;
   return hasPermission(activePermissionMatrix(), identity.role, permission);

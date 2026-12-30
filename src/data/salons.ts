@@ -134,10 +134,13 @@ const PATTERSON = "Patterson, Madeline";
 const NE_CENTRAL = "NE Central";
 const OMAHA_NE = "Omaha NE";
 const KANSAS_CITY = "Kansas City";
+/** St Joseph is Madeline Patterson's own from January 2027 (src/data/district-moves.ts). */
+const ST_JOSEPH = "St Joseph";
 
 const DIST_NE_CENTRAL = "dist-ne-central";
 const DIST_OMAHA_NE = "dist-omaha-ne";
 const DIST_KANSAS_CITY = "dist-kansas-city";
+const DIST_ST_JOSEPH = "dist-st-joseph";
 const REGION_PATTERSON = "reg-patterson-madeline";
 
 function salon(
@@ -159,14 +162,14 @@ function salon(
   };
 }
 
-/** The fifteen, in salon-number order, as reporting lists them. */
+/** The fifteen, in salon-number order, as reporting lists them. Districts as of the last move in district-moves.ts. */
 export const PRODUCTION_SALONS: readonly ProductionSalon[] = [
   salon("0306", "MO Kansas City Wornall", DIST_OMAHA_NE, OMAHA_NE),
   salon("0307", "NE Grand Island", DIST_NE_CENTRAL, NE_CENTRAL),
   salon("0309", "NE Kearney", DIST_NE_CENTRAL, NE_CENTRAL),
-  salon("0310", "NE Lincoln 27th Street", DIST_NE_CENTRAL, NE_CENTRAL),
-  salon("0311", "NE Lincoln O Street", DIST_NE_CENTRAL, NE_CENTRAL),
-  salon("0312", "NE Lincoln Pine Lake", DIST_NE_CENTRAL, NE_CENTRAL),
+  salon("0310", "NE Lincoln 27th Street", DIST_OMAHA_NE, OMAHA_NE),
+  salon("0311", "NE Lincoln O Street", DIST_OMAHA_NE, OMAHA_NE),
+  salon("0312", "NE Lincoln Pine Lake", DIST_OMAHA_NE, OMAHA_NE),
   salon("0313", "NE Omaha 132nd and Maple", DIST_OMAHA_NE, OMAHA_NE),
   salon("0314", "NE Omaha 144th and Center", DIST_OMAHA_NE, OMAHA_NE),
   salon("0394", "MO Kansas City Liberty", DIST_OMAHA_NE, OMAHA_NE),
@@ -175,11 +178,11 @@ export const PRODUCTION_SALONS: readonly ProductionSalon[] = [
   salon("0463", "KS Shawnee Mission Pkwy", DIST_KANSAS_CITY, KANSAS_CITY),
   salon("0468", "KS Lawrence", DIST_KANSAS_CITY, KANSAS_CITY),
   salon("0476", "KS Overland Park", DIST_KANSAS_CITY, KANSAS_CITY),
-  salon("0495", "MO St Joseph", DIST_OMAHA_NE, OMAHA_NE),
+  salon("0495", "MO St Joseph", DIST_ST_JOSEPH, ST_JOSEPH),
 ];
 
 /*
- * ALL THREE REPORT INTO ONE REGION, which is what reporting says: every row's
+ * ALL OF THEM REPORT INTO ONE REGION, which is what reporting says: every row's
  * `region_label` is the same name. A second region would arrive as data rather
  * than as a code change.
  */
@@ -187,6 +190,7 @@ export const PRODUCTION_DISTRICTS: readonly ProductionDistrict[] = [
   { id: DIST_OMAHA_NE, name: OMAHA_NE, manager: "Cotton, Sarah", regionId: REGION_PATTERSON },
   { id: DIST_NE_CENTRAL, name: NE_CENTRAL, regionId: REGION_PATTERSON },
   { id: DIST_KANSAS_CITY, name: KANSAS_CITY, manager: "Harrison, Shelley", regionId: REGION_PATTERSON },
+  { id: DIST_ST_JOSEPH, name: ST_JOSEPH, manager: PATTERSON, regionId: REGION_PATTERSON },
 ];
 
 export const PRODUCTION_REGIONS: readonly ProductionArea[] = [

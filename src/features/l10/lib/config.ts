@@ -1,3 +1,5 @@
+import { districtWasChanged } from "@/lib/districts/roster";
+
 // Copied from the Leadership Hub (src/lib/meetings/config.ts); keep in step with it. See src/features/l10/README.md.
 /**
  * Lovable's per-meeting configuration (lib/access.ts), carried over as it was:
@@ -94,14 +96,12 @@ export const NO_ROCKS_AGENDA: AgendaSection[] = [
 
 /**
  * The salons on each district's SD scorecard (17 Nov 2026: "On the STC SD scorecard, please list each store
- * individually with its assigned DM"), by salon number (src/data/salons.ts) with the name the scorecard shows.
+ * individually with its assigned DM"; from January 2027 the Lincoln salons are Omaha NE's and St. Joseph meets with Kansas
+ * City, as the Hub's 20270112120000 moves their rows), by salon number (src/data/salons.ts) with the name the scorecard shows.
  */
 export const SD_DISTRICT_SALONS: Record<StcSdKey, readonly { number: string; name: string }[]> = {
   "stc-sd-one": [
     { number: "0462", name: "Manhattan" },
-    { number: "0311", name: "Lincoln O Street" },
-    { number: "0310", name: "Lincoln 27th" },
-    { number: "0312", name: "Lincoln Pine Lake" },
     { number: "0307", name: "Grand Island" },
     { number: "0309", name: "Kearney" },
   ],
@@ -109,7 +109,9 @@ export const SD_DISTRICT_SALONS: Record<StcSdKey, readonly { number: string; nam
     { number: "0313", name: "Omaha Maple" },
     { number: "0314", name: "Omaha Center" },
     { number: "0410", name: "Omaha Pacific" },
-    { number: "0495", name: "St. Joseph" },
+    { number: "0311", name: "Lincoln O Street" },
+    { number: "0310", name: "Lincoln 27th" },
+    { number: "0312", name: "Lincoln Pine Lake" },
     { number: "0394", name: "Liberty" },
     { number: "0306", name: "Wornall" },
   ],
@@ -117,6 +119,7 @@ export const SD_DISTRICT_SALONS: Record<StcSdKey, readonly { number: string; nam
     { number: "0468", name: "Lawrence" },
     { number: "0476", name: "Overland Park" },
     { number: "0463", name: "Shawnee" },
+    { number: "0495", name: "St. Joseph" },
   ],
 };
 
@@ -132,8 +135,17 @@ export const SD_SALON_METRICS: readonly { metric: string; format: "percent" | "c
   { metric: "SMS Opt-in %", format: "percent" },
 ];
 
-/** A meeting's salons for the per-salon scorecard (the STC SD L10s), else none. */
-export const salonsFor = (key: string): readonly { number: string; name: string }[] => (isStcSd(key) ? SD_DISTRICT_SALONS[key] : []);
+/**
+ * A meeting's salons for the per-salon scorecard (the STC SD L10s), else none. The Hub's People page can move a salon's
+ * rows to another SD L10 (Madeline, 25 Dec 2026), so a salon from another district's list counts here once it has rows
+ * here, and one whose district was changed is not offered again where its rows no longer are.
+ */
+export function salonsFor(key: string, rows: readonly { metric: string; salon?: string }[] = []): readonly { number: string; name: string }[] {
+  if (!isStcSd(key)) return [];
+  const here = (name: string) => rows.some((r) => r.salon === name || r.metric.startsWith(`${name} · `));
+  const others = Object.entries(SD_DISTRICT_SALONS).flatMap(([other, salons]) => (other === key ? [] : salons));
+  return [...SD_DISTRICT_SALONS[key].filter((s) => here(s.name) || !districtWasChanged(`loc-${s.number}`)), ...others.filter((s) => here(s.name))];
+}
 
 /** What each person shares in the segue: "Business Best", except the STC DM L10's "AI Best Practice". */
 export function segueName(key: string): string {

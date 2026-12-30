@@ -94,17 +94,17 @@ const STATUS_LABEL: Record<DirectoryUser["status"], string> = {
   disabled: "Disabled",
 };
 
-/** Areas an administrator can pick, by scope level. */
-const AREAS: Record<Exclude<ScopeLevel, "global">, { id: string; name: string }[]> = {
+/** Areas an administrator can pick, by scope level. A function: districts can change while the app runs (src/lib/districts). */
+const areasOf = (): Record<Exclude<ScopeLevel, "global">, { id: string; name: string }[]> => ({
   salon: PRODUCTION_SALONS.map((entry) => ({ id: entry.id, name: entry.name })),
   district: PRODUCTION_DISTRICTS.map((entry) => ({ id: entry.id, name: entry.name })),
   region: PRODUCTION_REGIONS.map((entry) => ({ id: entry.id, name: entry.name })),
-};
+});
 
 function areaName(scope: AccessScope): string {
   if (scope.level === "global") return "All salons";
   if (!scope.primaryAreaId) return "—";
-  const list = AREAS[scope.level];
+  const list = areasOf()[scope.level];
   return list.find((entry) => entry.id === scope.primaryAreaId)?.name ?? scope.primaryAreaId;
 }
 
@@ -773,7 +773,7 @@ function InviteDialog({
    */
   const [role, setRole] = useState<Role>("employee");
   const [level, setLevel] = useState<ScopeLevel>("salon");
-  const [areaId, setAreaId] = useState<string>(AREAS.salon[0]?.id ?? "");
+  const [areaId, setAreaId] = useState<string>(areasOf().salon[0]?.id ?? "");
   /*
    * ADDITIONAL LOCATIONS: optional, empty for somebody with one location. Held
    * as stable location ids; the names are only for display.
@@ -790,7 +790,7 @@ function InviteDialog({
     setDisplayName("");
     setRole("employee");
     setLevel("salon");
-    setAreaId(AREAS.salon[0]?.id ?? "");
+    setAreaId(areasOf().salon[0]?.id ?? "");
     setAdditional([]);
     setLookup({ state: "idle" });
     lookupSeq.current += 1;
@@ -1055,7 +1055,7 @@ function InviteDialog({
               onChange={(event) => {
                 const next = event.target.value as ScopeLevel;
                 setLevel(next);
-                const nextArea = next !== "global" ? (AREAS[next][0]?.id ?? "") : "";
+                const nextArea = next !== "global" ? (areasOf()[next][0]?.id ?? "") : "";
                 setAreaId(nextArea);
                 choosePrimary(next, nextArea);
               }}
@@ -1084,7 +1084,7 @@ function InviteDialog({
                     Choose a primary area…
                   </option>
                 ) : null}
-                {AREAS[level].map((entry) => (
+                {areasOf()[level].map((entry) => (
                   <option key={entry.id} value={entry.id}>
                     {entry.name}
                   </option>

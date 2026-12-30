@@ -13,6 +13,9 @@ previously only found by applying migrations to the live project.
 Spa Engagement migrations. Its most valuable steps are the ones a comment
 cannot enforce:
 
+`district_changes_checks.sql` covers dated district changes made from the Leadership
+Hub. It makes its own small tables, so it runs alone; its first lines say how.
+
 - a **zero-session spa row is refused by Postgres**, not merely avoided by the
   parser — which is what stops any later `avg()` from counting equipment that
   is not installed as equipment that is failing;

@@ -21,7 +21,7 @@ import { districtIdOf, regionIdOf } from "./area-ids";
  */
 
 interface Row {
-  period_id: string;
+  report_periods: { period_end: string } | null;
   district_label: string | null;
   region_label: string | null;
   salons: { salon_number: string } | null;
@@ -53,7 +53,7 @@ const { areaSalonNumbersFromReporting } = await import("./reporting-areas");
 
 function row(period: string, salonNumber: string, district: string): Row {
   return {
-    period_id: period,
+    report_periods: { period_end: `${period}-30` },
     district_label: district,
     region_label: "Patterson, Madeline",
     salons: { salon_number: salonNumber },
@@ -98,6 +98,14 @@ describe("a salon that moved district", () => {
     ]);
 
     expect(patterson).toEqual(["0306", "0495"]);
+  });
+
+  it("takes the newest period by its date, whatever order the rows arrive in", async () => {
+    // The query ordered by `period_id`, a random uuid, so the old district could win.
+    rows = [row("2026-08", "0495", "Omaha NE"), row("2026-09", "0495", "Patterson, Madeline")];
+
+    expect(await areaSalonNumbersFromReporting("district", [districtIdOf("Omaha NE")])).toEqual([]);
+    expect(await areaSalonNumbersFromReporting("district", [districtIdOf("Patterson, Madeline")])).toEqual(["0495"]);
   });
 
   it("takes the CURRENT period, never a union across periods", async () => {

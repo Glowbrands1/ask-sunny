@@ -115,7 +115,7 @@ export function targetScope(role: Role, salonAreaId: string | null, keepAlso: re
 }
 
 /** What the sync would change, from the access plan's rows (each row already carries the account and Woven's view). */
-export function decidePositionChanges(rows: readonly PlannedRow[], accounts: ReadonlyMap<string, { alsoCoversAreaIds: string[] }>): { changes: PositionChange[]; skipped: Skipped[] } {
+export function decidePositionChanges(rows: readonly PlannedRow[], accounts: ReadonlyMap<string, { alsoCoversAreaIds: string[] }>, held: ReadonlySet<string> = new Set()): { changes: PositionChange[]; skipped: Skipped[] } {
   const changes: PositionChange[] = [];
   const skipped: Skipped[] = [];
   for (const row of rows) {
@@ -123,6 +123,11 @@ export function decidePositionChanges(rows: readonly PlannedRow[], accounts: Rea
     if (!account || account.via !== "link" || account.management !== "woven_linked" || !row.externalEmployeeId) continue;
     const skip = (reason: string) => skipped.push({ appUserId: account.appUserId, reason });
     if (account.isProtected) continue;
+    // Set by hand on the Leadership Hub's People page (Madeline, 28 Dec 2026: override what is not right in Woven).
+    if (held.has(account.appUserId)) {
+      skip("set_by_hand");
+      continue;
+    }
     if (row.wovenStatus !== "active") continue;
     if (account.status !== "active" && account.status !== "invited") continue;
     if (!TIER[account.role]) {

@@ -98,7 +98,8 @@ describe("the production roster", () => {
     // Changed on purpose (the owner, 18 Nov 2026): Patterson runs the region, and her five salons went to the districts now
     // named Omaha NE and Kansas City, so Patterson is no longer a district (an empty one would authorize nothing).
     // Changed on purpose (Pau, 7 Dec 2026): every district is named by its area, not its DM.
-    expect(PRODUCTION_DISTRICTS.map((d) => d.name).sort()).toEqual(["Kansas City", "NE Central", "Omaha NE"]);
+    // Changed on purpose (Madeline, 28 Dec 2026): St Joseph is Madeline Patterson's, a district of its own; Lincoln is Omaha NE's.
+    expect(PRODUCTION_DISTRICTS.map((d) => d.name).sort()).toEqual(["Kansas City", "NE Central", "Omaha NE", "St Joseph"]);
     expect(PRODUCTION_REGIONS).toHaveLength(1);
 
     for (const salon of PRODUCTION_SALONS) {
@@ -120,9 +121,6 @@ describe("the production roster", () => {
       "KS Manhattan",
       "NE Grand Island",
       "NE Kearney",
-      "NE Lincoln 27th Street",
-      "NE Lincoln O Street",
-      "NE Lincoln Pine Lake",
     ]);
     // Changed on purpose (the owner, 18 Nov 2026): Liberty and Wornall moved to Cotton; Lawrence, Overland Park and Shawnee to Harrison.
     expect(names("Patterson, Madeline")).toEqual([]);
@@ -130,11 +128,18 @@ describe("the production roster", () => {
     expect(names("Omaha NE")).toEqual([
       "MO Kansas City Liberty",
       "MO Kansas City Wornall",
-      "MO St Joseph",
+      "NE Lincoln 27th Street",
+      "NE Lincoln O Street",
+      "NE Lincoln Pine Lake",
       "NE Omaha 132nd and Maple",
       "NE Omaha 144th and Center",
       "NE Omaha Pacific",
     ]);
+  });
+
+  it("gives St Joseph to Madeline Patterson, in a district of its own", () => {
+    expect(PRODUCTION_SALONS.filter((s) => s.districtName === "St Joseph").map((s) => s.name)).toEqual(["MO St Joseph"]);
+    expect(PRODUCTION_DISTRICTS.find((d) => d.name === "St Joseph")?.manager).toBe("Patterson, Madeline");
   });
 
   it("holds no retired demo salon or demo id", () => {

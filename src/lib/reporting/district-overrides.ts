@@ -1,3 +1,8 @@
+import { DISTRICT_MOVES, type DistrictMove } from "@/data/district-moves";
+import { PRODUCTION_SALONS } from "@/data/salons";
+import { inOrder } from "@/lib/districts/changes";
+import { activeDistrictChanges, BASE_STATE } from "@/lib/districts/roster";
+
 /**
  * District corrections applied while a workbook is ingested.
  *
@@ -60,13 +65,34 @@ export function renamedDistrictLabel(label: string | null): string | null {
   return DISTRICT_RENAMES[label.trim().toLowerCase()] ?? label;
 }
 
-/** The district to store for a salon, identified by its number. */
+/**
+ * The district a salon that changed district had in the period ending `periodEnd`, or null when no move names it. The
+ * date decides, not the workbook: see DISTRICT_MOVES. Moves saved on the Leadership Hub's People page count the same way
+ * and win on the same day. Before the first of them it is the checked-in district, not the one a saved change noted: that
+ * one may come from a change cancelled since. Whoever ingests loads them first (`loadDistrictsForIngest`).
+ */
+function movedDistrict(matches: (move: DistrictMove) => boolean, periodEnd: string): string | null {
+  const saved = inOrder(activeDistrictChanges()).flatMap((change): DistrictMove[] => {
+    const salon = change.kind === "move" ? PRODUCTION_SALONS.find((entry) => entry.id === change.locationId) : undefined;
+    return salon ? [{ salonNumber: salon.salonNumber, storeName: salon.name, from: BASE_STATE.locations[salon.id] ?? salon.districtName, to: change.district, effective: change.effective }] : [];
+  });
+  const moves = [...DISTRICT_MOVES, ...saved].filter(matches).sort((a, b) => a.effective.localeCompare(b.effective));
+  if (moves.length === 0) return null;
+  const latest = moves.filter((move) => periodEnd >= move.effective).at(-1);
+  return latest ? latest.to : moves[0]!.from;
+}
+
+/** The district to store for a salon, identified by its number, in the period ending `periodEnd` (`YYYY-MM-DD`). */
 export function correctedDistrictLabel(
   salonNumber: string | null | undefined,
   label: string | null,
+  periodEnd: string,
 ): string | null {
   if (!salonNumber || label === null) return renamedDistrictLabel(label);
-  const override = DISTRICT_OVERRIDES.find((entry) => entry.salonNumber === salonNumber.trim());
+  const number = salonNumber.trim();
+  const moved = movedDistrict((move) => move.salonNumber === number, periodEnd);
+  if (moved) return moved;
+  const override = DISTRICT_OVERRIDES.find((entry) => entry.salonNumber === number);
   return renamedDistrictLabel(override && sameLabel(label, override.reportedLabel) ? override.correctLabel : label);
 }
 
@@ -74,8 +100,11 @@ export function correctedDistrictLabel(
 export function correctedDistrictLabelByStoreName(
   storeName: string | null | undefined,
   label: string | null,
+  periodEnd: string,
 ): string | null {
   if (!storeName || label === null) return renamedDistrictLabel(label);
+  const moved = movedDistrict((move) => sameLabel(move.storeName, storeName), periodEnd);
+  if (moved) return moved;
   const override = DISTRICT_OVERRIDES.find((entry) => sameLabel(entry.storeName, storeName));
   return renamedDistrictLabel(override && sameLabel(label, override.reportedLabel) ? override.correctLabel : label);
 }
