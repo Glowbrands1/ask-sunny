@@ -4,6 +4,8 @@ import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 
 import { requireEnv, supabaseSecretKey } from "@/lib/config/server-env";
 
+import { fetchWithRefusalRetry } from "./retry-fetch";
+
 /**
  * SERVER-SIDE SUPABASE CLIENTS.
  *
@@ -39,6 +41,8 @@ export function getSupabaseAdmin(): SupabaseClient {
       persistSession: false,
       detectSessionInUrl: false,
     },
+    // One request the gateway refused by mistake (401 PGRST303) is asked again, never the whole job's failure.
+    global: { fetch: fetchWithRefusalRetry() },
   });
 
   return adminClient;
