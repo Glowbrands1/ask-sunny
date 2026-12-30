@@ -33,9 +33,9 @@ describe("the Leadership Hub's list, shown here", () => {
     expect(month.getAllByRole("columnheader").map((h) => h.textContent).slice(0, 8)).toEqual(["Name", "Done", "Missing", "Late", "Extended", "Dec 2026", "Nov 2026", "Oct 2026"]);
     expect(month.getByRole("img", { name: "Wren, Dec 1–15, 2026: Done, late; sent Dec 16; 1 submission" })).toBeTruthy();
     expect(month.getByRole("img", { name: "Wren, Dec 16–31, 2026: Due" })).toBeTruthy();
-    expect(month.getByRole("img", { name: "Oskar Penhallow, Dec 16–31, 2026: Done; 2 submissions; 1 to review" })).toBeTruthy();
+    expect(month.getByRole("img", { name: "Oskar Penhallow, Dec 16–31, 2026: Done; sent Dec 19, Dec 27; 2 submissions; 1 to review" })).toBeTruthy();
     const weekly = within(screen.getByRole("table", { name: "Weekly grid" }));
-    expect(weekly.getByRole("img", { name: "Tilda Marsh, Week of Dec 7–13, 2026: Done; 1 submission" })).toBeTruthy();
+    expect(weekly.getByRole("img", { name: "Tilda Marsh, Week of Dec 7–13, 2026: Done; sent Dec 13; 1 submission" })).toBeTruthy();
     expect(weekly.getByRole("img", { name: "Tilda Marsh, Week of Dec 14–20, 2026: More time; new due date Dec 30" }).getAttribute("title")).toBe(
       "More time: requested Dec 18, 2026, new due date Dec 30, 2026, approved by Pat Lee",
     );
