@@ -1822,7 +1822,7 @@ export function dataToolSpecs(config: AppConfig) {
   {
     name: "read_ai_assignments",
     description:
-      "The AI assignment tracker (AI Training > Assignments), for the people it was set up for only: two AI assignments a month per person (the 1st to 15th, the 16th to month end); who is done (marked done, or their AI Training submission was approved in any of the three apps), submitted and waiting for approval, still due or has more time this half, and each person's done and missing halves. Anyone else is refused.",
+      "The AI assignment tracker (AI Training > Assignments), for the people it was set up for only: two AI assignments a month per person (the 1st to 15th, the 16th to month end), or one a week for weekly people; who is done (their AI Training submission was approved in any of the three apps, or marked by hand), submitted and waiting for approval, late and the day it was sent, still due, missing, or given more time (date requested, new due date, who approved it), this half or week and each earlier one, with how many submissions. Anyone else is refused.",
     input_schema: { type: "object", properties: {}, required: [] },
   },
 ] as const;
