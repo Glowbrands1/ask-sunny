@@ -3,7 +3,7 @@ import type { Metadata } from "next";
 import { readOrExplain, viewerIsAdmin } from "@/features/ai-training/data.server";
 import { TrainingHome } from "@/features/ai-training/training-home";
 import { canSeeAssignmentTracker } from "@/lib/ai-training/assignments";
-import { loadAssignmentTracker } from "@/lib/ai-training/assignments-repository";
+import { TrackerHubUnreachable, loadAssignmentTracker } from "@/lib/ai-training/assignments-repository";
 import { requirePagePermission } from "@/lib/auth/page";
 import { businessToday } from "@/lib/business-date";
 import { getPage, listMySubmissions, loadCatalog } from "@/lib/ai-training/repository";
@@ -33,10 +33,18 @@ export default async function AiTrainingPage() {
 
   // The Assignments tab: the tracker's named people only. Anyone else is never sent its rows, nor shown the tab.
   const assignments = canSeeAssignmentTracker(identity)
-    ? await readOrExplain(loadAssignmentTracker).then((r) => ({
-        tracker: r.data,
+    ? await readOrExplain(() =>
+        loadAssignmentTracker().then(
+          (tracker) => ({ tracker, away: null }),
+          (error: unknown) => {
+            if (error instanceof TrackerHubUnreachable) return { tracker: null, away: error.message };
+            throw error;
+          },
+        ),
+      ).then((r) => ({
+        tracker: r.data?.tracker ?? null,
         today: businessToday(),
-        problem: r.problem && "The assignment tracker could not be loaded. If this is a new deployment, its database tables may not have been created yet.",
+        problem: r.data?.away ?? (r.problem && "The assignment tracker could not be loaded. If this is a new deployment, its database tables may not have been created yet."),
       }))
     : null;
 

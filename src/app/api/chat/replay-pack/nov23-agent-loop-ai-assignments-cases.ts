@@ -72,8 +72,8 @@ export const NOV23_AGENT_LOOP_AI_ASSIGNMENTS_CASES: ReplayCase[] = [
       expect(text, "the tracker did not reach the model").toContain("The current half is Nov 16–30, 2026.");
       expect(text).toContain("This half: 1 of 3 done.");
       expect(text).toContain("Still due this half: Bram Tolliver.");
-      expect(text).toContain("Asked for more time this half: Cass Lindqvist.");
-      expect(text).toContain("- Bram Tolliver: 0 done, 3 missing, 0 with more time.");
+      expect(text).toContain("More time this half: Cass Lindqvist.");
+      expect(text).toContain("- Bram Tolliver: 0 done, 3 missing, 0 late, 0 extended.");
     },
   },
   {

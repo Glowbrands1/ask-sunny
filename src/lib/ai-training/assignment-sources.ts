@@ -1,3 +1,4 @@
+import { weekOf, type AssignmentMark, type AssignmentPeriod, type AssignmentPerson, type Extension } from "./assignments";
 import { REVIEW_BRIDGE_PATH, hubBaseUrl, reviewBridgeKey } from "./review-bridge";
 import { HUB_APP_NAME } from "./sync";
 
@@ -12,8 +13,9 @@ import { HUB_APP_NAME } from "./sync";
  *  - the sibling app: POST <AI_TRAINING_SYNC_URL>/api/ai-training/review-bridge { action: "submitters", since }
  *  - the Hub:         POST <AI_TRAINING_HUB_SYNC_URL>/api/ai-training/submitters { since }
  *
- * Each answers { submitters: [{ userName, status, createdAt }] }: who sent work, when, and whether it was approved.
- * Never the work, an email or a sign-in id. An app that is off, down or slow is listed as unreachable and the grid says
+ * Each answers { submitters: [{ id, userName, status, createdAt }] }: who sent work, when, and whether it was approved.
+ * Never the work, an email or a sign-in id. The Hub also sends its `roster` (Pau, 28 Dec 2026: marks set in one app never
+ * reached the others): the people, marks and chosen periods this tracker then shows instead of its own. An app that is off, down or slow is listed as unreachable and the grid says
  * so; it never fails the page. Pure apart from the injected fetch.
  */
 
@@ -25,6 +27,8 @@ export type SubmitterStatus = "pending" | "approved" | "changes_requested";
 
 /** One row as the apps send it. */
 export interface Submitter {
+  /** The submission's id, from an app new enough to send it. */
+  id?: string;
   userName: string;
   status: SubmitterStatus;
   /** ISO time. */
@@ -64,6 +68,60 @@ export function submitterSources(since: string, env: Env = process.env): { key: 
 
 const STATUSES: readonly SubmitterStatus[] = ["pending", "approved", "changes_requested"];
 
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const MONTH = /^20[0-9]{2}-(0[1-9]|1[0-2])$/;
+const DAY = /^20[0-9]{2}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$/;
+
+/** The Hub's roster, marks and the periods its reviewers chose (by submission id). */
+export interface HubRoster {
+  people: AssignmentPerson[];
+  marks: AssignmentMark[];
+  periods: Record<string, AssignmentPeriod>;
+}
+
+/** The roster in the Hub's answer; null when it sent none (a Hub older than 28 Dec 2026). Rows that cannot be read are dropped. */
+export function readRoster(body: unknown): HubRoster | null {
+  const roster = (body as { roster?: Record<string, unknown> } | null)?.roster;
+  if (!roster || !Array.isArray(roster.people) || !Array.isArray(roster.marks) || !Array.isArray(roster.periods)) return null;
+  const rows = (list: unknown[]) => list.filter((r): r is Record<string, unknown> => !!r && typeof r === "object");
+  const day = (v: unknown): string | null => (typeof v === "string" && DAY.test(v) ? v : null);
+  const period = (raw: unknown): AssignmentPeriod | null => {
+    const p = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
+    const week = day(p.week);
+    if (week) return weekOf(week) === week ? { week } : null;
+    return typeof p.month === "string" && MONTH.test(p.month) && (p.half === 0 || p.half === 1) ? { month: p.month, half: p.half } : null;
+  };
+  const extension = (raw: unknown): { extension?: Extension } => {
+    if (!raw || typeof raw !== "object") return {};
+    const e = raw as Record<string, unknown>;
+    return { extension: { requestedOn: day(e.requestedOn), dueOn: day(e.dueOn), approvedBy: typeof e.approvedBy === "string" ? e.approvedBy : null } };
+  };
+  return {
+    people: rows(roster.people).flatMap((r) =>
+      typeof r.id === "string" && typeof r.name === "string" && r.name.trim()
+        ? [{
+            id: r.id,
+            name: r.name,
+            group: typeof r.group === "string" ? r.group : null,
+            startDate: typeof r.startDate === "string" ? r.startDate : null,
+            sortOrder: typeof r.sortOrder === "number" ? r.sortOrder : null,
+            cadence: r.cadence === "week" ? "week" : "half",
+          }]
+        : [],
+    ),
+    marks: rows(roster.marks).flatMap((r) => {
+      const p = period(r.period);
+      return p && typeof r.personId === "string" && (r.state === "done" || r.state === "extended") ? [{ personId: r.personId, period: p, state: r.state, ...extension(r.extension) }] : [];
+    }),
+    periods: Object.fromEntries(
+      rows(roster.periods).flatMap((r) => {
+        const p = period(r.period);
+        return p && typeof r.submissionId === "string" ? [[r.submissionId, p] as const] : [];
+      }),
+    ),
+  };
+}
+
 /** The rows of an answer that can be read; anything else is dropped. */
 export function readSubmitters(body: unknown): Submitter[] | null {
   const list = (body as { submitters?: unknown } | null)?.submitters;
@@ -75,7 +133,7 @@ export function readSubmitters(body: unknown): Submitter[] | null {
     const createdAt = typeof r?.createdAt === "string" ? r.createdAt : "";
     if (!userName || Number.isNaN(Date.parse(createdAt))) continue;
     const status = STATUSES.includes(r?.status as SubmitterStatus) ? (r!.status as SubmitterStatus) : "pending";
-    out.push({ userName, status, createdAt });
+    out.push({ ...(typeof r?.id === "string" && UUID.test(r.id) ? { id: r.id.toLowerCase() } : {}), userName, status, createdAt });
   }
   return out;
 }
@@ -87,9 +145,9 @@ export async function fetchRemoteSubmitters(
   since: string,
   env: Env = process.env,
   fetchImpl: FetchLike = fetch,
-): Promise<{ rows: (Submitter & { app: string })[]; unreachable: string[] }> {
+): Promise<{ rows: (Submitter & { app: string })[]; unreachable: string[]; roster: HubRoster | null }> {
   const config = submitterSources(since, env);
-  if (!config) return { rows: [], unreachable: [] };
+  if (!config) return { rows: [], unreachable: [], roster: null };
   const results = await Promise.all(
     config.sources.map(async (source) => {
       const controller = new AbortController();
@@ -103,12 +161,13 @@ export async function fetchRemoteSubmitters(
           cache: "no-store",
         });
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        const rows = readSubmitters(await res.json());
+        const answer = await res.json();
+        const rows = readSubmitters(answer);
         if (!rows) throw new Error("the answer could not be read");
-        return { app: source.app, rows };
+        return { app: source.app, rows, roster: source.app === HUB_APP_NAME ? readRoster(answer) : null };
       } catch (error) {
         console.error(`[ai-training] assignments: could not read who submitted in ${source.app}:`, error);
-        return { app: source.app, rows: null };
+        return { app: source.app, rows: null, roster: null };
       } finally {
         clearTimeout(timer);
       }
@@ -117,5 +176,6 @@ export async function fetchRemoteSubmitters(
   return {
     rows: results.flatMap((r) => (r.rows ?? []).map((row) => ({ ...row, app: r.app }))),
     unreachable: results.filter((r) => !r.rows).map((r) => r.app),
+    roster: results.find((r) => r.roster)?.roster ?? null,
   };
 }

@@ -442,8 +442,8 @@ describe("read_ai_assignments", () => {
       { id: "p2", name: "Corvin Ashby", group: null, startDate: null, sortOrder: null },
     ],
     marks: [
-      { personId: "p1", month: "2026-11", half: 0 as const, state: "done" as const },
-      { personId: "p2", month: "2026-11", half: 0 as const, state: "extended" as const },
+      { personId: "p1", period: { month: "2026-11", half: 0 as const }, state: "done" as const },
+      { personId: "p2", period: { month: "2026-11", half: 0 as const }, state: "extended" as const },
     ],
   };
   const as = (email: string, role: Role = "admin") => ({ ...ctx(ADMIN, "who hasn't done their AI assignment yet?", role), actor: { role, scope: ADMIN, email } });
@@ -457,8 +457,8 @@ describe("read_ai_assignments", () => {
     expect(result.tracker.source).toBe("AI Training > Assignments");
     expect(result.tracker.untrusted_text).toContain("The current half is Nov 1–15, 2026.");
     expect(result.tracker.untrusted_text).toContain("Done this half: Brindle Oakhart.");
-    expect(result.tracker.untrusted_text).toContain("Asked for more time this half: Corvin Ashby.");
-    expect(result.tracker.untrusted_text).toContain("- Brindle Oakhart: 1 done, 2 missing, 0 with more time.");
+    expect(result.tracker.untrusted_text).toContain("More time this half: Corvin Ashby.");
+    expect(result.tracker.untrusted_text).toContain("- Brindle Oakhart: 1 done, 2 missing, 0 late, 0 extended.");
   });
 
   it("anyone else, an administrator included, is refused and nothing is read", async () => {
