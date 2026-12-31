@@ -282,3 +282,37 @@ describe("writeRevisionEdits (2b; built, not wired)", () => {
     expect(out.rejected).toEqual([]);
   });
 });
+
+describe("a final employment action is never the AI's tick (Pau, 31 Dec 2026)", () => {
+  const exitForm = async (ticks: string[] = []): Promise<LoadedInstance> => {
+    const base = form();
+    return {
+      ...base,
+      instance: { ...base.instance, templateKey: "exit" },
+      version: { document: (await import("./exit-library")).exitFormDocument() },
+      values: ticks.length > 0 ? [{ fieldKey: "resignation_type", value: null, checked: ticks, filledBy: "ai", provenance: {} }] : [],
+    } as unknown as LoadedInstance;
+  };
+  const INVOLUNTARY = "immediate_involuntary_separation";
+
+  for (const path of ["patch", "tool", "revision", "open_draft"] as const) {
+    it(`${path}: the exit form's involuntary box is refused and nothing is written; the other boxes still save`, async () => {
+      const { writeFormEdits } = await import("./form-write");
+      const rules = { path, actorId: "qa", latest: "she is not finishing her two weeks", loaded: await exitForm(), writable: new Set(["resignation_type"]) };
+      const refused = await writeFormEdits("inst-1", [{ op: "set", field: "resignation_type", value: [INVOLUNTARY] }], rules);
+      expect(refused).toMatchObject({ handoff: "refused", refused: [{ key: "resignation_type", reason: "final_action_by_hand" }] });
+      expect(rows.calls).toEqual([]);
+      const other = await writeFormEdits("inst-1", [{ op: "set", field: "resignation_type", value: ["immediate_voluntary_resignation"] }], rules);
+      expect(other.refused).toEqual([]);
+      expect(rows.calls.length).toBeGreaterThan(0);
+    });
+  }
+
+  it("a box already ticked is kept beside another change", async () => {
+    const { finalActionAsked } = await import("./escalation-guard");
+    expect(finalActionAsked("resignation_type", [INVOLUNTARY, "notice_not_fulfilled"], [INVOLUNTARY])).toBeNull();
+    expect(finalActionAsked("resignation_type", [INVOLUNTARY], [])).toBe(INVOLUNTARY);
+    /* The Type of Warning keeps its own lock on the manager's words. */
+    expect(finalActionAsked("warning_type", ["termination"], [])).toBeNull();
+  });
+});

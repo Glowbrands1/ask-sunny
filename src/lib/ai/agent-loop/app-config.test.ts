@@ -278,6 +278,10 @@ import { rulesBookText } from "./rules-book";
  * Re-taken on purpose on 15 Dec 2026 (Pau, AI Training -> Assignments: "make sure this syncs to those who actually
  * submitted"): the read_ai_assignments line in the prompt and the rules book now say approved submissions count as done
  * and name Submitted. Nothing else changed.
+ *
+ * Re-taken on purpose on 31 Dec 2026 (the sibling app's daily scan): the same-card line names "the same type of coaching
+ * for <B>"; one line was added after it: a coaching yet to be given is an account; and the account line shows the coaching
+ * form's label in bold. They read the same under every config; nothing else changed.
  */
 
 const fixture = (name: string): string => readFileSync(new URL(`./__fixtures__/${name}`, import.meta.url), "utf8");
