@@ -8264,7 +8264,10 @@ export async function editForm(
     for (const [field, value] of Object.entries(values)) {
       const tick = tickAsked(tickGroups, field, value);
       if (!tick) continue;
-      checked[tick.group] = [tick.option];
+      /* Two boxes of an "any of" group in one call are both ticked; a second box of a "one of" group stays in values and is refused. */
+      const ticks = checked[tick.group] ?? [];
+      if (ticks.length > 0 && !ticks.includes(tick.option) && tickGroups.find((group) => group.key === tick.group)?.single) continue;
+      checked[tick.group] = [...new Set([...ticks, tick.option])];
       delete values[field];
     }
     if (values.warning_type) {
@@ -8706,6 +8709,8 @@ function directEditFix(loaded: { readonly version: { readonly document: unknown 
 /** The form's own field keys, from its template document. */
 interface TickGroup {
   readonly key: string;
+  /** "One of" its options; absent, any of them. */
+  readonly single?: true;
   readonly label: string;
   readonly options: readonly { readonly key: string; readonly label: string }[];
 }

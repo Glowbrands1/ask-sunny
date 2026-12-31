@@ -255,10 +255,15 @@ export const DEC31_PLANNED_COACHING_AND_EXIT_SAVED_CASES: ReplayCase[] = [
       t.loopModel!(option.model);
       await thread.say(AGAIN);
       expect(ticked(t, id), JSON.stringify(option.seen.result)).toEqual(["notice_not_fulfilled"]);
+      /* Two boxes in one call are both kept (review of the pull request, 31 Dec 2026). */
+      const both = editing(id, { immediate_voluntary_resignation: "yes", notice_not_fulfilled: "yes" });
+      t.loopModel!(both.model);
+      await thread.say(AGAIN);
+      expect([...ticked(t, id)].sort(), JSON.stringify(both.seen.result)).toEqual(["immediate_voluntary_resignation", "notice_not_fulfilled"]);
       /* The involuntary box is never the model's to tick, however it is named. */
       t.loopModel!(editing(id, { resignation_type: "Immediate involuntary separation" }).model);
       await thread.say(AGAIN);
-      expect(ticked(t, id)).toEqual(["notice_not_fulfilled"]);
+      expect([...ticked(t, id)].sort()).toEqual(["immediate_voluntary_resignation", "notice_not_fulfilled"]);
     },
   }),
 ];
