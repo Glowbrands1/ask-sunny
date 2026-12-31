@@ -14,7 +14,7 @@
   the boxes. Boxes the model never selects by label (involuntary separation,
   escalation options), the warning type and payroll deductions are excluded.
 - "The same type of coaching for <B>" made a card with no account while the
-  reply read one out. The proposal is checked once against the earlier card,
+  reply read one out. The card now tells the model the earlier card has one,
   an account the card lacks is never read back, and a waiting card is checked
   again when the reply is only the no-Create line.
 - A coaching card with no account asks what the coaching covers, not "what

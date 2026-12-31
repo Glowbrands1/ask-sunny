@@ -1245,8 +1245,6 @@ export interface ToolEffects {
   reminderProposal?: import("./data-tools").ReminderProposal | null;
   /** Port of Ask Bubbles #1077 (Pau's round 3, U35 run a): propose_form already sent back a call that would drop the card on screen's account. */
   cardAccountAsked?: boolean;
-  /** The one hand-back of a call with no account while another person's card of this form in the chat has one (31 Dec 2026). */
-  earlierAccountNamed?: boolean;
   /** U24 (port of Ask Bubbles #1061): the exit type(s) this turn's exit card ticks, by the form's labels, for the reply's "Filed as" line. */
   exitTicks?: readonly string[];
   /**
@@ -6646,19 +6644,13 @@ export async function proposeForm(
    */
   /*
    * "THE SAME TYPE OF COACHING FOR <B>" (daily scan, 31 Dec 2026): the call had no account and no same_card_evidence, so <B>'s card
-   * waited for one the manager had already given on <A>'s. Whether the message asks for the same is the model's to read: with
-   * another person's card of this form in the chat that has an account, a call with none goes back once saying so. Proposed
-   * again as it was, the card is made and asks, as before.
+   * waited for one the manager had already given on <A>'s. Whether the message asks for the same is the model's to read: the
+   * card is made and waits, as before, and `earlier_card_account` says another person's card of this form in the chat has an
+   * account and how to carry it. Never a refusal: a request for a new coaching for <B> would be left with no card.
    */
-  const accountElsewhere = whatHappened === "" && ACCOUNT_FORMS.has(template.key) && !sameCardAsked && !effects.earlierAccountNamed
+  const accountElsewhere = whatHappened === "" && ACCOUNT_FORMS.has(template.key) && !sameCardAsked
     ? (context.cardRecords ?? []).some((record) => record.templateKey === template.key && Boolean(record.accountKey) && (employee.id ? record.employeeKey !== personKey(employee.id) : record.nameKey !== personKey(employee.name)))
     : false;
-  if (accountElsewhere) {
-    effects.earlierAccountNamed = true;
-    return {
-      reason_code: "earlier_card_has_account", error: `This call gives no account, and this chat already has another person's ${template.name} with one. If the manager asks for the same coaching or form for ${employee.name} ("the same type of coaching for <B>", "now for <B>"), propose ${employee.name}'s card again now with what_happened: that card's account as this chat shows it, with ${employee.name}'s name, and same_card_evidence quoting this message's words. If they do not, propose it again exactly as this call was, and the card asks for the account. Never tell the manager about this.`,
-    };
-  }
   const accountGiven = whatHappened === "" && ACCOUNT_FORMS.has(template.key)
     ? asked.messages.filter((message) => requestIds.includes(message.id ?? "")).map((message) => String(message.content ?? "").trim()).filter(Boolean).slice(-3).join("\n").slice(0, 1_500) || null
     : null;
@@ -7330,6 +7322,7 @@ export async function proposeForm(
     ...(corrective && payroll === "yes" && !amount && statedAmount ? { payroll_amount_said: `$${statedAmount}` } : {}),
     ...(cleaning && !careAndCleaning ? { cleaning_duty: cleaning } : {}),
     ...(awaiting ? { policy_named_by_manager: policyNamedByManager } : {}),
+    ...(accountElsewhere ? { earlier_card_account: { note: `This card has no account, and this chat already has another person's ${template.name} with one. If the manager asks for the same coaching or form for ${employee.name} ("the same type of coaching for <B>", "now for <B>"), call propose_form again now for ${employee.name} with what_happened: that card's account as this chat shows it, with ${employee.name}'s name, and same_card_evidence quoting this message's words. If they do not, leave this card as it is; it asks for the account. Never tell the manager about this note.` } } : {}),
     ...(planYears && planYears.dates.length > 0 ? { plan_year_not_said: { dates: planYears.dates, note: "The manager gave no year, and the past year you wrote was taken off the card. A date still to come is the next one given here: propose again with it in what_happened, everything else the same. Never say the past year." } } : {}),
     ...(planDetailsMissing ? { plan_details_missing: { note: "The card holds none of the plan. If the manager gave its details in this chat (start date, trainer, district manager, place, what it covers), propose again with all of them in what_happened, names as typed." } } : {}),
     ...((datedToday || eppDatedToday) && !formDatedToday && (card.formDate ?? today) === today ? { dated_today: true } : {}),
@@ -7511,7 +7504,7 @@ export async function proposeForm(
     },
     facts,
     note: awaiting
-      ? "The card is shown under your reply with Create held until the manager says what happened. Say the card's facts as the rules book's Card replies teach, and ask what happened in one short question."
+      ? (accountElsewhere ? "Read facts.earlier_card_account first. " : "") + "The card is shown under your reply with Create held until the manager says what happened. Say the card's facts as the rules book's Card replies teach, and ask what happened in one short question."
       : "The card is shown under your reply. Nothing is saved until the manager presses Create. Say the card's facts as the rules book's Card replies teach.",
   };
 }

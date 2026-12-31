@@ -70,13 +70,10 @@ async function firstCard(t: ReplayContext) {
   return thread;
 }
 
-/** The second person's card as production had it: no account, though the reply says it has one. The hint is not taken. */
+/** The second person's card as production had it: no account, though the reply says it has one. The hint is not taken, and the card is still made. */
 async function waitingCard(t: ReplayContext) {
   const thread = await firstCard(t);
-  t.loopModel!(loopStandIn((view) => {
-    const result = lastResult(view, "propose_form") as { card?: unknown } | null;
-    return result?.card ? { text: "Here's the Coaching Form for **Merrin**." } : newCard(view);
-  }));
+  t.loopModel!(loopStandIn((view) => (lastResult(view, "propose_form") ? { text: "Here's the Coaching Form for **Merrin**." } : newCard(view))));
   const reply = await thread.say(SAME);
   expect(reply.formProposal?.supportsInlineDraft).toBe(false);
   return { thread, reply };
@@ -126,17 +123,16 @@ function editing(id: string, values: Record<string, string>) {
 export const DEC31_PLANNED_COACHING_AND_EXIT_SAVED_CASES: ReplayCase[] = [
   loopOnly({
     id: "dec31-same-type-of-coaching-carries-the-account",
-    title: `"${SAME}": a card proposed with no account goes back once, naming the earlier card, and is made ready with its account`,
+    title: `"${SAME}": a card proposed with no account says the earlier card has one, and is made ready with it`,
     report: REPORT,
     status: "fixed",
     async run(t) {
       const thread = await firstCard(t);
       const model = loopStandIn((view) => {
-        const result = lastResult(view, "propose_form") as { card?: unknown; reason_code?: string } | null;
-        if (result?.card) return { text: `Here's the Coaching Form for **Merrin**.\n\n**Details of Coaching:** ${SECOND_ACCOUNT}\n\n**Policy:** Standards of Conduct Policy, JBA Policy Manual p.12` };
-        return result?.reason_code === "earlier_card_has_account"
-          ? newCard(view, { what_happened: SECOND_ACCOUNT, same_card_evidence: { ...evidenceFrom(view, "the same type of coaching"), kind: "same_form" } })
-          : newCard(view);
+        const result = lastResult(view, "propose_form") as { card?: { observation?: string | null }; facts?: { earlier_card_account?: unknown } } | null;
+        if (!result) return newCard(view);
+        if (result.facts?.earlier_card_account) return newCard(view, { what_happened: SECOND_ACCOUNT, same_card_evidence: { ...evidenceFrom(view, "the same type of coaching"), kind: "same_form" } });
+        return { text: "Here's the Coaching Form for **Merrin**." };
       });
       t.loopModel!(model);
       const reply = await thread.say(SAME);
