@@ -74,6 +74,8 @@ export type RefusalReason =
   | "not_draft"
   /** CHAT_GLOSSARY_ENABLED: the employee's name would be a glossary term ("msb"). */
   | "glossary_term"
+  /** A final employment action (the exit form's involuntary separation) a chat edit asked for: only the manager ticks it. */
+  | "final_action_by_hand"
   /** FORM_EDIT_NOOP_GUARD_ENABLED: the op leaves the field as it is, or copies the latest message. */
   | "same_value"
   | "copies_message";

@@ -21,5 +21,12 @@
   happened". A coaching yet to be given is an account.
 
 **Ask Bubbles:** fixed there first; ported here on 31 Dec 2026.
-**Tests:** `dec31-planned-coaching-and-exit-saved-cases.ts` in both replay packs
-(all 8 cases fail on the old code), and `card-lines.test.ts`.
+**Added the same day (Pau):** the AI never ticks the exit form's "Immediate
+involuntary separation" on a draft from chat. `edit_form` refuses it and says the
+manager ticks it on the form, and the one writer refuses it on every path where a
+model chose the value. A termination the manager states when the form is made is
+still ticked by code; the Type of Warning keeps its own lock. Same code in both
+apps: fixed in Ask Bubbles first; ported here.
+
+**Tests:** `form-write.test.ts`, and `dec31-planned-coaching-and-exit-saved-cases.ts` in both replay packs
+(all fail on the old code), and `card-lines.test.ts`.

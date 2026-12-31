@@ -31,7 +31,7 @@ import { blankFormPhrase } from "@/lib/forms/forms-guide";
 import { offerLetterTurn } from "./offer-letter-card";
 import { MSB_CA_POLICY, MSB_CA_TEMPLATE_KEY, msbCaDocument, readMsbCaFromManagerWords, templateKeyForRequest, withMonthYearOnObserved, type PriorMsbCaRow } from "@/lib/forms/msb-ca";
 import { checkboxGroupsForVariant, parseFormDocument } from "@/lib/forms/document";
-import { SENSITIVE_ACTION_OPTION_KEYS } from "@/lib/forms/escalation-guard";
+import { finalActionAsked, SENSITIVE_ACTION_OPTION_KEYS } from "@/lib/forms/escalation-guard";
 import { draftableCheckboxGroups, draftableFields } from "@/lib/forms/responsibility";
 import { readSalonMentions, rosterSalonName } from "@/lib/forms/salon-mention";
 import { typedAddressSpans } from "@/lib/forms/address-spans";
@@ -8257,8 +8257,17 @@ export async function editForm(
      * options, by key or label, is written as that tick, under the writer's own rules. Anything else is refused as before,
      * with the boxes the form has (`tick_boxes`). The level and the payroll answer keep their own guards below.
      */
-    const tickGroups = checkboxGroupsForVariant(parseFormDocument(loaded.version.document), loaded.instance.variantKey)
-      .filter((group) => group.key !== "warning_type" && group.key !== "payroll_deduct")
+    const editGroups = checkboxGroupsForVariant(parseFormDocument(loaded.version.document), loaded.instance.variantKey)
+      .filter((group) => group.key !== "warning_type" && group.key !== "payroll_deduct");
+    /* The box that says a person was let go is the manager's own tick, by key or label (Pau, 31 Dec 2026): refused, and said plainly. */
+    for (const [field, value] of Object.entries(values)) {
+      const asked = tickAsked(editGroups, field, value);
+      const held = asked ? loaded.values.find((row) => row.fieldKey === asked.group)?.checked ?? [] : [];
+      if (!asked || !finalActionAsked(asked.group, asked.option, held)) continue;
+      const box = editGroups.find((group) => group.key === asked.group)?.options.find((option) => option.key === asked.option)?.label ?? asked.option;
+      return { reason_code: "final_action_by_hand", error: `"${box}" is ticked only by the manager, on the form itself. Nothing was written. Send any other change again without it, and never say it was ticked.`, say_exactly: `I can't tick "${box}" from chat. If that's the decision, please tick it on the form yourself.` };
+    }
+    const tickGroups = editGroups
       /* A final employment action (the exit form's involuntary box) is never matched here or offered to the model. */
       .map((group) => ({ ...group, options: group.options.filter((option) => !SENSITIVE_ACTION_OPTION_KEYS.has(option.key)) }));
     for (const [field, value] of Object.entries(values)) {

@@ -260,10 +260,28 @@ export const DEC31_PLANNED_COACHING_AND_EXIT_SAVED_CASES: ReplayCase[] = [
       t.loopModel!(both.model);
       await thread.say(AGAIN);
       expect([...ticked(t, id)].sort(), JSON.stringify(both.seen.result)).toEqual(["immediate_voluntary_resignation", "notice_not_fulfilled"]);
-      /* The involuntary box is never the model's to tick, however it is named. */
-      t.loopModel!(editing(id, { resignation_type: "Immediate involuntary separation" }).model);
+    },
+  }),
+  loopOnly({
+    id: "dec31-involuntary-box-is-never-ticked-by-the-ai",
+    title: "The exit form's involuntary box sent by edit_form, by key, label or the box itself: refused, nothing saved, and the manager is told to tick it",
+    report: `${REPORT}; the owner, 31 Dec 2026: the AI never ticks it from chat`,
+    status: "fixed",
+    async run(t) {
+      const { thread, id } = await exitDraft(t);
+      const asked: Record<string, string>[] = [{ resignation_type: "immediate_involuntary_separation" }, { resignation_type: "Immediate involuntary separation" }, { immediate_involuntary_separation: "yes" }];
+      for (const values of asked) {
+        const edit = editing(id, values);
+        t.loopModel!(edit.model);
+        await thread.say(AGAIN);
+        expect(ticked(t, id), JSON.stringify(values)).toEqual([]);
+        expect(edit.seen.result?.reason_code).toBe("final_action_by_hand");
+        expect(edit.seen.result?.say_exactly).toMatch(/tick it on the form yourself/);
+      }
+      /* The other boxes still save. */
+      t.loopModel!(editing(id, { immediate_voluntary_resignation: "yes" }).model);
       await thread.say(AGAIN);
-      expect([...ticked(t, id)].sort()).toEqual(["immediate_voluntary_resignation", "notice_not_fulfilled"]);
+      expect(ticked(t, id)).toEqual(["immediate_voluntary_resignation"]);
     },
   }),
 ];

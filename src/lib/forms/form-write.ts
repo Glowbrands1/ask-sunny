@@ -36,6 +36,7 @@ import {
   type Refusal,
 } from "./form-reducer";
 import { MANAGER_STATED_KEYS, draftDates, statedDates, templateRules, writeInsOf } from "./form-reducer-draft";
+import { finalActionAsked } from "./escalation-guard";
 import { HEADER_KEYS, checkedClaim, formLabels, snapshotDiff, snapshotOf, type FormSnapshot } from "./form-snapshot";
 import {
   applyAssistantDraft,
@@ -282,6 +283,8 @@ export function protectedValuesFor(loaded: LoadedInstance, latest: string, today
  * hand the turn off, all or nothing. Code's own values (`derived`) and the
  * draft paths are not checked. Off: the rules as before.
  */
+/** The paths where a model chose the values it writes. */
+const MODEL_EDIT_PATHS: ReadonlySet<FormEditPath> = new Set(["tool", "patch", "revision", "open_draft"]);
 const NOOP_GUARDED_PATHS: ReadonlySet<FormEditPath> = new Set(["tool", "patch", "revision", "correction", "reopen"]);
 
 /** The reducer's rules for the path. */
@@ -532,6 +535,18 @@ export async function writeFormEdits(instanceId: string, ops: readonly FormEditO
   // CHAT_GLOSSARY_ENABLED: a glossary term ("msb") is never saved as the employee. Off, nothing is refused here.
   for (const op of ops) {
     if (op.field === "employee_name" && op.op !== "clear" && typeof op.value === "string" && isGlossaryTerm(op.value)) refused.push({ key: op.field, reason: "glossary_term" });
+  }
+  /*
+   * A FINAL EMPLOYMENT ACTION IS NEVER THE AI'S TICK (31 Dec 2026): on the paths where a model chose the value, a box that
+   * says a person was let go is refused. A termination the manager states is ticked by code when the form is made (path
+   * "stated"), and the manager can always tick it on the form.
+   */
+  if (MODEL_EDIT_PATHS.has(rules.path)) {
+    const groups = groupsOf(loaded);
+    for (const op of ops) {
+      if (op.op === "clear" || op.derived === true || !groups[op.field]) continue;
+      if (finalActionAsked(op.field, op.value ?? "", before[op.field]?.value ?? [])) refused.push({ key: op.field, reason: "final_action_by_hand" });
+    }
   }
   if (isGlossaryTerm(rules.employeeColumn)) refused.push({ key: "employee_name", reason: "glossary_term" });
   if (refused.length > 0) return refusedAll(refused);

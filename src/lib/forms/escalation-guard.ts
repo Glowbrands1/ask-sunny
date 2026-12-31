@@ -66,6 +66,17 @@ export const SENSITIVE_ACTION_OPTION_KEYS: ReadonlySet<string> = new Set([
   "immediate_involuntary_separation",
 ]);
 
+/**
+ * A final employment action a chat edit asks a tick-box group to hold that it does not hold yet, or null (31 Dec 2026: the chat's
+ * direct edit and its patch reader never passed `refuseSensitiveSelections`, so both ticked the exit form's involuntary box).
+ * The Type of Warning is not this: a termination there has its own lock on the manager's words (`termination-word.ts`).
+ */
+export function finalActionAsked(group: string, asked: string | readonly string[], held: string | readonly string[] = []): string | null {
+  if (group === "warning_type") return null;
+  const before = new Set(typeof held === "string" ? [held] : held);
+  return (typeof asked === "string" ? [asked] : asked).find((option) => SENSITIVE_ACTION_OPTION_KEYS.has(option) && !before.has(option)) ?? null;
+}
+
 export interface SensitiveSelectionResult {
   /** The checked map with sensitive selections removed. */
   readonly checked: Record<string, string[]>;
