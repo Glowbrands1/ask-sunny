@@ -31,6 +31,7 @@ import { blankFormPhrase } from "@/lib/forms/forms-guide";
 import { offerLetterTurn } from "./offer-letter-card";
 import { MSB_CA_POLICY, MSB_CA_TEMPLATE_KEY, msbCaDocument, readMsbCaFromManagerWords, templateKeyForRequest, withMonthYearOnObserved, type PriorMsbCaRow } from "@/lib/forms/msb-ca";
 import { checkboxGroupsForVariant, parseFormDocument } from "@/lib/forms/document";
+import { SENSITIVE_ACTION_OPTION_KEYS } from "@/lib/forms/escalation-guard";
 import { draftableCheckboxGroups, draftableFields } from "@/lib/forms/responsibility";
 import { readSalonMentions, rosterSalonName } from "@/lib/forms/salon-mention";
 import { typedAddressSpans } from "@/lib/forms/address-spans";
@@ -1244,6 +1245,8 @@ export interface ToolEffects {
   reminderProposal?: import("./data-tools").ReminderProposal | null;
   /** Port of Ask Bubbles #1077 (Pau's round 3, U35 run a): propose_form already sent back a call that would drop the card on screen's account. */
   cardAccountAsked?: boolean;
+  /** The one hand-back of a call with no account while another person's card of this form in the chat has one (31 Dec 2026). */
+  earlierAccountNamed?: boolean;
   /** U24 (port of Ask Bubbles #1061): the exit type(s) this turn's exit card ticks, by the form's labels, for the reply's "Filed as" line. */
   exitTicks?: readonly string[];
   /**
@@ -2962,10 +2965,14 @@ export const CREATE_NOT_OFFERED_NOTE =
   "This card shows NO Create button until the manager gives what it waits for. Never tell the manager to press Create, look for it, scroll or refresh: end the reply with say_exactly.";
 
 /** The one line a card with no Create button ends with: the detail it is waiting for. `dates` are "M/D" as the manager wrote them. */
-export function createNotOfferedLine(missing: CreateNotOffered, dates: readonly string[] = []): string {
-  const head = "There's no Create button on this card yet:";
+export const NO_CREATE_YET = "There's no Create button on this card yet:";
+export function createNotOfferedLine(missing: CreateNotOffered, dates: readonly string[] = [], templateKey: string | null = null): string {
+  const head = NO_CREATE_YET;
   if (missing === "employee") return `${head} tell me who this form is for, and I'll add it.`;
   if (missing === "location") return `${head} tell me which ${locationWord()} this is about (or pick it on the card), and the button will appear.`;
+  /* Daily scan, 31 Dec 2026: a coaching need not be about something that happened, and may still be to come. */
+  const { coaching, followUpCoaching } = appConfig().formKeys;
+  if (missing === "account" && (templateKey === coaching || templateKey === followUpCoaching)) return `${head} tell me what the coaching covers, and I'll add it.`;
   if (missing === "account") return `${head} tell me what happened, and I'll add it.`;
   const which = dates.length > 1 ? `: ${dates.slice(0, -1).join(", ")} or ${dates.at(-1)}` : "";
   return `${head} tell me the date it happened${which}, and I'll add it.`;
@@ -6637,6 +6644,21 @@ export async function proposeForm(
    * as a fact (the newest three), and the model reads whether they say what happened. No word list (INCIDENT_VERB,
    * NOT_AN_ACCOUNT, latestAccount) decides it.
    */
+  /*
+   * "THE SAME TYPE OF COACHING FOR <B>" (daily scan, 31 Dec 2026): the call had no account and no same_card_evidence, so <B>'s card
+   * waited for one the manager had already given on <A>'s. Whether the message asks for the same is the model's to read: with
+   * another person's card of this form in the chat that has an account, a call with none goes back once saying so. Proposed
+   * again as it was, the card is made and asks, as before.
+   */
+  const accountElsewhere = whatHappened === "" && ACCOUNT_FORMS.has(template.key) && !sameCardAsked && !effects.earlierAccountNamed
+    ? (context.cardRecords ?? []).some((record) => record.templateKey === template.key && Boolean(record.accountKey) && (employee.id ? record.employeeKey !== personKey(employee.id) : record.nameKey !== personKey(employee.name)))
+    : false;
+  if (accountElsewhere) {
+    effects.earlierAccountNamed = true;
+    return {
+      reason_code: "earlier_card_has_account", error: `This call gives no account, and this chat already has another person's ${template.name} with one. If the manager asks for the same coaching or form for ${employee.name} ("the same type of coaching for <B>", "now for <B>"), propose ${employee.name}'s card again now with what_happened: that card's account as this chat shows it, with ${employee.name}'s name, and same_card_evidence quoting this message's words. If they do not, propose it again exactly as this call was, and the card asks for the account. Never tell the manager about this.`,
+    };
+  }
   const accountGiven = whatHappened === "" && ACCOUNT_FORMS.has(template.key)
     ? asked.messages.filter((message) => requestIds.includes(message.id ?? "")).map((message) => String(message.content ?? "").trim()).filter(Boolean).slice(-3).join("\n").slice(0, 1_500) || null
     : null;
@@ -7154,7 +7176,7 @@ export async function proposeForm(
           : datesAsked.length > 0 && ACCOUNT_FORMS.has(template.key) ? "form_date" : null
     : null;
   effects.proposalNoCreate = noCreate;
-  effects.proposalNoCreateLine = noCreate ? createNotOfferedLine(noCreate, datesAsked) : null;
+  effects.proposalNoCreateLine = noCreate ? createNotOfferedLine(noCreate, datesAsked, template.key) : null;
   /*
    * f048b (QA's live 23a, 20 Nov 2026): the follow-up date Create sets, said on the card. FOLLOW_UP_DATE_REQUIRED_ENABLED
    * (HR, 9 Dec 2026): no default date; a date the manager stated, else a question for one on a form HR tracks.
@@ -7311,7 +7333,7 @@ export async function proposeForm(
     ...(planYears && planYears.dates.length > 0 ? { plan_year_not_said: { dates: planYears.dates, note: "The manager gave no year, and the past year you wrote was taken off the card. A date still to come is the next one given here: propose again with it in what_happened, everything else the same. Never say the past year." } } : {}),
     ...(planDetailsMissing ? { plan_details_missing: { note: "The card holds none of the plan. If the manager gave its details in this chat (start date, trainer, district manager, place, what it covers), propose again with all of them in what_happened, names as typed." } } : {}),
     ...((datedToday || eppDatedToday) && !formDatedToday && (card.formDate ?? today) === today ? { dated_today: true } : {}),
-    ...(noCreate ? { create_not_offered: { missing: noCreate, say_exactly: createNotOfferedLine(noCreate, datesAsked), note: CREATE_NOT_OFFERED_NOTE } } : {}),
+    ...(noCreate ? { create_not_offered: { missing: noCreate, say_exactly: createNotOfferedLine(noCreate, datesAsked, template.key), note: CREATE_NOT_OFFERED_NOTE } } : {}),
     ...(followUpNotKept ? { follow_up_date_not_kept: { date: followUpNotKept, note: "follow_up_date was not kept: the quoted words are not the manager's in this request, or do not name that day (today or later). Never say a follow-up date is set; ask for it as follow_up_not_set says." } } : {}),
     /*
      * f048b (QA's live 23a, 20 Nov 2026): the follow-up date Create sets (#1134: stated, else a week after the form date),
@@ -8235,6 +8257,23 @@ export async function editForm(
     }
     // The warning level is a tick box on the form: written as a checked group, never as text.
     const checked: Record<string, string[]> = {};
+    /*
+     * A TICK BOX TAKES ITS LABEL TOO (daily scan, 31 Dec 2026): how the person left was sent as the box itself
+     * (immediate_voluntary_resignation: "yes") and then as its label, both were refused (unknown_field, unknown_option)
+     * with nothing saying what the form takes, and only the last day worked was saved. A value that is one of the form's own
+     * options, by key or label, is written as that tick, under the writer's own rules. Anything else is refused as before,
+     * with the boxes the form has (`tick_boxes`). The level and the payroll answer keep their own guards below.
+     */
+    const tickGroups = checkboxGroupsForVariant(parseFormDocument(loaded.version.document), loaded.instance.variantKey)
+      .filter((group) => group.key !== "warning_type" && group.key !== "payroll_deduct")
+      /* A final employment action (the exit form's involuntary box) is never matched here or offered to the model. */
+      .map((group) => ({ ...group, options: group.options.filter((option) => !SENSITIVE_ACTION_OPTION_KEYS.has(option.key)) }));
+    for (const [field, value] of Object.entries(values)) {
+      const tick = tickAsked(tickGroups, field, value);
+      if (!tick) continue;
+      checked[tick.group] = [tick.option];
+      delete values[field];
+    }
     if (values.warning_type) {
       /* Batch G (G19): verbal, written or termination only; anything else (a demotion) is refused, never ticked as termination. */
       const kind = exactWarningLevel(values.warning_type);
@@ -8416,6 +8455,7 @@ export async function editForm(
       ...(amountMissing ? { payroll_amount_missing: { ask_exactly: PAYROLL_AMOUNT_QUESTION } } : {}),
       /* QA's live finding: a field the writer refused carries the fix (the keys a direct edit takes, and the date's key). */
       ...(refused.length > 0 ? directEditFix(loaded, fieldKeys) : {}),
+      ...tickBoxesFor(tickGroups, refused.map((row) => row.field)),
       ...(unchanged.length > 0 ? { unchanged } : {}),
       ...(alreadySet.length > 0 ? { already_set: alreadySet } : {}),
       /* Pau, 24 Nov brief, item 4: every field this message cleared or restated, by the form's own label; the reply names each. */
@@ -8671,6 +8711,38 @@ function directEditFix(loaded: { readonly version: { readonly document: unknown 
 }
 
 /** The form's own field keys, from its template document. */
+interface TickGroup {
+  readonly key: string;
+  readonly label: string;
+  readonly options: readonly { readonly key: string; readonly label: string }[];
+}
+
+/** The one box a direct edit names: a group's key with an option's key or label, or the option's own key with yes. Null for anything else. */
+export function tickAsked(groups: readonly TickGroup[], field: string, value: string): { group: string; option: string } | null {
+  const flat = (text: string) => text.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+  const said = flat(value);
+  if (said === "") return null;
+  const group = groups.find((entry) => entry.key === field);
+  if (group) {
+    const named = group.options.filter((option) => flat(option.key) === said || flat(option.label) === said);
+    return named.length === 1 ? { group: group.key, option: named[0]!.key } : null;
+  }
+  const holders = groups.filter((entry) => entry.options.some((option) => option.key === field));
+  if (holders.length !== 1) return null;
+  const option = holders[0]!.options.find((entry) => entry.key === field)!;
+  return ["yes", "true", "x", "checked", "ticked", flat(option.key), flat(option.label)].includes(said) ? { group: holders[0]!.key, option: option.key } : null;
+}
+
+/** With a tick refused: the boxes of the group it named, by label, and how to send one. */
+function tickBoxesFor(groups: readonly TickGroup[], refused: readonly string[]): { tick_boxes?: { field: string; label: string; options: string[] }[]; tick_boxes_note?: string } {
+  const named = groups.filter((group) => refused.some((field) => field === group.key || group.options.some((option) => option.key === field)));
+  if (named.length === 0) return {};
+  return {
+    tick_boxes: named.map((group) => ({ field: group.key, label: group.label, options: group.options.map((option) => option.label) })),
+    tick_boxes_note: "A tick box takes values { <field>: \"<one of its options, exactly>\" }. Pick one only when the manager's words say it; otherwise ask which.",
+  };
+}
+
 /** The label of the form's own account field (Observation of Offense, Details of Coaching, …), read from its template. */
 async function accountLabelOf(document: unknown): Promise<string | null> {
   try {

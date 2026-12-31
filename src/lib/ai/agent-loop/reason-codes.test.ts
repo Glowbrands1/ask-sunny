@@ -113,6 +113,9 @@ const KNOWN = new Set([
   // Added on purpose (QA's silent-failure scan, 29 Nov 2026; ONE_CARD_PER_INCIDENT_ENABLED): a second card this turn for the
   // same person and form, another incident by its dates, is refused and offered next.
   "one_card_another_incident",
+  // Added on purpose (the sibling app's daily scan, 31 Dec 2026): a coaching card proposed with no account while another
+  // person's card of the same form in this chat has one goes back once ("the same type of coaching for <B>").
+  "earlier_card_has_account",
   // Added on purpose (Pau, 7 Dec 2026; BLANK_TEMPLATE_PREVIEW_ENABLED, EXIT_REQUEST_NAME_IS_SUBJECT_ENABLED,
   // EXIT_TERM_SHORTHAND_ASKS_ENABLED): "show a blank <form>" makes no card; an exit card for someone else in the story
   // than the person the request names, or a name met only after a title; an exit with a termination word filed as a resignation.

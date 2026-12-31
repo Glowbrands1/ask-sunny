@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
 import { EXIT_CARD_LABELS } from "./exit-read-back";
-import { CARD_LINE_LABELS, cardLines, historyReply, withoutAppNotes, withoutCardLines } from "./card-lines";
+import { ACCOUNT_LINE_LABELS, CARD_LINE_LABELS, cardLines, historyReply, withoutAppNotes, withoutCardLines } from "./card-lines";
 
 /* Port of Ask Bubbles #1038 (its QA's live re-run 2, 22 Nov 2026, "saved ≠ card"); the person is invented. */
 describe("card lines", () => {
@@ -56,5 +56,18 @@ describe("card lines", () => {
     expect(withoutCardLines("Got it.\nObservation of Offense — Marisol left early twice.\nPress Create when ready.")).toBe("Got it.\nPress Create when ready.");
     /* Naming a field, or asking for it, sets nothing. */
     expect(cardLines("Is payroll deduct applicable? If so, how much?\nWhat Type of Warning should this be?\nThe policy is the one on the card.")).toEqual([]);
+  });
+
+  /* Daily scan, 31 Dec 2026: this reply is one line holding a card label; left out whole, it became the empty message the API refuses. */
+  it("an earlier reply that is only card lines is kept, never shown to the model as an empty message", () => {
+    const reply = "Brisa's last day worked is now saved as 12/27/2026. Just confirming: Brisa gave a two-week notice but the company is accepting it effective immediately.";
+    expect(cardLines(reply).map((line) => line.label)).toEqual(["Last Day Worked"]);
+    expect(historyReply(reply, null)).toBe(reply);
+  });
+
+  it("the coaching form's account is a card line, and can be left out on its own", () => {
+    const reply = "Here's the Coaching Form.\n\n**Details of Coaching:** Going over weekly reviews.\n\n**Policy:** Attendance";
+    expect(cardLines(reply).map((line) => line.label)).toEqual(["Details of Coaching", "Policy"]);
+    expect(withoutCardLines(reply, ACCOUNT_LINE_LABELS)).toBe("Here's the Coaching Form.\n\n**Policy:** Attendance");
   });
 });

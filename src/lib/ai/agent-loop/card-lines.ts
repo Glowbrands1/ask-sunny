@@ -21,8 +21,14 @@
 import { EXIT_CARD_LABELS } from "./exit-read-back";
 import { fieldsSaid } from "./field-said";
 
+/**
+ * The incident forms' own labels for the account. "Details of Coaching" was not one until the daily scan of 31 Dec 2026: a reply
+ * wrote it over a card that held no account, on turns that called no tool, and nothing sent the reply back.
+ */
+export const ACCOUNT_LINE_LABELS: readonly string[] = ["Observation of Offense", "Details of Coaching"];
+
 export const CARD_LINE_LABELS: readonly string[] = [
-  "Observation of Offense",
+  ...ACCOUNT_LINE_LABELS,
   "Prior actions",
   "Policy",
   "Type of Warning",
@@ -57,9 +63,9 @@ export function cardLines(reply: string): CardLine[] {
   return out;
 }
 
-/** The reply without its card lines. */
-export function withoutCardLines(reply: string): string {
-  const drop = new Set(cardLines(reply).map((line) => line.line));
+/** The reply without its card lines (or only those under `labels`). */
+export function withoutCardLines(reply: string, labels: readonly string[] = CARD_LINE_LABELS): string {
+  const drop = new Set(cardLines(reply).filter((line) => labels.includes(line.label)).map((line) => line.line));
   return reply.split("\n").filter((line) => !drop.has(line)).join("\n").replace(/\n{3,}/g, "\n\n").trim();
 }
 
@@ -85,10 +91,16 @@ function heldOnCard(reply: string): string {
     .join("; ");
 }
 
-/** An earlier reply as the model's history shows it: no app notes, and a card reply's card lines as one stand-in line. */
+/**
+ * An earlier reply as the model's history shows it: no app notes, and a card reply's card lines as one stand-in line.
+ *
+ * Daily scan, 31 Dec 2026: "<P>'s last day worked is now saved as 12/27/2026. Just confirming: …" is one line holding a card
+ * label, so it was left out whole and the reply became an empty message. The API refuses one, so every later message in
+ * that chat failed. A reply that is nothing but card lines is kept as it was written.
+ */
 export function historyReply(content: string, cardForm: string | null): string {
   const bare = withoutAppNotes(content);
-  if (!cardForm) return withoutCardLines(bare);
+  if (!cardForm) return withoutCardLines(bare) || bare;
   const held = heldOnCard(bare);
   return `${withoutCardLines(bare)}\n\n[card shown under this reply: ${cardForm}, made by propose_form; the card itself is on the manager's screen${held ? `; it held: ${held}` : ""}]`;
 }

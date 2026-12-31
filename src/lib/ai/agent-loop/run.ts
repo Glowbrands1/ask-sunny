@@ -1,7 +1,7 @@
 import { POLICY_MANUAL_SIGNED_KEY, POLICY_MANUAL_SIGNED_LABEL } from "@/lib/forms/prior-actions";
 import { offerPayBoxesEnabled } from "@/lib/forms/offer-pay-boxes";
 import { EXIT_METHOD_LABELS } from "@/lib/forms/exit-details";
-import { cardLines, historyReply, withoutAppNotes, withoutCardLines } from "./card-lines";
+import { ACCOUNT_LINE_LABELS, cardLines, historyReply, withoutAppNotes, withoutCardLines } from "./card-lines";
 import { withCardOpening } from "./card-opening";
 import { exitReadBackMismatch, withoutUnsavedExitLines } from "./exit-read-back";
 import "server-only";
@@ -81,6 +81,7 @@ import {
   quoteNamesForm,
   accountWordKind,
   createNotOfferedLine,
+  NO_CREATE_YET,
   type ToolContext,
   type ToolEffects,
   type ToolResult,
@@ -494,6 +495,8 @@ function conversationOf(history: readonly ChatMessage[], question: string, quest
   // Two turns of one role in a row (a failed reply left out) are joined, as the API needs them to alternate.
   const merged: { role: "user" | "assistant"; content: unknown }[] = [];
   for (const turn of [...earlier, current]) {
+    /* The API refuses an empty message, and the chat could then never answer again (daily scan, 31 Dec 2026). */
+    if (typeof turn.content === "string" && turn.content.trim() === "") continue;
     const previous = merged.at(-1);
     if (previous && previous.role === turn.role) previous.content = `${String(previous.content)}\n\n${String(turn.content)}`;
     else merged.push({ ...turn });
@@ -1246,7 +1249,7 @@ async function loop(input: AgentTurnInput): Promise<AskResponse> {
     ...(chatOpenForms.length > 0 ? { otherOpenForms: chatOpenForms } : {}),
     cardOpen: cardOpenAtStart,
     cardOpenForm: cardOnScreen?.templateName ?? null,
-    ...(activeCard?.noCreate && followUpAnswerKeepsCreateEnabled() ? { cardOpenNoCreate: createNotOfferedLine(activeCard.noCreate), ...(activeCard !== cardOnScreen ? { activeCardForm: activeCard.templateName ?? "a card" } : {}) } : {}),
+    ...(activeCard?.noCreate && followUpAnswerKeepsCreateEnabled() ? { cardOpenNoCreate: createNotOfferedLine(activeCard.noCreate, [], activeCard.templateKey), ...(activeCard !== cardOnScreen ? { activeCardForm: activeCard.templateName ?? "a card" } : {}) } : {}),
     managerName: input.actor.displayName,
     role: input.actor.role,
     salons: authorizedSalonIds(input.actor.scope).map((id) => salonLabel(id)!),
@@ -1260,7 +1263,7 @@ async function loop(input: AgentTurnInput): Promise<AskResponse> {
       ? (input.openFormId
           ? { kind: "draft_open" }
           : activeCard
-            ? { kind: "card_open", form: activeCard.templateName ?? null, ...(activeCard !== cardOnScreen ? { earlier: true } : {}), ...(activeCard.noCreate && followUpAnswerKeepsCreateEnabled() ? { waitingFor: createNotOfferedLine(activeCard.noCreate) } : {}) }
+            ? { kind: "card_open", form: activeCard.templateName ?? null, ...(activeCard !== cardOnScreen ? { earlier: true } : {}), ...(activeCard.noCreate && followUpAnswerKeepsCreateEnabled() ? { waitingFor: createNotOfferedLine(activeCard.noCreate, [], activeCard.templateKey) } : {}) }
             : { kind: "nothing" })
       : null,
     ...(input.answerMode && input.answerMode !== "standard" ? { answerMode: input.answerMode } : {}),
@@ -1560,11 +1563,19 @@ async function loop(input: AgentTurnInput): Promise<AskResponse> {
       const noCardThisTurn = () => effects.proposal === null && shownCard !== null;
       /* B6 (port of Ask Bubbles #1036): an exit card shown under the last reply, and none proposed this turn. */
       const exitOnScreenOnly = !effects.proposal && shownCard?.templateKey === appConfig().formKeys.exit;
+      /*
+       * Daily scan, 31 Dec 2026: a card waiting for its account. "yes" (to the details the reply had shown), "DM and <P> will review
+       * how to do WER's …" and "i will do this tomorrow" were each answered with only the no-Create line and no tool called.
+       */
+      const accountWaited = () => (effects.proposal ? effects.proposalNoCreate === "account" : activeCard?.noCreate === "account") && followUpAnswerKeepsCreateEnabled();
+      const WAITING_ACCOUNT_NOTE =
+        "The card on screen has no account, and Create is held until it has one. Read this message and the earlier ones of this request: if they say what happened or what the coaching covers, call propose_form again now for the same person and form with it in what_happened, everything else the same. A coaching still to be given (\"we will go over …\", \"i will do this tomorrow\") is its account, written as still to come; so is the account of the earlier card when the manager asked for the same coaching or form for this person, and so are details your last reply showed that the manager said yes to. Only when nothing in the chat says it, keep the card waiting.";
       const mismatchOf = (reply: string) => {
         const claims = cardClaims(reply);
         /* QA's re-run (22 Nov 2026, A3; port of Ask Bubbles #1004): a restated Observation keeps the Observation's dates (`observation-dates.ts`). */
         /* U22 (port of Ask Bubbles #1034): an exit card's reply reads back only the lines Create saves (`exit-read-back.ts`). */
-        if (effects.proposal) return [...cardMismatch(claims, effects.proposal), ...observationDateMismatch(reply, effects.proposal.issue), ...exitReadBackMismatch(reply, effects.proposal.exitReadBack)];
+        /* Daily scan, 31 Dec 2026: "**Details of Coaching:** …" over a card with no account (Create held) goes back too. */
+        if (effects.proposal) return [...cardMismatch(claims, effects.proposal), ...(accountWaited() ? cardLines(reply).filter((line) => ACCOUNT_LINE_LABELS.includes(line.label)).map((line) => `card line "${line.label}"`) : []), ...observationDateMismatch(reply, effects.proposal.issue), ...exitReadBackMismatch(reply, effects.proposal.exitReadBack)];
         /*
          * Port of Ask Bubbles #1048 (its QA's live round 3, 22 Nov 2026, A1(a)): T4 "she is at <city> <street>" made no card,
          * and the reply's true "filed at <salon>" was a mismatch because the record held no salon for a person's card. The
@@ -1607,6 +1618,7 @@ async function loop(input: AgentTurnInput): Promise<AskResponse> {
           ...(noCardThisTurn() && wrong.some(unsavedValue)
             ? ["Your reply says a field on the card is set, but nothing was saved this turn: Create saves only what propose_form put on the card. If the manager gave that value (this turn or earlier), save it now before you reply: call propose_form again for the same person and form with it (a resignation reason goes in exit_reason, with exit_reason_evidence quoting the manager's words) and everything else the card already has. Only if the manager never gave it, take it out of your reply."]
             : []),
+          ...(accountWaited() ? [WAITING_ACCOUNT_NOTE] : []),
           `Card now: ${JSON.stringify(cardFacts(effects.proposal))}.`,
           "If the manager asked for that change, call propose_form again for the same person and form with it (and everything else the card already has). Otherwise correct your reply. Never state a value the card does not hold. Then write your reply to the manager again.",
         ].join("\n");
@@ -1671,12 +1683,18 @@ async function loop(input: AgentTurnInput): Promise<AskResponse> {
         if (!(offer.length > 0 && cardShownNow()) && still.some(exitField)) text = exitOnScreenOnly ? withoutUnsavedExitLines(text, [], true) : withoutUnsavedExitLines(text, effects.proposal?.exitReadBack);
         /* Saved ≠ card: still writing card lines with no card call, they are left out (the card under the earlier reply is what is saved). */
         if (noCardThisTurn() && still.some(cardLine)) text = withoutCardLines(text);
+        else if (effects.proposal && accountWaited() && still.some(cardLine)) text = withoutCardLines(text, ACCOUNT_LINE_LABELS);
         /*
          * HR (4 Dec 2026): still saying a field is set with nothing saved, the line is left out and the manager is told it is
          * not on the card, so Create is never pressed on a card the reply said held it.
          */
         const notSaved = [...new Set((noCardThisTurn() ? still : []).filter(unsavedValue).map((field) => UNSAVED_VALUE.exec(field)!.slice(1).join(" (") + ")"))];
         if (notSaved.length > 0 && !/isn't on the card yet/.test(text)) text = `${text}\n\nThat isn't on the card yet: ${notSaved.join("; ")}. Tell me again and I'll update the card.`.trim();
+      }
+      /* A waiting card answered with only the no-Create line, and propose_form not called: checked once (daily scan, 31 Dec 2026). */
+      if (reviewed && selfReview === null && noCardThisTurn() && accountWaited() && !calledThisTurn("propose_form") && text.includes(NO_CREATE_YET)) {
+        const again = await handBack(`[app check] ${WAITING_ACCOUNT_NOTE} Then write your reply to the manager again.`);
+        if (again) text = again;
       }
       /*
        * THE DRAFT'S HONESTY CHECK HANDS BACK FIRST (code-check #48, batch D): with a draft open, a reply that claims the
@@ -1912,7 +1930,8 @@ async function loop(input: AgentTurnInput): Promise<AskResponse> {
     if (error instanceof MissingConfigurationError) throw new AiError("not_configured", error.message, 503, error.missing);
     // A timeout already wrote its log line (`withStreamTimeLimit`).
     stoppedAt = isAiTimeLimitError(error) ? "timeout" : "error";
-    if (stoppedAt === "error") logAiFailure("agent_loop", performance.now() - started, error);
+    /* The API's own error when `onError` noted one: "AI_NoOutputGeneratedError" alone hid a refused request (HTTP 400; 31 Dec 2026). */
+    if (stoppedAt === "error") logAiFailure("agent_loop", performance.now() - started, streamError ?? error);
     /*
      * The API's own error: a first step that fails makes `result.steps` reject with the AI SDK's NoOutputGeneratedError,
      * which carries no status, so the error `onError` noted (`streamError`) is the one that says "overloaded".
@@ -2008,7 +2027,7 @@ async function loop(input: AgentTurnInput): Promise<AskResponse> {
   if (followUpAnswerKeepsCreateEnabled() && stoppedAt === "reply" && text && !input.openFormId && !effects.formOpened) {
     const noButtonLine = effects.proposal
       ? (effects.proposal.supportsInlineDraft ? null : (effects.proposalNoCreateLine ?? null))
-      : activeCard?.noCreate ? createNotOfferedLine(activeCard.noCreate) : null;
+      : activeCard?.noCreate ? createNotOfferedLine(activeCard.noCreate, [], activeCard.templateKey) : null;
     if (noButtonLine) text = withoutCreatePrompt(text, noButtonLine);
   }
   const cardSlot: CardSlot | null = effects.proposal

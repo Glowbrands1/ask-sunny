@@ -151,6 +151,16 @@ export function loopStandIn(decide: (view: LoopView) => LoopDecision | Promise<L
         standIn.prompts.push(options.prompt);
         standIn.toolNames.push((options.tools ?? []).map((tool) => String(tool.name)));
         standIn.providerOptions.push(options.providerOptions ?? null);
+        /*
+         * The API refuses a message with empty text (400), before any model runs. A stand-in that took one hid a chat that
+         * could never answer again (production, 30 Dec 2026).
+         */
+        for (const message of options.prompt) {
+          const texts = typeof message.content === "string" ? [message.content] : message.content.filter((part) => part.type === "text").map((part) => part.text ?? "");
+          if (texts.some((text) => text.trim() === "")) {
+            throw Object.assign(new Error("messages: text content blocks must be non-empty"), { name: "AI_APICallError", statusCode: 400, isRetryable: false, responseBody: JSON.stringify({ type: "error", error: { type: "invalid_request_error", message: "messages: text content blocks must be non-empty" } }) });
+          }
+        }
         const view = { ...viewOf(options.prompt), ...(typeof options.maxOutputTokens === "number" ? { maxOutputTokens: options.maxOutputTokens } : {}) };
         standIn.views.push(view);
         const decision = followsAttendanceRule(view, await decide(view));
