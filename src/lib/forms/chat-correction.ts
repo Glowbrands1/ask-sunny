@@ -16,6 +16,8 @@ import { CORRECTABLE_KEYS, correctionValues, employmentChangeKind, syncNarrative
 import { changeOnEditableDraft } from "./editable-draft";
 import { EXIT_CORRECTABLE_KEYS, exitCorrectionValues } from "./exit-details";
 import { isExitDocumentKeys } from "./exit-draft";
+import { EXIT_TYPE_GROUP } from "./exit-library";
+import { waivedNoticeLine, withWaivedNotice, withoutWaivedNotice } from "./exit-facts";
 import { formDateChange, formDateChangeUnclear, formDateReply } from "./form-date-answer";
 import { resolveFormDate, withDateMoved } from "./form-date-grounding";
 import { authorizeInstance } from "./instance-scope";
@@ -212,11 +214,19 @@ export async function correctActiveForm(input: {
    * THE EXIT FORM'S CORRECTION is its own readers' reading, plus the one
    * header line a correction may name on purpose — the employee's name.
    */
+  const heldDetails = loaded.values.find((row) => row.fieldKey === "details")?.value ?? "";
+  const waivedDetails = isExit && exitCorrection && waivedNoticeLine(input.question)
+    ? withWaivedNotice(heldDetails, input.question)
+    : isExit && exitCorrection?.checked[EXIT_TYPE_GROUP] && withoutWaivedNotice(heldDetails) !== heldDetails.trim()
+      ? withoutWaivedNotice(heldDetails)
+      : null;
   const exitValues =
     exitCorrection || employmentCorrection?.values.employee_name
       ? {
           values: {
             ...(exitCorrection?.values ?? {}),
+            /* QA, 1 Jan 2027: notice given and accepted effective immediately; added after what Additional Details holds. */
+            ...(waivedDetails !== null ? { details: waivedDetails } : {}),
             ...(employmentCorrection?.values.employee_name
               ? { employee_name: employmentCorrection.values.employee_name }
               : {}),
@@ -256,7 +266,7 @@ export async function correctActiveForm(input: {
   const correctable: ReadonlySet<string> = kind
     ? CORRECTABLE_KEYS
     : isExit
-      ? EXIT_CORRECTABLE_KEYS
+      ? new Set([...EXIT_CORRECTABLE_KEYS, ...(waivedDetails !== null ? ["details"] : [])])
       : new Set([
           PAYROLL_DEDUCT_KEY,
           FORM_DATE_KEY,

@@ -247,6 +247,8 @@ export async function createInlineForm({
        * on the exit form.
        */
       ...(proposal.fromAgentLoop && proposal.issue ? { loopAccount: proposal.issue } : {}),
+      /* The manager's messages this card was made from, so an exit form's Additional Details never takes another person's (1 Jan 2027). */
+      ...(proposal.fromAgentLoop ? { sourceMessageIds: proposal.sourceMessageIds } : {}),
       locationId: proposal.locationId,
       source: "ask_sunny",
       /* The card's own id: a second press of it returns the draft it already made. */
