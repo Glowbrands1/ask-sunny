@@ -24,6 +24,8 @@ import { envFlag } from "@/lib/config/chat-quality-flags";
  * day: anyone who can open the draft may send it, and the sender sees it too).
  * While a form is pending, sent back or rejected, only the manager who created
  * it, whoever sent it, and HR may see it at all — not their District or Regional Manager, not an administrator.
+ * ONE EXCEPTION since 1 Jan 2027 (Pau: "ALL district manager should see"): a Corrective Action, for the District
+ * Managers of its salon (`districtManagerReadsWithHr`): the form and where it stands, never HR's notes.
  * HR's notes and decision are served only to the creator, the sender and HR, ever.
  *
  * FORMS_HR_APPROVAL_ENABLED turns the step on. Off, Finalize finalizes as it
@@ -84,6 +86,37 @@ export interface HrReader {
   id: string;
   /** This reader approves forms as HR (`form_hr_approvers`). Absent means no. */
   hrApprover?: boolean;
+  /** With `verified`, what makes a District Manager one (`districtManagerReadsWithHr`). Absent means no. */
+  role?: string | null;
+  verified?: boolean;
+}
+
+/** The Corrective Action Form's template. */
+export const CORRECTIVE_ACTION_KEY = "dpoa";
+
+/**
+ * ============================================================================
+ * A DISTRICT MANAGER SEES THE CORRECTIVE ACTIONS HR HAS (Pau, 1 Jan 2027: "ALL district manager should see")
+ * ============================================================================
+ *
+ * A District Manager wrote: "I am unable to view CA's unless they have already been finalized. This prevents me from
+ * viewing them prior to HR if any edits need done." While a Corrective Action is waiting for HR, sent back or rejected,
+ * every District Manager of its salon may open it, edit it, and read where it stands. HR's notes, and who sent it, stay
+ * with the creator, the senders and HR (`mayReadHrDecision`).
+ *
+ * This lifts only the "nobody knows it exists" rule. WHICH salons is not decided here: `actorMaySeeInstance` still holds
+ * the reader to the salons they cover, and to the private-creator rule before that. Corrective Actions only.
+ */
+export function districtManagerReadsWithHr(
+  reader: HrReader,
+  instance: { templateKey?: string | null; hrApprovalState?: HrApprovalState | null },
+): boolean {
+  return (
+    reader.verified === true &&
+    reader.role === "district_manager" &&
+    instance.templateKey === CORRECTIVE_ACTION_KEY &&
+    awaitingHr(instance.hrApprovalState ?? null)
+  );
 }
 
 /**
@@ -92,10 +125,11 @@ export interface HrReader {
  */
 export function hiddenWhileAwaitingHr(
   reader: HrReader,
-  instance: { createdBy: string; hrApprovalState?: HrApprovalState | null; hrApprovalRequestedBy?: string | null; hrApprovalSenders?: readonly string[] },
+  instance: { createdBy: string; templateKey?: string | null; hrApprovalState?: HrApprovalState | null; hrApprovalRequestedBy?: string | null; hrApprovalSenders?: readonly string[] },
 ): boolean {
   if (!awaitingHr(instance.hrApprovalState ?? null)) return false;
   if (isCreatorOrSender(reader, instance)) return false;
+  if (districtManagerReadsWithHr(reader, instance)) return false;
   return reader.hrApprover !== true;
 }
 
@@ -355,6 +389,7 @@ export function isHeldForHr(error: unknown): error is Error & { code: typeof HEL
  */
 export interface HrApprovalColumns {
   createdBy: string;
+  templateKey?: string | null;
   hrApprovalState?: HrApprovalState | null;
   hrApprovalRequestedAt?: string | null;
   hrApprovalRequestedBy?: string | null;
@@ -363,6 +398,8 @@ export interface HrApprovalColumns {
 
 export function redactHrApproval<T extends HrApprovalColumns>(reader: HrReader, row: T): T {
   if (mayReadHrDecision(reader, row)) return row;
+  // A District Manager reads that a Corrective Action is with HR, and since when; not who sent it.
+  if (districtManagerReadsWithHr(reader, row)) return { ...row, hrApprovalRequestedBy: null, hrApprovalSenders: [] };
   // FORMS_HR_APPROVED_SHOWN_TO_ALL_ENABLED: the outcome "approved" is kept; who sent it, and when, are not.
   if (mayReadHrApproved(reader, row)) {
     return { ...row, hrApprovalState: "approved", hrApprovalRequestedAt: null, hrApprovalRequestedBy: null, hrApprovalSenders: [] };

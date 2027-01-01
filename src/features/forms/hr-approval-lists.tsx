@@ -347,11 +347,20 @@ function QueueRows({ rows, testId }: { rows: HrQueueListRow[]; testId: string })
   );
 }
 
+/** A District Manager's: the Corrective Actions other managers made that HR has not approved yet, each opening its form. */
+export function DistrictFormsWithHr({ rows }: { rows: MyHrFormListRow[] }) {
+  return <FormsWithHrList rows={rows} title="Corrective Actions with HR at your salons" testId="district-forms-with-hr" />;
+}
+
 export function MyFormsWithHr({ rows }: { rows: MyHrFormListRow[] }) {
+  return <FormsWithHrList rows={rows} title="Your forms with HR" testId="my-forms-with-hr" />;
+}
+
+function FormsWithHrList({ rows, title, testId }: { rows: MyHrFormListRow[]; title: string; testId: string }) {
   if (rows.length === 0) return null;
   return (
-    <section aria-label="Your forms with HR" className="mb-4" data-testid="my-forms-with-hr">
-      <h2 className="mb-2 text-sm font-semibold text-foreground">Your forms with HR</h2>
+    <section aria-label={title} className="mb-4" data-testid={testId}>
+      <h2 className="mb-2 text-sm font-semibold text-foreground">{title}</h2>
       <ul className="divide-y divide-border rounded-[var(--radius-md)] border border-border">
         {rows.map((row) => (
           <li key={row.id}>

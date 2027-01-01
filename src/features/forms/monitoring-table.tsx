@@ -96,6 +96,8 @@ export interface MonitoredForm {
   isDemo: boolean;
   /** HR approved it: to its creator, its senders and HR, or to every reader with FORMS_HR_APPROVED_SHOWN_TO_ALL_ENABLED (the page decides, `mayReadHrApproved`). */
   hrApproved?: boolean;
+  /** Not approved by HR yet: "Waiting for HR approval", "Sent back by HR for changes" or "Rejected by HR". */
+  hrStatus?: string | null;
   /** The creator handed the follow-up to this account (the owner, 27 Nov 2026); null: the creator does it. */
   followUpOwner?: string | null;
   followUpOwnerName?: string | null;
@@ -771,6 +773,9 @@ export function MonitoringTable({
                           </span>
                           <span className="block text-[11px] text-subtle-foreground">
                             v{form.templateVersion} · {DOC_STATUS_LABEL[form.status]}
+                            {form.hrStatus ? (
+                              <span className="font-semibold text-foreground" data-testid="hr-status-note">{` · ${form.hrStatus}`}</span>
+                            ) : null}
                             {form.hrApproved ? (
                               <>
                                 {" · "}

@@ -299,6 +299,8 @@ export interface InstanceListFilter {
    * as it is, so an unrestricted reader stays unrestricted otherwise.
    */
   hideAwaitingHrExceptCreatedBy?: string;
+  /** With the filter above, forms of this template are not left out either (`districtManagerReadsWithHr`). */
+  hideAwaitingHrExceptTemplate?: string;
   /**
    * HR'S LISTS LEAVE OUT OTHER PEOPLE'S COACHING FORMS (HR, 9 Dec 2026; `hr-coaching-hidden.ts`): leave out every
    * coaching form except those this account created or owns the follow-up of. Set only for Form Monitoring's list, for
@@ -325,6 +327,8 @@ export async function listInstances(
   const hideAwaitingHrRaw = filter?.hideAwaitingHrExceptCreatedBy;
   if (hideAwaitingHrRaw !== undefined && !/^[A-Za-z0-9:_-]{1,120}$/.test(hideAwaitingHrRaw)) return [];
   const hideAwaitingHrFor = hideAwaitingHrRaw;
+  const shownWithHr = filter?.hideAwaitingHrExceptTemplate;
+  if (shownWithHr !== undefined && !/^[a-z0-9-]{1,60}$/.test(shownWithHr)) return [];
   const hideCoachingRaw = filter?.hideCoachingExceptFor;
   if (hideCoachingRaw !== undefined && !/^[A-Za-z0-9:_-]{1,120}$/.test(hideCoachingRaw)) return [];
   const hideCoachingFor = hideCoachingRaw;
@@ -349,7 +353,7 @@ export async function listInstances(
     if (dateTo) query = query.lte("form_date", dateTo);
     if (hideAwaitingHrFor) {
       query = query.or(
-        `hr_approval_state.is.null,hr_approval_state.eq.approved,created_by.eq."${hideAwaitingHrFor}",hr_approval_senders.cs.{"${hideAwaitingHrFor}"}`,
+        `hr_approval_state.is.null,hr_approval_state.eq.approved,created_by.eq."${hideAwaitingHrFor}",hr_approval_senders.cs.{"${hideAwaitingHrFor}"}${shownWithHr ? `,template_key.eq.${shownWithHr}` : ""}`,
       );
     }
     if (hideCoachingFor) {
