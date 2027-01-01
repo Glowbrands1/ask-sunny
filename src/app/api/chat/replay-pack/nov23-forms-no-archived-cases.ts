@@ -99,7 +99,8 @@ export const NOV23_FORMS_NO_ARCHIVED_CASES: ReplayCase[] = [
     async run(t: ReplayContext) {
       vi.setSystemTime(new Date("2026-11-20T20:54:00Z"));
       t.directory(STAFF);
-      t.as("salon_director", KEARNEY);
+      // A District Manager: another manager's unsent Corrective Action draft is not read by a Salon Director (Pau, 1 Jan 2027).
+      t.as("district_manager", KEARNEY, "dm-bramble-sexton");
       const forms = t.forms() as Record<string, unknown>[];
       FORMS.forEach(([date, status, employee, flagged], n) => {
         forms.push({

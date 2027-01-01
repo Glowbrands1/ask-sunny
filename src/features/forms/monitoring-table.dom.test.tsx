@@ -967,3 +967,45 @@ describe("the employee search's place on the list", () => {
     expect(after(search, table), "the search should come before the table").toBe(true);
   });
 });
+
+/** A District Manager's QA on a phone and on Corrective Actions with HR (1 Jan 2027). Invented names. */
+describe("a Corrective Action that is with HR, for its District Manager", () => {
+  const withHr = { id: "ca-1", status: "draft" as const, templateShortName: "Corrective Action", hrStatus: "Waiting for HR approval" };
+
+  it("\"DM's menu shows an enabled Delete\": no Delete and no tick box where the server would refuse it", () => {
+    table([form({ ...withHr, deleteHeld: true })]);
+    expect(screen.getByTestId("hr-status-note").textContent).toContain("Waiting for HR approval");
+    expect(screen.queryByRole("button", { name: /More actions/ })).toBeNull();
+    expect(screen.queryByRole("checkbox")).toBeNull();
+    expect(screen.getByRole("button", { name: /PDF/ })).toBeTruthy();
+  });
+
+  it("its creator's own draft with HR keeps Delete", () => {
+    table([form({ ...withHr, deleteHeld: false })]);
+    expect(screen.getByRole("button", { name: /More actions/ })).toBeTruthy();
+  });
+
+  it("\"the pinned PDF and … buttons cover the HR status\": nothing is pinned, and no width is forced, below md", () => {
+    table([form({ ...withHr })]);
+    const actions = screen.getByRole("button", { name: /PDF/ }).closest("td")!;
+    expect(actions.className.split(" ")).toContain("md:sticky");
+    expect(actions.className.split(" ")).not.toContain("sticky");
+    const grid = actions.closest("table")!;
+    expect(grid.className.split(" ")).toContain("md:min-w-[900px]");
+    expect(grid.className.split(" ")).not.toContain("min-w-[900px]");
+    expect(screen.getByTestId("hr-status-note").closest("td")!.className).toContain("max-md:block");
+  });
+
+  it("\"Created by column shows a truncated account ID\": the person's name, never the id", () => {
+    table([form({ createdBy: "0b6f1c1e-2a8d-4c55-9a10-5f3b6c7d8e9f", createdByName: "Thistle Bellweather" }), form({ id: "form-2", createdBy: "1c7a2d2f-2a8d-4c55-9a10-5f3b6c7d8e9f" })]);
+    expect(screen.getByText("Thistle Bellweather")).toBeTruthy();
+    expect(screen.getByText("Unknown user")).toBeTruthy();
+    expect(document.body.innerHTML).not.toMatch(/0b6f1c1e|1c7a2d2f/);
+  });
+
+  it("an unsent one reads \"Draft (not sent to HR)\" and who last edited it", () => {
+    table([form({ ...withHr, hrStatus: "Draft (not sent to HR)", lastEdited: "Last edited by Bramble, today" })]);
+    expect(screen.getByTestId("hr-status-note").textContent).toContain("Draft (not sent to HR)");
+    expect(screen.getByText("Last edited by Bramble, today")).toBeTruthy();
+  });
+});

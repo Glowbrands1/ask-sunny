@@ -64,10 +64,10 @@ const model = (date: string) =>
     };
   });
 
-async function chat(t: ReplayContext, first: string, date: string, state: OnFile = "finalized") {
+async function chat(t: ReplayContext, first: string, date: string, state: OnFile = "finalized", role = "salon_director") {
   vi.setSystemTime(new Date("2026-11-23T18:00:00Z"));
   t.directory([...STAFF, ODESSA]);
-  t.as("salon_director", KEARNEY);
+  t.as(role, KEARNEY);
   onFile(t, state);
   t.loopModel!(model(date));
   const thread = t.thread();
@@ -100,9 +100,21 @@ export const NOV24_AGENT_LOOP_SAME_INCIDENT_ON_FILE_CASES: ReplayCase[] = [
     fixFlags: [FLAG],
     async run(t) {
       if (skip(t)) return;
-      const { thread, reply } = await chat(t, ON_1118, "2026-11-18", "draft");
+      // A District Manager: another manager's unsent Corrective Action draft is not read by a Salon Director (Pau, 1 Jan 2027).
+      const { thread, reply } = await chat(t, ON_1118, "2026-11-18", "draft", "district_manager");
       expect(thread.proposal ?? null, reply.content).toBeNull();
       expect(reply.content).toContain("already has a Corrective Action for 11/18 (a draft)");
+    },
+  },
+  {
+    id: "jan1-dm-ca-drafts-colleagues-draft-not-said",
+    title: "A Salon Director asks for a CA for 11/18 when a COLLEAGUE has an unsent draft for it: the card is made and the draft is never mentioned",
+    report: "Pau, 1 Jan 2027: other salon managers must NOT see a Corrective Action draft (list, table, direct URL, chat, PDF)",
+    status: "fixed",
+    async run(t) {
+      const { thread, reply } = await chat(t, ON_1118, "2026-11-18", "draft");
+      expect(thread.proposal?.templateKey, reply.content).toBe("dpoa");
+      expect(reply.content, "a colleague's draft was revealed").not.toMatch(/already has|a draft/);
     },
   },
   {
@@ -140,7 +152,8 @@ export const NOV24_AGENT_LOOP_SAME_INCIDENT_ON_FILE_CASES: ReplayCase[] = [
     fixFlags: [FLAG],
     async run(t) {
       if (skip(t)) return;
-      const { thread } = await chat(t, ON_1120, "2026-11-20");
+      // A District Manager: another manager's unsent Corrective Action draft is not read by a Salon Director (Pau, 1 Jan 2027).
+      const { thread } = await chat(t, ON_1120, "2026-11-20", "finalized", "district_manager");
       expect(thread.proposal?.templateKey, "no 11/20 card (the case proves nothing)").toBe("dpoa");
       onFile(t, "draft", "ca-odessa-1120", "2026-11-20");
       const before = (t.forms() as Record<string, unknown>[]).length;

@@ -7,6 +7,8 @@ import { msbMonthYearAskedEnabled } from "@/lib/forms/msb-month-year";
 import { syncCorrectiveActionPlan } from "@/lib/forms/ca-action-plan-sync";
 import { PAYROLL_AMOUNT_KEY } from "@/lib/forms/payroll-amount-field";
 import { errorResponse } from "@/lib/api/respond";
+import { editHistoryFor, recordReviewEdit, withoutReviewChanges } from "@/lib/forms/ca-draft-review";
+import { recordingWrites, type WrittenFields } from "@/lib/forms/recorded-writes";
 import { REQUIRED_FIELDS_BLANK } from "@/lib/forms/required-fields";
 import { POLICY_ACKNOWLEDGEMENT_REQUIRED } from "@/lib/forms/policy-verification";
 import {
@@ -92,8 +94,10 @@ export async function GET(request: Request, context: { params: Promise<{ id: str
     const finalizeApproves = finalizeIsHrApproval(actor, loaded.instance);
     const finalizeToHr = await finalizeGoesToHr(actor, loaded.instance).catch(() => false);
     // The approval columns only for those who may read HR's decision (`redactHrApproval`).
+    const editHistory = await editHistoryFor(actor, loaded);
     const withHr = {
-      ...redactLoadedHrApproval(actor, loaded),
+      ...withoutReviewChanges(redactLoadedHrApproval(actor, loaded)),
+      ...(editHistory.length > 0 ? { editHistory } : {}),
       ...(hrApproval ? { hrApproval } : {}),
       ...(finalizeToHr ? { finalizeToHr: true } : {}),
       ...(finalizeApproves ? { finalizeApproves: true } : {}),
@@ -152,11 +156,14 @@ export async function PATCH(request: Request, context: { params: Promise<{ id: s
     // HR's edit of a form with them in ANY state (sent back, rejected too) goes in the approval history only.
     const hrHistoryOnly =
       actor.hrApprover === true && awaitingHr(before.instance.hrApprovalState) && !isCreatorOrSender(actor, before.instance);
-    const result = await saveInstanceValues(
-      id,
-      { values: body?.values ?? {}, checked: body?.checked ?? {} },
-      actor.id,
-      { pastHrHold, hrHistoryOnly, ...(sentBase(body?.base) ? { base: sentBase(body?.base)! } : {}) },
+    const written: WrittenFields = new Map();
+    const result = await recordingWrites(id, written, () =>
+      saveInstanceValues(
+        id,
+        { values: body?.values ?? {}, checked: body?.checked ?? {} },
+        actor.id,
+        { pastHrHold, hrHistoryOnly, ...(sentBase(body?.base) ? { base: sentBase(body?.base)! } : {}) },
+      ),
     );
     if (pastHrHold || hrHistoryOnly) await recordHrEdit(id, actor);
     /*
@@ -177,11 +184,15 @@ export async function PATCH(request: Request, context: { params: Promise<{ id: s
       body?.source === "card-change" &&
       ((Array.isArray(body.checked?.payroll_deduct) && saved("payroll_deduct")) ||
         (typeof body.values?.[PAYROLL_AMOUNT_KEY] === "string" && saved(PAYROLL_AMOUNT_KEY)))
-        ? (await syncCorrectiveActionPlan(id, actor.id, { amountSentence: true })).length > 0
+        ? (await recordingWrites(id, written, () => syncCorrectiveActionPlan(id, actor.id, { amountSentence: true }))).length > 0
         : false;
+    await recordReviewEdit(before, actor, written);
     const loaded = await loadInstance(id);
+    // The card takes this answer as the whole form, so the history comes with it, for the same people as the read.
+    const editHistory = loaded ? await editHistoryFor(actor, loaded) : [];
     return NextResponse.json({
-      ...(loaded ? redactLoadedHrApproval(actor, loaded) : loaded),
+      ...(loaded ? withoutReviewChanges(redactLoadedHrApproval(actor, loaded)) : loaded),
+      ...(editHistory.length > 0 ? { editHistory } : {}),
       rejected: result.rejected,
       ...(planRebuilt ? { actionPlanRebuilt: true } : {}),
     });

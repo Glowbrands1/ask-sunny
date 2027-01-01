@@ -76,6 +76,7 @@ import {
 import { getCurrentVersion, getVersion, type TemplateVersionRow } from "./repository";
 import { HELD_FOR_HR, asHrApprovalState, heldForHr, withoutHeldForHr, type HrApprovalState } from "./hr-approval-rules";
 import { editableDraftNow, inHrEditScope } from "./hr-edit-scope";
+import { noteWritten } from "./recorded-writes";
 import { hrHoldLive, releaseStaleHold } from "./hr-approval-approvers";
 import { COACHING_PERMISSION } from "./hr-coaching-hidden";
 
@@ -301,6 +302,10 @@ export interface InstanceListFilter {
   hideAwaitingHrExceptCreatedBy?: string;
   /** With the filter above, forms of this template are not left out either (`districtManagerReadsWithHr`). */
   hideAwaitingHrExceptTemplate?: string;
+  /** With `hideAwaitingHrExceptCreatedBy`: leave out drafts of this template never sent to HR, except that account's. */
+  hideUnsentTemplateExceptOwn?: string;
+  /** Only drafts of this template never sent to HR (`listDistrictCaDrafts`). */
+  onlyUnsentTemplate?: string;
   /**
    * HR'S LISTS LEAVE OUT OTHER PEOPLE'S COACHING FORMS (HR, 9 Dec 2026; `hr-coaching-hidden.ts`): leave out every
    * coaching form except those this account created or owns the follow-up of. Set only for Form Monitoring's list, for
@@ -329,6 +334,9 @@ export async function listInstances(
   const hideAwaitingHrFor = hideAwaitingHrRaw;
   const shownWithHr = filter?.hideAwaitingHrExceptTemplate;
   if (shownWithHr !== undefined && !/^[a-z0-9-]{1,60}$/.test(shownWithHr)) return [];
+  const hideUnsent = filter?.hideUnsentTemplateExceptOwn;
+  const onlyUnsent = filter?.onlyUnsentTemplate;
+  if ([hideUnsent, onlyUnsent].some((key) => key !== undefined && !/^[a-z0-9-]{1,60}$/.test(key))) return [];
   const hideCoachingRaw = filter?.hideCoachingExceptFor;
   if (hideCoachingRaw !== undefined && !/^[A-Za-z0-9:_-]{1,120}$/.test(hideCoachingRaw)) return [];
   const hideCoachingFor = hideCoachingRaw;
@@ -356,6 +364,10 @@ export async function listInstances(
         `hr_approval_state.is.null,hr_approval_state.eq.approved,created_by.eq."${hideAwaitingHrFor}",hr_approval_senders.cs.{"${hideAwaitingHrFor}"}${shownWithHr ? `,template_key.eq.${shownWithHr}` : ""}`,
       );
     }
+    if (hideUnsent && hideAwaitingHrFor) {
+      query = query.or(`template_key.is.null,template_key.neq.${hideUnsent},status.neq.draft,hr_approval_state.neq.none,created_by.eq."${hideAwaitingHrFor}"`);
+    }
+    if (onlyUnsent) query = query.eq("template_key", onlyUnsent).eq("status", "draft").is("hr_approval_state", null);
     if (hideCoachingFor) {
       query = query.or(
         `required_permission.is.null,required_permission.neq.${COACHING_PERMISSION},created_by.eq."${hideCoachingFor}",follow_up_owner.eq."${hideCoachingFor}"`,
@@ -842,6 +854,7 @@ async function writeValues(
       })
     : await supabase.from("form_instance_values").upsert(rows, { onConflict: "instance_id,field_key" });
   if (error) throw new Error(`Could not save the form: ${error.message}`);
+  noteWritten(instanceId, rows);
 
   /*
    * ONE DATE EVERYWHERE. QA follow-up, 22 Oct 2026 (ported from Ask Bubbles):
@@ -2415,6 +2428,16 @@ export async function listAllOutstandingFollowUps(
   return [...byId.values()]
     .filter((row) => needsFollowUp(row))
     .sort((a, b) => (a.followUpDate ?? "").localeCompare(b.followUpDate ?? ""));
+}
+
+/** What somebody other than its creator changed on a Corrective Action before HR approved it (`ca-draft-review.ts`). */
+export async function recordFormEdits(
+  instanceId: string,
+  actor: string,
+  changes: readonly { field: string; label: string; from: string; to: string }[],
+): Promise<void> {
+  if (changes.length === 0) return;
+  await recordEvent(instanceId, "edited", actor, { via: "review_edit", changes });
 }
 
 /**

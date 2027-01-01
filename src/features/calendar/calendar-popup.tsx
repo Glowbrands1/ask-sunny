@@ -181,10 +181,11 @@ export function CalendarPopup({ userKey, load = loadCalendarPopupAction }: { use
         type="button"
         onClick={() => save({ ...state, mode: "docked" })}
         aria-label="Open the Calendar panel"
-        className="fixed right-0 top-1/2 z-40 flex -translate-y-1/2 flex-col items-center gap-1 rounded-l-lg border border-r-0 border-border-strong bg-surface px-1.5 py-3 text-xs font-semibold shadow-lg"
+        /* On a phone: the icon alone, 24px wide, so it stays over the page's edge and covers no text (QA, 1 Jan 2027). */
+        className="fixed right-0 top-1/2 z-40 flex -translate-y-1/2 flex-col items-center gap-1 rounded-l-lg border border-r-0 border-border-strong bg-surface px-1.5 py-3 text-xs font-semibold shadow-lg max-md:w-6 max-md:px-0"
       >
         <span aria-hidden>📅</span>
-        <span className="[writing-mode:vertical-rl]">Calendar</span>
+        <span className="[writing-mode:vertical-rl] max-md:hidden">Calendar</span>
       </button>
     );
   }

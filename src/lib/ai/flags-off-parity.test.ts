@@ -1427,6 +1427,8 @@ describe("new flags default off and wrappers are inert", () => {
           ":(exclude)src/features/forms/hr-approval-panel.tsx",
           ":(exclude)src/features/forms/hr-approval-lists.tsx",
           ":(exclude)src/features/forms/hr-approval-screen.tsx",
+          // The edit history of a Corrective Action before HR approves it (Pau, 1 Jan 2027: "Keep an edit history so the creator and HR can see what the DM changed").
+          ":(exclude)src/features/forms/form-edit-history.tsx",
           ":(exclude)src/app/(app)/forms/hr-approval/**",
           // "Bubbles approvals ↗" on Form Monitoring (Pau, 23 Nov 2026: an approver in both apps needs Ask Bubbles'
           // approvals from here): a link tab in hr-approval-lists.tsx, mounted by forms/monitoring/page.tsx, both

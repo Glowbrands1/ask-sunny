@@ -119,6 +119,39 @@ export function districtManagerReadsWithHr(
   );
 }
 
+/** How an unsent Corrective Action reads everywhere (1 Jan 2027). */
+export const UNSENT_CA_LABEL = "Draft (not sent to HR)";
+
+/** A Corrective Action saved and never sent with "Finalize and send for approval". */
+export function isUnsentCorrectiveAction(instance: { templateKey?: string | null; status?: string; hrApprovalState?: HrApprovalState | null }): boolean {
+  return instance.templateKey === CORRECTIVE_ACTION_KEY && instance.status === "draft" && !instance.hrApprovalState;
+}
+
+/** Where a form stands before HR approved it, in words: with HR, or an unsent Corrective Action. Null: neither. */
+export function hrStatusLabel(instance: { templateKey?: string | null; status?: string; hrApprovalState?: HrApprovalState | null }): string | null {
+  if (awaitingHr(instance.hrApprovalState ?? null)) return HR_STATE_LABEL[instance.hrApprovalState!];
+  return hrApprovalEnabled() && isUnsentCorrectiveAction(instance) ? UNSENT_CA_LABEL : null;
+}
+
+/**
+ * A District Manager sees and edits another manager's Corrective Action before HR approves it (1 Jan 2027), but does not
+ * delete one they did not create, even after resending it. The one rule for the route's refusal and for the screens, which offer no Delete then (QA, 1 Jan 2027).
+ */
+export function deleteHeldForDistrictManager(
+  reader: HrReader,
+  instance: { createdBy: string; templateKey?: string | null; status?: string },
+): boolean {
+  return (
+    hrApprovalEnabled() &&
+    reader.hrApprover !== true &&
+    reader.verified === true &&
+    reader.role === "district_manager" &&
+    instance.templateKey === CORRECTIVE_ACTION_KEY &&
+    instance.status === "draft" &&
+    instance.createdBy !== reader.id
+  );
+}
+
 /**
  * Whether this reader must not learn that this form exists. Applied before
  * every other visibility rule, global and administrators included.

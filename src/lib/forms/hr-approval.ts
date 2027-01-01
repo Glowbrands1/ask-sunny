@@ -34,6 +34,7 @@ import {
   type HrApprovalState,
   type HrDecision,
 } from "./hr-approval-rules";
+import type { CaDraftRow } from "./ca-draft-review";
 import { actorMaySeeInstance } from "./instance-scope";
 import { authorizedSalonIds } from "./location-scope";
 import { hiddenAsPrivate } from "./private-creators";
@@ -965,7 +966,7 @@ async function levelChecksForQueue(actor: FormsActor, queue: readonly HrQueueRow
 export async function readHrApprovalsFor(subject: string, verified: boolean, now: Date = new Date(), email?: string, /** The same person as the forms are read under them: a District Manager's salons. */ reader?: FormsActor | null): Promise<
   | { kind: "off" }
   | { kind: "hr"; queue: HrQueueRow[]; sibling: SiblingHrRead; approved: HrApprovedRow[]; levelChecks?: Record<string, CaLevelCheck> }
-  | { kind: "manager"; forms: HrDecidedRow[]; district?: { forms: MyHrFormRow[]; incomplete: boolean } }
+  | { kind: "manager"; forms: HrDecidedRow[]; district?: { forms: MyHrFormRow[]; drafts: CaDraftRow[]; incomplete: boolean } }
 > {
   if (!hrApprovalEnabled() || !verified || !subject || !SAFE_ID.test(subject)) return { kind: "off" };
   const { resolveHrApprover } = await import("./hr-approval-approvers");
@@ -1019,7 +1020,7 @@ export async function readHrApprovalsFor(subject: string, verified: boolean, now
   }
   const district =
     reader?.id === subject && reader.role === "district_manager"
-      ? { district: { forms: await listDistrictFormsWithHr(reader), incomplete: reader.visibilityIncomplete === true } }
+      ? { district: { forms: await listDistrictFormsWithHr(reader), drafts: await (await import("./ca-draft-review")).listDistrictCaDrafts(reader), incomplete: reader.visibilityIncomplete === true } }
       : {};
   return { kind: "manager", forms: rows.map((row) => ({ ...row, latestNote: notes.get(row.id) ?? null })), ...district };
 }

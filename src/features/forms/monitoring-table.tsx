@@ -79,6 +79,8 @@ export interface MonitoredForm {
   employeeName: string;
   locationName: string | null;
   createdBy: string;
+  /** The person's name; the account id is never shown. */
+  createdByName?: string;
   createdByRole: string | null;
   source: "manual" | "ask_sunny";
   status: "draft" | "finalized" | "revised";
@@ -96,8 +98,12 @@ export interface MonitoredForm {
   isDemo: boolean;
   /** HR approved it: to its creator, its senders and HR, or to every reader with FORMS_HR_APPROVED_SHOWN_TO_ALL_ENABLED (the page decides, `mayReadHrApproved`). */
   hrApproved?: boolean;
-  /** Not approved by HR yet: "Waiting for HR approval", "Sent back by HR for changes" or "Rejected by HR". */
+  /** Not approved by HR yet: "Waiting for HR approval", "Sent back by HR for changes", "Rejected by HR", or an unsent Corrective Action's "Draft (not sent to HR)" (`hrStatusLabel`). */
   hrStatus?: string | null;
+  /** An unsent Corrective Action: "Last edited by …, …". */
+  lastEdited?: string;
+  /** The server would refuse this reader's delete (`deleteHeldForDistrictManager`), so the row has no Delete and no tick box. */
+  deleteHeld?: boolean;
   /** The creator handed the follow-up to this account (the owner, 27 Nov 2026); null: the creator does it. */
   followUpOwner?: string | null;
   followUpOwnerName?: string | null;
@@ -121,7 +127,17 @@ const ACTIONS_COLUMN = "​";
  * neighbour. The shadow is what says that.
  */
 const PINNED =
-  "sticky right-0 bg-surface shadow-[-8px_0_8px_-6px_color-mix(in_srgb,var(--foreground)_12%,transparent)]";
+  "md:sticky md:right-0 md:bg-surface md:shadow-[-8px_0_8px_-6px_color-mix(in_srgb,var(--foreground)_12%,transparent)]";
+
+/**
+ * ON A PHONE EACH FORM IS A CARD (QA, 1 Jan 2027, 390x844: the pinned PDF and "…" buttons covered the HR status, and
+ * every other column needed a sideways scroll). Below `md` the same row and cells are laid out one under another, full
+ * width, with nothing pinned; from `md` up it is the table it was. CARD_LABEL names a value whose column heading is
+ * not on screen there.
+ */
+const CARD_ROW = "max-md:relative max-md:block max-md:px-3 max-md:py-3";
+const CARD_CELL = "max-md:block max-md:max-w-full max-md:px-0 max-md:py-0.5 max-md:whitespace-normal";
+const CARD_LABEL = "max-md:before:mr-1.5 max-md:before:text-[11px] max-md:before:text-subtle-foreground max-md:before:content-[attr(data-label)]";
 
 /**
  * ONE COLOUR PER MEANING.
@@ -152,6 +168,11 @@ const DOC_STATUS_LABEL = {
   finalized: "finalized",
   revised: "revised",
 } as const;
+
+/** The person, or a preview row's own label; an account id is never shown (QA, 1 Jan 2027). */
+function createdByLabel(form: MonitoredForm): string {
+  return form.createdByName ?? (form.createdBy.startsWith("demo:") ? form.createdBy : "Unknown user");
+}
 
 export function MonitoringTable({
   forms,
@@ -263,7 +284,7 @@ export function MonitoringTable({
   const mayDeleteFinalized = mayManage && namedForFinalizedDelete;
   const mayDelete = (form: MonitoredForm) =>
     // An older version ("revised") too, for the same account (Pau, 26 Nov 2026: "i cant still dlete some of it").
-    mayManage && (form.status === "draft" || ((form.status === "finalized" || form.status === "revised") && mayDeleteFinalized));
+    mayManage && form.deleteHeld !== true && (form.status === "draft" || ((form.status === "finalized" || form.status === "revised") && mayDeleteFinalized));
 
   const call = React.useCallback(
     <T,>(url: string, init: RequestInit = {}) => formsFetch<T>(url, role, user.name, init),
@@ -625,7 +646,7 @@ export function MonitoringTable({
                 </option>
               ))}
             </Select>
-            <p className="ml-auto text-[12px] text-muted-foreground">
+            <p className="text-[12px] text-muted-foreground md:ml-auto">
               {shown.length} form{shown.length === 1 ? "" : "s"}
             </p>
             {/*
@@ -684,8 +705,8 @@ export function MonitoringTable({
         <Card>
           <CardContent className="p-0">
             <ScrollTable>
-              <table className="w-full min-w-[900px] border-collapse text-sm">
-                <thead>
+              <table className="w-full border-collapse text-sm max-md:block md:min-w-[900px]">
+                <thead className="max-md:hidden">
                   <tr className="border-b border-border">
                     {mayManage ? (
                       <th className="w-10 px-1 py-1 text-left">
@@ -725,7 +746,7 @@ export function MonitoringTable({
                     ))}
                   </tr>
                 </thead>
-                <tbody>
+                <tbody className="max-md:block">
                   {shown.map((form) => {
                     const state = followUpState(form, today);
                     const working = busy === form.id;
@@ -733,9 +754,9 @@ export function MonitoringTable({
                     const tracking = starting === form.id;
 
                     return (
-                      <tr key={form.id} className="border-b border-border last:border-0">
+                      <tr key={form.id} className={cn("border-b border-border last:border-0", CARD_ROW)}>
                         {mayManage ? (
-                          <td className="w-10 px-1 py-1">
+                          <td className="w-10 px-1 py-1 max-md:absolute max-md:top-1 max-md:right-1">
                             {mayDelete(form) ? (
                               <label className="flex min-h-10 min-w-10 cursor-pointer items-center justify-center">
                                 <input
@@ -750,7 +771,7 @@ export function MonitoringTable({
                             ) : null}
                           </td>
                         ) : null}
-                        <td className="px-2.5 py-2 whitespace-nowrap text-foreground">
+                        <td className={cn("px-2.5 py-2 whitespace-nowrap text-foreground max-md:font-medium", CARD_CELL, "max-md:pr-10")}>
                           {form.employeeName}
                         </td>
 
@@ -762,7 +783,7 @@ export function MonitoringTable({
                           * the table unreadable and pushed the actions off
                           * screen; one small line keeps them all reachable.
                           */}
-                        <td className="px-2.5 py-2 whitespace-nowrap">
+                        <td className={cn("px-2.5 py-2 whitespace-nowrap", CARD_CELL)}>
                           <span className="block text-foreground">
                             {form.templateShortName}
                             {form.variantKey ? (
@@ -772,7 +793,9 @@ export function MonitoringTable({
                             ) : null}
                           </span>
                           <span className="block text-[11px] text-subtle-foreground">
-                            v{form.templateVersion} · {DOC_STATUS_LABEL[form.status]}
+                            v{form.templateVersion}
+                            {/* "Draft (not sent to HR)" says draft itself. */}
+                            {form.hrStatus?.startsWith("Draft") ? "" : ` · ${DOC_STATUS_LABEL[form.status]}`}
                             {form.hrStatus ? (
                               <span className="font-semibold text-foreground" data-testid="hr-status-note">{` · ${form.hrStatus}`}</span>
                             ) : null}
@@ -791,21 +814,24 @@ export function MonitoringTable({
                             ) : null}
                             {form.source === "ask_sunny" ? " · Ask Sunny" : ""}
                           </span>
+                          {form.lastEdited ? <span className="block text-[11px] text-subtle-foreground">{form.lastEdited}</span> : null}
                         </td>
 
                         <td
-                          className="max-w-[130px] truncate px-2.5 py-2 text-muted-foreground"
+                          className={cn("max-w-[130px] truncate px-2.5 py-2 text-muted-foreground", CARD_CELL, CARD_LABEL)}
+                          data-label="Location"
                           title={form.locationName ?? undefined}
                         >
                           {form.locationName ?? "—"}
                         </td>
                         <td
-                          className="max-w-[120px] truncate px-2.5 py-2 text-muted-foreground"
-                          title={form.createdBy}
+                          className={cn("max-w-[120px] truncate px-2.5 py-2 text-muted-foreground", CARD_CELL, CARD_LABEL, "max-md:whitespace-nowrap")}
+                          data-label="Created by"
+                          title={createdByLabel(form)}
                         >
-                          {form.createdBy}
+                          {createdByLabel(form)}
                         </td>
-                        <td className="px-2.5 py-2 whitespace-nowrap tabular-nums">
+                        <td className={cn("px-2.5 py-2 whitespace-nowrap tabular-nums", CARD_CELL, CARD_LABEL)} data-label="Form date">
                           {formatDate(form.formDate)}
                         </td>
 
@@ -818,7 +844,7 @@ export function MonitoringTable({
                           * forget. Deleting a draft lives in the menu,
                           * where a destructive action belongs.
                           */}
-                        <td className="px-2.5 py-2 whitespace-nowrap">
+                        <td className={cn("px-2.5 py-2 whitespace-nowrap", CARD_CELL)}>
                           {form.followedUpAt ? (
                             <span className="text-muted-foreground">
                               <span className="tabular-nums">
@@ -881,8 +907,8 @@ export function MonitoringTable({
                           ) : null}
                         </td>
 
-                        <td className="px-2.5 py-2">
-                          <div className="flex items-center gap-2">
+                        <td className={cn("px-2.5 py-2", CARD_CELL)}>
+                          <div className="flex flex-wrap items-center gap-2">
                             <Badge tone={FOLLOW_UP_TONE[state]} size="sm">
                               {FOLLOW_UP_LABEL[state]}
                             </Badge>
@@ -904,8 +930,8 @@ export function MonitoringTable({
                           </div>
                         </td>
 
-                        <td className={cn(PINNED, "px-2.5 py-2")}>
-                          <div className="flex items-center justify-end gap-2">
+                        <td className={cn(PINNED, "px-2.5 py-2", CARD_CELL)}>
+                          <div className="flex items-center gap-2 max-md:flex-wrap md:justify-end">
                             <RegisterRowActions form={form} />
                             <button
                               type="button"
