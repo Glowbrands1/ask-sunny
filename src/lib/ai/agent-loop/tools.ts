@@ -8474,7 +8474,11 @@ export async function editForm(
     }
     let waivedKeys: string[] = [];
     if (waivedReplaced !== null && !("details" in values)) {
-      await (await import("@/lib/forms/form-write")).statedFieldsWrite(id, { details: waivedReplaced }, context.actor.subject);
+      if (formEditSingleWriterEnabled()) {
+        await (await import("@/lib/forms/form-write")).statedFieldsWrite(id, { details: waivedReplaced }, context.actor.subject);
+      } else {
+        await (await import("@/lib/forms/instances")).saveInstanceValues(id, { values: { details: waivedReplaced }, checked: {} }, context.actor.subject, { via: "chat" });
+      }
       waivedKeys = ["details"];
     }
     if (waivedSaid !== null) {
