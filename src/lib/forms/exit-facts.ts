@@ -615,11 +615,13 @@ function shorthandVoluntary(q: string): boolean {
  * Read only when the words say the resignation or notice is accepted immediately; a question, an "if", a "not", or an
  * employee who refused, failed or stopped short of the notice by their own choice is not this.
  */
-const IMMEDIATELY = String.raw`(?:immediately|effective\s+(?:today|now|right away)|as of (?:today|now))`;
+const IMMEDIATELY = String.raw`(?:immediately|effective\s+(?:today|now|right away)|as of (?:today|now))\b(?!\s+(?:after|following|upon|when|once)\b)`;
+/** Between the acceptance and its timing: nothing that denies it ("accepted her resignation, not immediately but after her notice"). */
+const UP_TO = (length: number) => String.raw`(?:(?!\b(?:not|never|\w+n't)\b)[^.;!?\n]){0,${length}}?`;
 const RESIGNATION_OR_NOTICE = String.raw`(?:resignation|notice|(?:two|2)[- ]weeks?|it|that|this)`;
 const ACCEPTED_IMMEDIATELY = [
-  new RegExp(String.raw`\baccept(?:ed|ing|s)?\s+(?:[\w'-]+\s+){0,4}?${RESIGNATION_OR_NOTICE}\b[^.;!?\n]{0,30}?\b${IMMEDIATELY}\b`, "g"),
-  new RegExp(String.raw`\b(?:resignation|notice)\s+(?:(?:was|is|has|been|being)\s+){0,2}accepted\b[^.;!?\n]{0,15}?\b${IMMEDIATELY}\b`, "g"),
+  new RegExp(String.raw`\baccept(?:ed|ing|s)?\s+(?:[\w'-]+\s+){0,4}?${RESIGNATION_OR_NOTICE}\b${UP_TO(30)}\b${IMMEDIATELY}`, "g"),
+  new RegExp(String.raw`\b(?:resignation|notice)\s+(?:(?:was|is|has|been|being)\s+){0,2}accepted\b${UP_TO(15)}\b${IMMEDIATELY}`, "g"),
 ];
 const NOT_DECIDED =
   /\b(?:if|whether|unless|should|could|can|might|may|would|want(?:s|ed)? to|considering|thinking (?:about|of))\s+(?:(?!(?:but|and|so)\b)[\w']+\s+){0,5}$|\b(?:not|never|\w+n't)\s+(?:\w+\s+){0,2}$|\b(?:she|he)\s+(?:\w+\s+)?$/;
@@ -664,6 +666,11 @@ export function withWaivedNotice(details: string | null | undefined, rawText: st
   const line = waivedNoticeLine(rawText);
   if (!line || held.toLowerCase().includes(line.toLowerCase().replace(/\.$/, ""))) return held;
   return held === "" ? line : `${held}${/[.!?]$/.test(held) ? "" : "."} ${line}`;
+}
+
+/** Additional Details without that line, for a manager who now says the person left another way. */
+export function withoutWaivedNotice(details: string | null | undefined): string {
+  return (details ?? "").replace(/\s*\bGave (?:[\w-]+ )?notice; resignation accepted effective immediately\./gi, "").trim();
 }
 
 function readSeparation(text: string): SeparationReading {

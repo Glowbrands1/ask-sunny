@@ -38,6 +38,9 @@ describe("notice given and accepted effective immediately", () => {
     "she put in a two week notice and we are not accepting her resignation effective immediately",
     "she put in a two week notice because she accepted it immediately",
     "she put in her two weeks, last day is 1/10",
+    /* Review of the pull request, 1 Jan 2027. */
+    "She gave two week notice and we accepted her resignation, not immediately but after her notice period",
+    "she gave two weeks notice and we accepted her resignation effective immediately after her two weeks",
   ])("states nothing: %s", (text) => {
     expect(boxes(text)).toEqual([]);
     expect(waivedNoticeLine(text)).toBeNull();

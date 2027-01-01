@@ -164,6 +164,23 @@ export const JAN1_ACCEPTED_NOTICE_AND_CARRIED_SALON_CASES: ReplayCase[] = [
       expect(details(t, id)).toContain(LINE);
     },
   }),
+  ...([["tick", { notice_not_fulfilled: "yes" }], ["reviser", {}]] as [string, Record<string, string>][]).map(([how, values]) => loopOnly({
+    id: `jan1-accepted-notice-corrected-by-${how}`,
+    title: `"Actually she refused to work her notice" after the accepted notice (${how}): the box changes and the line leaves Additional Details`,
+    report: "Review of the pull request, 1 Jan 2027",
+    status: "fixed",
+    async run(t) {
+      const { thread, id } = await exitDraft(t);
+      t.loopModel!(edits(id, [{}]).model);
+      await thread.say(LAST_DAY);
+      expect(details(t, id)).toBe(LINE);
+      const edit = edits(id, [values]);
+      t.loopModel!(edit.model);
+      await thread.say("Actually she refused to work her notice");
+      expect(ticked(t, id), JSON.stringify(edit.results)).toEqual(["notice_not_fulfilled"]);
+      expect(details(t, id), JSON.stringify(edit.results)).toBe("");
+    },
+  })),
   loopOnly({
     id: "jan1-accepted-notice-stays-on-its-own-person",
     title: "The next person's exit form in the same chat never takes the first person's accepted notice",

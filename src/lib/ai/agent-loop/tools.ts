@@ -8314,8 +8314,10 @@ export async function editForm(
      * it unless this message names that box.
      */
     let waivedSaid: string | null = null;
+    /* This message says the person left another way ("actually she refused to work her notice"): it replaces what was said before. */
+    let waivedReplaced: string | null = null;
     if (loaded.instance.templateKey === appConfig().formKeys.exit) {
-      const { waivedNoticeLine } = await import("@/lib/forms/exit-facts");
+      const { waivedNoticeLine, readExitFacts, withoutWaivedNotice } = await import("@/lib/forms/exit-facts");
       const { EXIT_OPTION, EXIT_TYPE_GROUP, EXIT_NOTICE_GROUP } = await import("@/lib/forms/exit-library");
       const aboutThisPerson = (text: string) => {
         const named = extractEmployeeNames(text);
@@ -8323,11 +8325,15 @@ export async function editForm(
       };
       const says = (text: string) => waivedNoticeLine(text) !== null && aboutThisPerson(text);
       const unfulfilled = exitOptionLabel(loaded.version.document, EXIT_OPTION.noticeNotFulfilled) ?? "";
+      const now = readExitFacts(context.question, editToday);
+      const leftAnotherWay = now.typeOptions.length + now.noticeOptions.length > 0 && aboutThisPerson(context.question);
+      const held = loaded.values.find((row) => row.fieldKey === "details")?.value ?? "";
       if (says(context.question)) waivedSaid = context.question;
+      else if (leftAnotherWay) waivedReplaced = withoutWaivedNotice(held) !== held.trim() ? withoutWaivedNotice(held) : null;
       else if (checked[EXIT_TYPE_GROUP]?.includes(EXIT_OPTION.noticeNotFulfilled) && !quoteNamesOption(context.question, unfulfilled)) {
         /* The turn before, this request's turns, or the line already in this form's Additional Details. */
         const earlier = [previousManagerTurn, ...[...requestTurnsOpen].reverse()].map((turn) => String(turn?.content ?? ""));
-        waivedSaid = [...earlier, loaded.values.find((row) => row.fieldKey === "details")?.value ?? ""].find(says) ?? null;
+        waivedSaid = [...earlier, held].find(says) ?? null;
       }
       if (waivedSaid !== null) {
         delete checked[EXIT_TYPE_GROUP];
@@ -8467,6 +8473,10 @@ export async function editForm(
       }
     }
     let waivedKeys: string[] = [];
+    if (waivedReplaced !== null && !("details" in values)) {
+      await (await import("@/lib/forms/form-write")).statedFieldsWrite(id, { details: waivedReplaced }, context.actor.subject);
+      waivedKeys = ["details"];
+    }
     if (waivedSaid !== null) {
       const fresh = (await authorizeInstance(context.request, id, "edit")).loaded;
       const { withWaivedNotice } = await import("@/lib/forms/exit-facts");
