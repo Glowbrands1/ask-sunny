@@ -82,7 +82,8 @@ function onFile(t: ReplayContext): void {
 const counted = (said: string, check: (block: string) => void): ReplayCase["run"] => async (t) => {
   vi.setSystemTime(new Date("2026-11-20T20:54:00Z"));
   t.directory(STAFF);
-  t.as("salon_director", KEARNEY);
+  // A District Manager: another manager's unsent Corrective Action draft is not read by a Salon Director (Pau, 1 Jan 2027).
+  t.as("district_manager", KEARNEY, "dm-bramble-sexton");
   onFile(t);
   t.modelSays("Here are the forms on file.");
   await t.thread().say(said);
@@ -130,7 +131,8 @@ export const NOV20_FORM_RECORDS_COUNTS_CASES: ReplayCase[] = [
     async run(t) {
       vi.setSystemTime(new Date("2026-11-20T20:54:00Z"));
       t.directory(STAFF);
-      t.as("salon_director", KEARNEY);
+      // A District Manager: another manager's unsent Corrective Action draft is not read by a Salon Director (Pau, 1 Jan 2027).
+      t.as("district_manager", KEARNEY, "dm-bramble-sexton");
       onFile(t);
       t.modelSays("Here are the forms on file.");
       const reply = await t.thread().say("show me CA and coaching forms for Avery Avebury this month");
@@ -151,7 +153,8 @@ export const NOV20_FORM_RECORDS_COUNTS_CASES: ReplayCase[] = [
     async run(t) {
       vi.setSystemTime(new Date("2026-11-20T20:54:00Z"));
       t.directory(STAFF);
-      t.as("salon_director", KEARNEY);
+      // A District Manager: another manager's unsent Corrective Action draft is not read by a Salon Director (Pau, 1 Jan 2027).
+      t.as("district_manager", KEARNEY, "dm-bramble-sexton");
       onFile(t);
       t.modelSays("Here are the forms on file.");
       const reply = await t.thread().say("list ca for the month");
