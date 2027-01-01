@@ -2,7 +2,8 @@ import { editDistance as closeEditDistance } from "@/lib/forms/close-spelling";
 import { whichFormChoice, whichFormEntry, type WhichFormEntry, type WhichFormRecord } from "./which-form";
 import "server-only";
 import type { FormsActor } from "@/lib/forms/access";
-import { awaitingHr, heldForHr, HR_STATE_LABEL, hrApprovedShownToAllEnabled, mayReadHrApproved, WAITING_FOR_HR_CHAT_REPLY } from "@/lib/forms/hr-approval-rules";
+import { caDraftDetails, type CaDraftDetail } from "@/lib/forms/ca-draft-review";
+import { heldForHr, hrApprovalEnabled, hrApprovedShownToAllEnabled, hrStatusLabel, mayReadHrApproved, WAITING_FOR_HR_CHAT_REPLY } from "@/lib/forms/hr-approval-rules";
 import { inHrEditScope } from "@/lib/forms/hr-edit-scope";
 
 import { keptPlanSteps } from "@/lib/forms/stated-plan-steps";
@@ -2191,6 +2192,15 @@ function notListedDays(rest: readonly { formDate: string | null }[]): { date: st
  * drafted"). Every form the manager may see is counted and listed under its own status, as Form Monitoring shows it.
  */
 
+/** Who made an unsent Corrective Action, and who last edited it and when, for find_past_forms. */
+function draftFacts(draft: CaDraftDetail | undefined): Record<string, unknown> {
+  if (!draft) return {};
+  return {
+    created_by: draft.createdByName,
+    ...(draft.lastEditedAt ? { last_edited_by: draft.lastEditedByName, last_edited: formatBusinessTime(draft.lastEditedAt) ?? draft.lastEditedAt } : {}),
+  };
+}
+
 /*
  * "WHO GOT A CA THIS MONTH?" (the owner, 18 Nov 2026, on the sibling app: "why capped at 20"). With no employee, a form
  * kind or a period lists every such form this manager may see, read by form date and form name in the query (not the
@@ -2225,6 +2235,7 @@ async function findFormsInPeriod(context: ToolContext, input: { form?: unknown; 
      */
     const complete = read.length < PERIOD_READ_LIMIT;
     const counts = countFormsOnFile(visible);
+    const drafts = await caDraftDetails(rows);
     return {
       period: range ? { from: range.from, to: range.to } : null,
       form_kind: kind?.label ?? null,
@@ -2238,7 +2249,9 @@ async function findFormsInPeriod(context: ToolContext, input: { form?: unknown; 
         // FORMS_HR_APPROVED_SHOWN_TO_ALL_ENABLED: the AI says "approved by HR" where Form Monitoring shows it.
         ...(hrApprovedShownToAllEnabled() && mayReadHrApproved(actor, row) ? { approved_by_hr: true } : {}),
         // Not approved yet: where it stands, for whoever may see the row (its creator and senders, HR, a CA's District Managers).
-        ...(awaitingHr(row.hrApprovalState) ? { hr_status: HR_STATE_LABEL[row.hrApprovalState!] } : {}),
+        ...(hrStatusLabel(row) ? { hr_status: hrStatusLabel(row) } : {}),
+        // An unsent Corrective Action: who made it, and who last edited it and when (1 Jan 2027).
+        ...draftFacts(drafts.get(row.id)),
       })),
       complete,
       counts,
@@ -2577,6 +2590,7 @@ async function findPastFormsRead(context: ToolContext, input: { employee_name?: 
     /* Item 18 (Pau via QA): each form's `choice` line says what tells it apart (`formChoices`); the reply lists them as given. */
     const listed = rows.slice(0, 20);
     const choices = formChoices(listed, (row) => levelText(row.id));
+    const drafts = await caDraftDetails(listed);
     const forms = listed
       .map((row) => ({
         instance_id: row.id,
@@ -2591,7 +2605,9 @@ async function findPastFormsRead(context: ToolContext, input: { employee_name?: 
         // FORMS_HR_APPROVED_SHOWN_TO_ALL_ENABLED: the AI says "approved by HR" where Form Monitoring shows it.
         ...(hrApprovedShownToAllEnabled() && mayReadHrApproved(actor, row) ? { approved_by_hr: true } : {}),
         // Not approved yet: where it stands, for whoever may see the row (its creator and senders, HR, a CA's District Managers).
-        ...(awaitingHr(row.hrApprovalState) ? { hr_status: HR_STATE_LABEL[row.hrApprovalState!] } : {}),
+        ...(hrStatusLabel(row) ? { hr_status: hrStatusLabel(row) } : {}),
+        // An unsent Corrective Action: who made it, and who last edited it and when (1 Jan 2027).
+        ...draftFacts(drafts.get(row.id)),
         choice: choices.get(row)!,
       }));
     /* "Draw me up a coaching document … she already has one" (the live re-run's sun-late-date): none on file is no reason to stop. */
@@ -7681,6 +7697,25 @@ export async function editForm(
   effects: ToolEffects,
   input: { instance_id?: unknown; values?: unknown; forms_on_file_evidence?: unknown; intent?: unknown; name_evidence?: unknown; account_evidence?: unknown; level_evidence?: unknown; payroll_evidence?: unknown; clear_evidence?: unknown },
 ): Promise<ToolResult> {
+  // What somebody other than its creator changes on a Corrective Action before HR approves it is kept on the form (1 Jan 2027).
+  const review = await import("@/lib/forms/ca-draft-review");
+  const id = typeof input.instance_id === "string" ? input.instance_id.trim() : "";
+  const before = hrApprovalEnabled() && FORM_ID.test(id) ? await (await import("@/lib/forms/instances")).loadInstance(id).catch(() => null) : null;
+  const result = await editFormUnrecorded(context, effects, input);
+  if (before && before.instance.createdBy !== context.actor.subject) {
+    const hrApprover = await (await import("@/lib/forms/hr-approval-approvers")).resolveHrApprover(context.actor.subject);
+    await review.recordReviewEdit(before, { id: context.actor.subject, hrApprover });
+  }
+  return result;
+}
+
+const FORM_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+async function editFormUnrecorded(
+  context: ToolContext,
+  effects: ToolEffects,
+  input: { instance_id?: unknown; values?: unknown; forms_on_file_evidence?: unknown; intent?: unknown; name_evidence?: unknown; account_evidence?: unknown; level_evidence?: unknown; payroll_evidence?: unknown; clear_evidence?: unknown },
+): Promise<ToolResult> {
   let id = typeof input.instance_id === "string" ? input.instance_id.trim() : "";
   if (id === "") return { reason_code: "missing_input", error: "Give the form's instance_id." };
   /*
@@ -7739,7 +7774,7 @@ export async function editForm(
         return { reason_code: "held_for_hr", error: heldReason };
       }
       const valuesBefore = JSON.stringify(held.values.map((row) => [row.fieldKey, row.value, row.checked]));
-      const result = await scoped.withHrEditScope(id, () => editForm(context, effects, input));
+      const result = await scoped.withHrEditScope(id, () => editFormUnrecorded(context, effects, input));
       const after = await instances.loadInstance(id).catch(() => null);
       if (after && JSON.stringify(after.values.map((row) => [row.fieldKey, row.value, row.checked])) !== valuesBefore) {
         await approvals.recordHrEdit(id, formsActor);

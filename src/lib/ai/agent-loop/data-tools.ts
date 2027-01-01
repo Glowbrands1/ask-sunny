@@ -254,7 +254,7 @@ export type HrApprovalsRead =
       readonly kind: "manager";
       readonly forms: readonly { line: string; label: string; state: string; requestedAt: string | null; latestNote: string | null }[];
       /** A District Manager's: other managers' Corrective Actions with HR at their salons (`listDistrictFormsWithHr`). */
-      readonly district?: { readonly forms: readonly { line: string; label: string; requestedAt: string | null }[]; readonly incomplete: boolean };
+      readonly district?: { readonly forms: readonly { line: string; label: string; requestedAt: string | null }[]; readonly drafts?: readonly { line: string; label: string; createdByName: string; lastEditedByName: string | null; lastEditedAt: string | null }[]; readonly incomplete: boolean };
     };
 
 /** What read_follow_ups reads: the follow-up queue's counts and forms (`follow-up-queue.ts`). */
@@ -1627,8 +1627,14 @@ export async function readHrApprovals(context: DataToolContext, deps: DataToolDe
             state: row.label,
             sent: formatBusinessTime(row.requestedAt) ?? row.requestedAt,
           })),
+          corrective_action_drafts_at_your_salons: (read.district.drafts ?? []).map((row) => ({
+            form: untrusted(row.line, hrApprovalsSource()),
+            state: row.label,
+            created_by: row.createdByName,
+            ...(row.lastEditedAt ? { last_edited_by: row.lastEditedByName, last_edited: formatBusinessTime(row.lastEditedAt) ?? row.lastEditedAt } : {}),
+          })),
           district_note:
-            "corrective_actions_with_hr_at_your_salons are Corrective Actions other managers made at this District Manager's salons that HR has not approved yet. They can open and edit each one from " + appConfig().formsPageName + ". HR's notes on them go only to the manager who sent the form: say so if asked, never guess them." +
+            "corrective_actions_with_hr_at_your_salons are Corrective Actions other managers made at this District Manager's salons that HR has not approved yet. They can open and edit each one from " + appConfig().formsPageName + ". HR's notes on them go only to the manager who sent the form: say so if asked, never guess them. corrective_action_drafts_at_your_salons are Corrective Actions saved there and not sent to HR yet (their own included): call each one \"Draft (not sent to HR)\", never filed or with HR; they can open and edit each one, and HR is not told of an edit to a draft." +
             (read.district.incomplete ? " Some of their salons couldn't be checked just now, so this list may be missing some: say so." : ""),
         }
       : {}),
@@ -1699,7 +1705,7 @@ export function dataToolSpecs(config: AppConfig) {
   {
     name: "read_hr_approvals",
     description:
-      "HR approval of forms: for HR, every form waiting for their approval (oldest first, overdue after one business day) and the ones they sent back or rejected, plus (approved_recently) the forms HR already approved, and (other_app) the forms waiting for them and already approved in the sibling app; for any other manager, only the forms THEY created that went to HR (waiting, sent back, rejected, or approved in the last 30 days) with HR's latest note to them; for a District Manager, also the Corrective Actions other managers made that are with HR at their " + places + " (no HR notes). Use it for \"has HR approved it?\", \"what's waiting on me?\", \"what have I approved?\", \"did HR send my form back?\", \"which CAs are with HR?\". A form waiting for HR is not on file.",
+      "HR approval of forms: for HR, every form waiting for their approval (oldest first, overdue after one business day) and the ones they sent back or rejected, plus (approved_recently) the forms HR already approved, and (other_app) the forms waiting for them and already approved in the sibling app; for any other manager, only the forms THEY created that went to HR (waiting, sent back, rejected, or approved in the last 30 days) with HR's latest note to them; for a District Manager, also the Corrective Actions other managers made that are with HR at their " + places + " (no HR notes), and the Corrective Action drafts there that are not sent to HR yet, with who created and last edited each. Use it for \"has HR approved it?\", \"what's waiting on me?\", \"what have I approved?\", \"did HR send my form back?\", \"which CAs are with HR?\", \"which CAs are drafts?\". A form waiting for HR is not on file.",
     input_schema: { type: "object", properties: {}, required: [] },
   },
   {

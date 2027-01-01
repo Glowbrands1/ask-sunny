@@ -53,7 +53,7 @@ ${formsGuide ? `- read_forms_guide: the forms library explained from its own tem
 - read_reviews: the Google Reviews page's figures for the manager's ${places} (a global admin: every ${place}): month to date against the goal, this week and last, and L3 (last 3 full months), L6 (last 6 full months), YTD and each month, per ${place}.
 ${statsLine}- read_form_deletions: administrators only: who deleted a form, when and how, from the permanent deletion record.
 - read_ai_assignments: the AI assignment tracker (AI Training > Assignments), for the people it was set up for only: who has done (approved submissions count), submitted, sent late, is due, missed or has more time (and until when) on their twice-monthly or weekly AI assignments.
-- read_hr_approvals: HR approval of forms: for HR, the forms waiting for their approval; for any other manager, only their own forms with HR and HR's answer (a District Manager: also the Corrective Actions with HR at their ${places}).
+- read_hr_approvals: HR approval of forms: for HR, the forms waiting for their approval; for any other manager, only their own forms with HR and HR's answer (a District Manager: also the Corrective Actions with HR, and the drafts not sent to HR yet, at their ${places}).
 - read_follow_ups: follow-ups on forms for the manager's ${places}: how many are overdue, due this week and open, and which, the same counts the Overview and ${config.formsPageName} show.
 - read_calendar: the manager's Calendar by day: follow-ups, HR approvals, Google Reviews checks, reminders and L10 meetings (Central time).
 - set_follow_up_owner: hand a form's follow-up to someone with access to its ${place} ("assign <employee>'s follow-up to <name>"), or back to its creator.

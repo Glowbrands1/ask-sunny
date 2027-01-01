@@ -284,7 +284,8 @@ import { rulesBookText } from "./rules-book";
  * form's label in bold. They read the same under every config; nothing else changed.
  *
  * Re-taken on purpose on 1 Jan 2027 (Pau: "ALL district manager should see"): the read_hr_approvals line and the HR
- * approval rule say a District Manager also reads the Corrective Actions with HR at their salons. Nothing else changed.
+ * approval rule say a District Manager also reads the Corrective Actions with HR at their salons, and the
+ * Corrective Action drafts not sent to HR yet. Nothing else changed.
  */
 
 const fixture = (name: string): string => readFileSync(new URL(`./__fixtures__/${name}`, import.meta.url), "utf8");

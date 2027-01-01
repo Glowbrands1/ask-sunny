@@ -88,8 +88,18 @@ export const WHATS_NEW: readonly WhatsNewRelease[] = [
   {
     // A District Manager's request, 31 Dec 2026; Pau, 1 Jan 2027: "ALL district manager should see".
     date: "2027-01-01",
-    summary: "District Managers can open and edit Corrective Actions while HR has them.",
+    summary: "District Managers can review and edit Corrective Actions before HR approves them.",
     entries: [
+      {
+        tag: "New",
+        title: "District Managers review CA drafts before they go to HR",
+        before: "A saved Corrective Action looked like any other draft, and other managers at the salon could open it.",
+        now: "Corrective Actions saved at your salons and not sent to HR yet are listed as \"Draft (not sent to HR)\", with who created each one and who last edited it. You can edit them; HR is not notified, and the manager who created the form sees what you changed. Only the creator, the salon's District Managers, HR and admins can open a draft.",
+        howToUse: "On Form Monitoring, look under \"Corrective Action drafts at your salons\", or ask Sunny: \"which CAs are drafts at my salons?\"",
+        showMe: { href: "/forms/monitoring", label: "Form Monitoring" },
+        permission: "view_form_monitoring",
+        roles: ["district_manager"],
+      },
       {
         tag: "Improved",
         title: "District Managers see CAs before HR approves them",

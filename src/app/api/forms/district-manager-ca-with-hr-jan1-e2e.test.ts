@@ -63,6 +63,7 @@ vi.mock("@/lib/forms/forms-visibility", () => ({
 const { ensureTemplateLibrary } = await import("@/lib/forms/repository");
 const { createInstance, loadInstance } = await import("@/lib/forms/instances");
 const { decideHrApproval, listDistrictFormsWithHr, mayEditWhileWithHr, readHrApprovalsFor } = await import("@/lib/forms/hr-approval");
+const { deleteHeldForDistrictManager } = await import("@/lib/forms/hr-approval-rules");
 const { chatFormsActor } = await import("@/lib/forms/chat-form-records");
 const detail = await import("./instances/[id]/route");
 const list = await import("./instances/route");
@@ -178,6 +179,15 @@ describe('"if any edits need done"', () => {
     expect(((await refused.json()) as { error: string }).error).toMatch(/with HR, so it can't be deleted/);
     expect(await loadInstance(id)).not.toBeNull();
     expect((await loadInstance(id))!.instance.hrApprovalState).toBe("pending");
+  });
+
+  it("the screens offer Delete exactly where the server allows it (QA, 1 Jan 2027)", async () => {
+    const id = await withHr("pending");
+    const row = (await loadInstance(id))!.instance;
+    expect(deleteHeldForDistrictManager(actorOf("dm"), row)).toBe(true);
+    for (const name of ["creator", "hr"] as const) expect(deleteHeldForDistrictManager(actorOf(name), row), name).toBe(false);
+    // Nor once they have resent it: they did not create it (Pau, 1 Jan 2027: "DMs can't delete a CA they didn't create").
+    expect(deleteHeldForDistrictManager(actorOf("dm"), Object.assign({}, row, { hrApprovalSenders: ["dm-bramble"] }))).toBe(true);
   });
 
   it("a District Manager's own Corrective Action is under their own forms, with HR's note, not in the list twice", async () => {

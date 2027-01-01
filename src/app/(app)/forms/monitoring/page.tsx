@@ -1,11 +1,12 @@
 import { accountNames } from "@/lib/forms/follow-up-owner";
+import { caDraftDetails, listDistrictCaDrafts, nameOr, type CaDraftRow } from "@/lib/forms/ca-draft-review";
 import type { Metadata } from "next";
 
 import { FormsAccessNotice } from "@/features/forms/forms-gate";
 import { Notice } from "@/components/ui/feedback";
 import { PageHeader, PageShell } from "@/components/ui/layout";
 import { SYNTHETIC_DATA_NOTICE, formsIdentityIsUnverified } from "@/lib/forms/access";
-import { businessToday } from "@/lib/business-date";
+import { businessToday, formatBusinessTime } from "@/lib/business-date";
 import { parseFollowUpFilter } from "@/lib/forms/follow-up";
 import { readFollowUpQueue } from "@/lib/forms/follow-up-queue";
 import {
@@ -31,10 +32,10 @@ import { coachingOutOfHrView } from "@/lib/forms/hr-coaching-hidden";
 import { FORMS_VISIBILITY_INCOMPLETE_NOTICE, pageFormsAccess } from "@/lib/forms/page-scope";
 import { mayDeleteFinalizedForm } from "@/lib/forms/finalized-delete";
 import type { Permission } from "@/types";
-import { DistrictFormsWithHr, HrApprovalTabs, HrApprovedList, HrQueueList, MyFormsWithHr, SiblingHrQueueList } from "@/features/forms/hr-approval-lists";
+import { DistrictCaDrafts, DistrictFormsWithHr, HrApprovalTabs, HrApprovedList, HrQueueList, MyFormsWithHr, SiblingHrQueueList } from "@/features/forms/hr-approval-lists";
 import { fetchSiblingHrQueue, type SiblingHrQueue } from "@/lib/partner/sibling-hr-queue";
 import { hrQueueSummary, listDistrictFormsWithHr, listHrApproved, listHrQueue, listMyFormsWithHr, type HrApprovedRow, type HrQueueRow, type MyHrFormRow } from "@/lib/forms/hr-approval";
-import { HR_STATE_LABEL, awaitingHr, mayReadHrApproved } from "@/lib/forms/hr-approval-rules";
+import { deleteHeldForDistrictManager, hrStatusLabel, mayReadHrApproved } from "@/lib/forms/hr-approval-rules";
 import { ACTIVE_BRAND } from "@/lib/brand";
 import { mayUseEmployeeFormSearch, parseEmployeeSearchStatus, searchFormsByEmployee, type EmployeeFormSearch } from "@/lib/forms/employee-form-search";
 import { EmployeeFormSearchBox, EmployeeFormSearchResults } from "@/form-revisions/employee-form-search";
@@ -121,6 +122,7 @@ export default async function FormMonitoringPage({
   let myWithHr: MyHrFormRow[] = [];
   /** A District Manager's: the Corrective Actions HR has at their salons (Pau, 1 Jan 2027). */
   let districtWithHr: MyHrFormRow[] = [];
+  let districtDrafts: CaDraftRow[] = [];
   /*
    * THE SIBLING APP'S QUEUE, AS A TAB (owner, 23 Nov 2026: "1 tab for sunny 1 tab for bubbles"; then, of a link to the
    * sibling's page: "i dont want the sunny approval in a different page and link, just a tab pls"). For a verified HR
@@ -142,7 +144,11 @@ export default async function FormMonitoringPage({
         approvedView ? listHrApproved(access.actor) : Promise.resolve<HrApprovedRow[]>([]),
       ]);
     }
-    [myWithHr, districtWithHr] = await Promise.all([listMyFormsWithHr(access.actor), listDistrictFormsWithHr(access.actor)]);
+    [myWithHr, districtWithHr, districtDrafts] = await Promise.all([
+        listMyFormsWithHr(access.actor),
+        listDistrictFormsWithHr(access.actor),
+        listDistrictCaDrafts(access.actor),
+      ]);
   } catch {
     // A failed approval read leaves the ordinary list as it is; the tab and the card simply do not show.
   }
@@ -232,7 +238,9 @@ export default async function FormMonitoringPage({
        */
       hrApproved: mayReadHrApproved(access.actor, instance),
       // A draft that is with HR says so: whoever may see the row may know it (`actorMaySeeInstance`).
-      hrStatus: awaitingHr(instance.hrApprovalState) ? HR_STATE_LABEL[instance.hrApprovalState!] : null,
+      hrStatus: hrStatusLabel(instance),
+      // The server refuses this delete, so the row offers none (QA, 1 Jan 2027).
+      deleteHeld: deleteHeldForDistrictManager(access.actor, instance),
       followUpOwner: instance.followUpOwner ?? null,
       updatedAt: instance.updatedAt,
     });
@@ -251,8 +259,20 @@ export default async function FormMonitoringPage({
     outstandingExcluded = queue.excluded;
 
     // WHO OWNS EACH FOLLOW-UP (the owner, 27 Nov 2026): the name of the person the creator handed it to.
-    const owners = await accountNames([...forms, ...outstanding].map((form) => form.followUpOwner));
-    const named = (form: MonitoredForm): MonitoredForm => (form.followUpOwner ? { ...form, followUpOwnerName: owners.get(form.followUpOwner) ?? "Another manager" } : form);
+    // And who made each form, by name, never the account id (QA, 1 Jan 2027); who last edited an unsent Corrective Action.
+    const [owners, drafts] = await Promise.all([
+      accountNames([...forms, ...outstanding].flatMap((form) => [form.followUpOwner, form.createdBy])),
+      caDraftDetails([...instances, ...queue.forms]),
+    ]);
+    const named = (form: MonitoredForm): MonitoredForm => {
+      const draft = drafts.get(form.id);
+      return {
+        ...form,
+        createdByName: nameOr(owners, form.createdBy),
+        ...(draft?.lastEditedAt ? { lastEdited: `Last edited by ${draft.lastEditedByName}, ${formatBusinessTime(draft.lastEditedAt) ?? draft.lastEditedAt}` } : {}),
+        ...(form.followUpOwner ? { followUpOwnerName: owners.get(form.followUpOwner) ?? "Another manager" } : {}),
+      };
+    };
     forms = forms.map(named);
     outstanding = outstanding.map(named);
 
@@ -301,6 +321,17 @@ export default async function FormMonitoringPage({
         ) : null}
         {!hrView ? <MyFormsWithHr rows={myWithHr} /> : null}
         {!hrView ? <DistrictFormsWithHr rows={districtWithHr} /> : null}
+        {!hrView ? (
+          <DistrictCaDrafts
+            rows={districtDrafts.map((row) => ({
+              id: row.id,
+              line: row.line,
+              label: row.label,
+              createdBy: row.createdByName,
+              lastEdited: row.lastEditedAt ? `Last edited by ${row.lastEditedByName}, ${formatBusinessTime(row.lastEditedAt) ?? row.lastEditedAt}` : null,
+            }))}
+          />
+        ) : null}
         {hrTrackingOffered ? <HrTrackingUpload status={hrTracking} assistantName={ACTIVE_BRAND.assistantName} /> : null}
         {/*
          * A LOOKUP BEHIND WHOSE FORMS FAILED (audit, 28 Nov 2026, finding 3): the list may be missing salons this person

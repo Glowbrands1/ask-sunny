@@ -40,6 +40,11 @@ export default async function HrApprovalFormPage({ params }: { params: Promise<{
   return createElement(HrApprovalScreen, {
     instanceId: id,
     templateName: loaded.instance.templateName,
+    description: hr
+      ? "HR approval: review, edit, approve, send back or reject this form."
+      : awaitingHr(loaded.instance.hrApprovalState)
+        ? "HR approval: see where this form stands. HR makes the decision."
+        : "HR approval: see what HR decided on this form.",
     backHref: hr ? HR_PENDING_TAB_HREF : "/forms/monitoring",
     backLabel: hr ? "Back to Pending HR approval" : "Back to Form Monitoring",
   });

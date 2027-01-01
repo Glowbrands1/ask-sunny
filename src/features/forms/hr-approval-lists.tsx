@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { ChevronRight, ExternalLink } from "lucide-react";
 
+import { formPageHref } from "@/form-revisions/form-page-href";
 import { Badge } from "@/components/ui/badge";
 import { formatBusinessTime } from "@/lib/business-date";
 
@@ -171,7 +172,7 @@ export function HrApprovedList({
             const body = (
               <>
                 <div className="min-w-0 flex-1">
-                  <p className="truncate text-sm font-medium text-foreground">{row.line}</p>
+                  <p className="text-sm font-medium break-words text-foreground md:truncate">{row.line}</p>
                   <p className="text-xs text-subtle-foreground">
                     From {row.from}
                     {formatBusinessTime(row.approvedAt) ? ` · approved ${formatBusinessTime(row.approvedAt)}` : ""} · by {row.approvedBy}
@@ -263,7 +264,7 @@ export function SiblingHrQueueList({
           <li key={row.href}>
             <a href={row.href} className="flex items-center gap-3 px-3 py-2.5 hover:bg-surface-muted">
               <div className="min-w-0 flex-1">
-                <p className="truncate text-sm font-medium text-foreground">{row.line}</p>
+                <p className="text-sm font-medium break-words text-foreground md:truncate">{row.line}</p>
                 <p className="text-xs text-subtle-foreground">
                   From {row.from}
                   {formatBusinessTime(row.requestedAt) ? ` · sent ${formatBusinessTime(row.requestedAt)}` : ""}
@@ -322,7 +323,7 @@ function QueueRows({ rows, testId }: { rows: HrQueueListRow[]; testId: string })
         <li key={row.id}>
           <Link href={hrHref(row.id)} className="flex items-center gap-3 px-3 py-2.5 hover:bg-surface-muted">
             <div className="min-w-0 flex-1">
-              <p className="truncate text-sm font-medium text-foreground">{row.line}</p>
+              <p className="text-sm font-medium break-words text-foreground md:truncate">{row.line}</p>
               <p className="text-xs text-subtle-foreground">
                 From {row.createdByName}
                 {formatBusinessTime(row.requestedAt) ? ` · sent ${formatBusinessTime(row.requestedAt)}` : ""}
@@ -352,6 +353,46 @@ export function DistrictFormsWithHr({ rows }: { rows: MyHrFormListRow[] }) {
   return <FormsWithHrList rows={rows} title="Corrective Actions with HR at your salons" testId="district-forms-with-hr" />;
 }
 
+export interface CaDraftListRow {
+  id: string;
+  line: string;
+  label: string;
+  createdBy: string;
+  lastEdited: string | null;
+}
+
+/** A District Manager's: the Corrective Actions saved at their salons and not sent to HR yet, to review first (1 Jan 2027). */
+export function DistrictCaDrafts({ rows }: { rows: readonly CaDraftListRow[] }) {
+  if (rows.length === 0) return null;
+  const title = "Corrective Action drafts at your salons";
+  return (
+    <section aria-label={title} className="mb-4" data-testid="district-ca-drafts">
+      <h2 className="mb-2 text-sm font-semibold text-foreground">{title}</h2>
+      <ul className="divide-y divide-border rounded-[var(--radius-md)] border border-border">
+        {rows.map((row) => (
+          <li key={row.id}>
+            <Link href={formPageHref(row.id)} className="flex items-center gap-3 px-3 py-2 hover:bg-surface-muted">
+              <div className="flex min-w-0 flex-1 flex-col items-start gap-1 md:flex-row md:items-center md:gap-3">
+                <div className="min-w-0 md:flex-1">
+                  <p className="text-sm break-words text-foreground">{row.line}</p>
+                  <p className="text-xs break-words text-subtle-foreground">
+                    Created by {row.createdBy}
+                    {row.lastEdited ? ` · ${row.lastEdited}` : ""}
+                  </p>
+                </div>
+                <Badge tone="outline" size="sm">
+                  {row.label}
+                </Badge>
+              </div>
+              <ChevronRight className="size-4 shrink-0 text-subtle-foreground" aria-hidden />
+            </Link>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
 export function MyFormsWithHr({ rows }: { rows: MyHrFormListRow[] }) {
   return <FormsWithHrList rows={rows} title="Your forms with HR" testId="my-forms-with-hr" />;
 }
@@ -365,10 +406,13 @@ function FormsWithHrList({ rows, title, testId }: { rows: MyHrFormListRow[]; tit
         {rows.map((row) => (
           <li key={row.id}>
             <Link href={hrHref(row.id)} className="flex items-center gap-3 px-3 py-2 hover:bg-surface-muted">
-              <p className="min-w-0 flex-1 truncate text-sm text-foreground">{row.line}</p>
-              <Badge tone={row.state === "pending" ? "accent" : "outline"} size="sm">
-                {row.label}
-              </Badge>
+              {/* Whole on a phone, the status under it (QA, 1 Jan 2027: "Corrective Action F…" hid who it was for). */}
+              <div className="flex min-w-0 flex-1 flex-col items-start gap-1 md:flex-row md:items-center md:gap-3">
+                <p className="min-w-0 text-sm break-words text-foreground md:flex-1">{row.line}</p>
+                <Badge tone={row.state === "pending" ? "accent" : "outline"} size="sm">
+                  {row.label}
+                </Badge>
+              </div>
               <ChevronRight className="size-4 shrink-0 text-subtle-foreground" aria-hidden />
             </Link>
           </li>

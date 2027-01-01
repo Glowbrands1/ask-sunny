@@ -16,6 +16,7 @@ import { evidenceFrom, lastResult, loopStandIn, type LoopDecision, type LoopView
  * read_hr_approvals' list) and may change it from chat; another district's read and change nothing. Invented people.
  */
 const REPORT = `District Manager, 31 Dec 2026: "I am unable to view CA's unless they have already been finalized. This prevents me from viewing them prior to HR if any edits need done." Pau, 1 Jan 2027: "ALL district manager should see"; invented people`;
+const DRAFT_REPORT = `District Manager, 1 Jan 2027: "I'm unable to view CAs unless they have already been finalized. This prevents me from viewing them prior to HR if any edits need done."; invented people`;
 const FLAGS = ["AGENT_LOOP_ENABLED", "FORMS_HR_APPROVAL_ENABLED"];
 const HR_ACCOUNT = "hr-wren-oakfield";
 const HR_NOTE = "Add the time he clocked in.";
@@ -24,7 +25,7 @@ const PEREGRINE: DirectoryRow = { id: "e-peregrine-ashdown", firstName: "Peregri
 const ELSEWHERE = { level: "salon", primaryAreaId: "loc-0306", alsoCoversAreaIds: [] };
 
 /** A Corrective Action a Salon Director created from a card, now with HR. */
-async function withHr(t: ReplayContext, state: "pending" | "changes_requested"): Promise<string> {
+async function withHr(t: ReplayContext, state: "pending" | "changes_requested" | null): Promise<string> {
   vi.setSystemTime(new Date("2026-12-31T16:00:00Z"));
   t.directory([PEREGRINE]);
   t.as("salon_director", KEARNEY);
@@ -39,8 +40,9 @@ async function withHr(t: ReplayContext, state: "pending" | "changes_requested"):
   const row = (t.rows?.("form_instances") ?? []).find((candidate) => candidate.id === id);
   expect(row, "the card created no form").toBeDefined();
   // As `sendForHrApproval` and HR's send-back leave it: still a draft.
+  // null: saved and never sent.
   row!.hr_approval_state = state;
-  row!.hr_approval_requested_at = "2026-12-30T15:00:00Z";
+  row!.hr_approval_requested_at = state ? "2026-12-30T15:00:00Z" : null;
   t.addRows!("form_hr_approvers", [{ app_user_id: HR_ACCOUNT, revoked_at: null }]);
   t.addRows!("app_users", [{ id: HR_ACCOUNT, email: "hr.wren@example.com", display_name: "Wren", status: "active" }]);
   if (state === "changes_requested") {
@@ -51,8 +53,8 @@ async function withHr(t: ReplayContext, state: "pending" | "changes_requested"):
 
 const ready = (t: ReplayContext) => Boolean(t.loopOn?.()) && hrApprovalEnabled();
 
-async function asks(t: ReplayContext, scope: unknown, tool: "find_past_forms" | "read_hr_approvals", question: string): Promise<Record<string, unknown>> {
-  t.as("district_manager", scope, scope === ELSEWHERE ? "dm-tansy-holloway" : "dm-bramble-sexton");
+async function asks(t: ReplayContext, scope: unknown, tool: "find_past_forms" | "read_hr_approvals", question: string, role = "district_manager"): Promise<Record<string, unknown>> {
+  t.as(role, scope, role === "regional_manager" ? "rm-yarrow-finch" : scope === ELSEWHERE ? "dm-tansy-holloway" : "dm-bramble-sexton");
   const model = loopStandIn((view: LoopView): LoopDecision =>
     lastResult(view, tool)
       ? { text: "Here is what I can see." }
@@ -131,6 +133,42 @@ export const JAN1_DM_CA_WITH_HR_CASES: ReplayCase[] = [
       expect(row?.hr_approval_state, "the edit took the form away from HR").toBe("pending");
       const told = (t.rows?.("app_notifications") ?? []).filter((bell) => bell.kind === "form_hr_approval_updated");
       expect(told.map((bell) => bell.recipient_email)).toEqual(["hr.wren@example.com"]);
+    },
+  },
+  {
+    id: "jan1-dm-ca-drafts-which-are-drafts",
+    title: 'a District Manager asks "which CAs are drafts at my salons?": read_hr_approvals lists the unsent ones with who created and last edited them; another district\'s get none',
+    report: DRAFT_REPORT,
+    status: "fixed",
+    fixFlags: FLAGS,
+    async run(t) {
+      if (!ready(t)) return;
+      await withHr(t, null);
+      const mine = await asks(t, KEARNEY, "read_hr_approvals", "which CAs are drafts at my salons?");
+      const list = mine.corrective_action_drafts_at_your_salons as Record<string, unknown>[];
+      expect(list, JSON.stringify(mine).slice(0, 600)).toHaveLength(1);
+      expect(JSON.stringify(list[0])).toContain(`Corrective Action Form for ${NAME}`);
+      expect(list[0]).toMatchObject({ state: "Draft (not sent to HR)", created_by: expect.any(String), last_edited_by: expect.any(String) });
+      expect(JSON.stringify(list[0]), "an account id reached the model").not.toContain("qa-manager");
+      expect(mine.corrective_actions_with_hr_at_your_salons).toEqual([]);
+      const theirs = await asks(t, ELSEWHERE, "read_hr_approvals", "which CAs are drafts at my salons?");
+      expect(theirs.corrective_action_drafts_at_your_salons).toEqual([]);
+    },
+  },
+  {
+    id: "jan1-dm-ca-drafts-does-this-person-have-one",
+    title: `a District Manager asks "does ${NAME} have a draft CA?": find_past_forms gives it as "Draft (not sent to HR)"; a Regional Manager and another district's get none`,
+    report: DRAFT_REPORT,
+    status: "fixed",
+    fixFlags: FLAGS,
+    async run(t) {
+      if (!ready(t)) return;
+      await withHr(t, null);
+      const question = `does ${NAME} have a draft CA?`;
+      const mine = await asks(t, KEARNEY, "find_past_forms", question);
+      expect(mine.forms, JSON.stringify(mine).slice(0, 600)).toMatchObject([{ status: "draft", hr_status: "Draft (not sent to HR)", created_by: expect.any(String) }]);
+      expect((await asks(t, ELSEWHERE, "find_past_forms", question)).forms ?? []).toEqual([]);
+      expect((await asks(t, KEARNEY, "find_past_forms", question, "regional_manager")).forms ?? [], "a Regional Manager read the draft").toEqual([]);
     },
   },
 ];
