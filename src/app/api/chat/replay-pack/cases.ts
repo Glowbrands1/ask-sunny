@@ -95,6 +95,11 @@ export interface ReplayContext {
    * fake database, which holds no review.
    */
   reviewsOnFile?(data?: ReviewsOnFile): void;
+  /**
+   * 30 Dec 2026: the real snapshot read runs on a small fixed database (every listing: 6 qualifying reviews this
+   * month), and its directory read is stopped for taking too long (57014) this many times before it answers.
+   */
+  reviewsReadTimesOut?(times: number): void;
   /** The FORMS ON FILE block the answering model was last given (empty when none): FORMS_ON_FILE_DATE_RANGE, 18 Nov 2026. */
   lastFormRecords?(): string;
   /** The attached files the answering model (the older path) was last given, as content blocks (none: []). Chat attachments, 26 Nov 2026. */

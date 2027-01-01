@@ -11,6 +11,7 @@ import { join } from "node:path";
 import PRODUCTION_FLAGS from "@/config/production-flags.json";
 import { continuationFor, offeredCopyForTurn, type OfferedCopy } from "@/lib/forms/proposal-continuation";
 import { createId } from "@/lib/utils/id";
+import { GOOGLE_REVIEW_LOCATIONS } from "@/lib/reviews/store-codes";
 import { fakeSupabase, type FakeStore } from "@/test/fake-supabase";
 import { JBA_MANUAL_CA_CHUNKS } from "@/test/fixtures/jba-manual-ca-sections";
 import { fullPolicyManualChunks, replayReadsFullPolicyManual } from "@/test/fixtures/jba-manual-full";
@@ -214,7 +215,7 @@ vi.mock("@/lib/forms/form-patch-call", () => ({
  * `t.failSavesOf` (QA, 9 Nov 2026): a save of the form's values that includes the named field returns an error, as a
  * failed database write would, so a case can make a turn throw part-way.
  */
-const faults = vi.hoisted(() => ({ field: null as string | null, strayDraftField: null as string | null, deleteTable: null as string | null, formsOnFile: false as false | "all" | "history" }));
+const faults = vi.hoisted(() => ({ reviewTimeouts: null as number | null, field: null as string | null, strayDraftField: null as string | null, deleteTable: null as string | null, formsOnFile: false as false | "all" | "history" }));
 
 /*
  * `t.formsOnFileFail` (audit, 28 Nov 2026): a read of one person's forms on file (a forms list read by the person's
@@ -255,12 +256,42 @@ vi.mock("@/lib/forms/form-write", async (importOriginal) => {
     }) as typeof actual.draftWrite,
   };
 });
+/** `t.reviewsReadTimesOut(n)`: what each Google Reviews read gives; the directory's first n reads are stopped with 57014. */
+const REVIEW_ROWS: Record<string, unknown[]> = {
+  google_review_location_directory: GOOGLE_REVIEW_LOCATIONS.map((listing) => ({
+    location_id: `l-${listing.storeCode}`, store_code: listing.storeCode, salon_number: listing.salonNumber, location_name: listing.googleLabel,
+    district: null, region: null, google_location_label: listing.googleLabel, website_url: null, listing_state: "verified", is_active: true,
+    counted_through_external_review_id: `anchor-${listing.storeCode}`, counted_through_reviewer: null,
+  })),
+  google_reviews_enriched: GOOGLE_REVIEW_LOCATIONS.flatMap((listing) =>
+    Array.from({ length: 6 }, (_, i) => ({ id: `${listing.storeCode}-${i}`, store_code: listing.storeCode })),
+  ),
+  google_review_location_backlog: [{ location_id: "l-143", store_code: "143", historical_reviews: 40, historical_qualifying: 40, historical_unanswered: 0, historical_critical_unanswered: 0, rating_sum: 200 }],
+};
+function reviewRead(table: string): unknown {
+  const chain: object = new Proxy({}, {
+    get(_, key) {
+      if (key !== "then") return () => chain;
+      return (resolve: (value: unknown) => unknown, reject: (reason: unknown) => unknown) => {
+        const stopped = table === "google_review_location_directory" && (faults.reviewTimeouts ?? 0) > 0;
+        if (stopped) faults.reviewTimeouts! -= 1;
+        const rows = REVIEW_ROWS[table] ?? [];
+        const answer = stopped
+          ? { data: null, count: null, error: { code: "57014", message: "canceling statement due to statement timeout" } }
+          : { data: rows, count: rows.length, error: null };
+        return Promise.resolve(answer).then(resolve, reject);
+      };
+    },
+  });
+  return chain;
+}
 function withFaults<T>(client: T): T {
   return new Proxy(client as object, {
     get(target, prop, receiver) {
       const value = Reflect.get(target, prop, receiver);
       if (prop !== "from" || typeof value !== "function") return value;
       return (table: string) => {
+        if (faults.reviewTimeouts !== null && table.startsWith("google_review")) return reviewRead(table);
         const builder = (value as (name: string) => Record<string, unknown>).call(target, table);
         /* `t.failDeletesOf` (PR 4, the owner's additions): a delete of this table's rows returns an error, as a failed database delete would. */
         if (faults.deleteTable === table) {
@@ -1056,6 +1087,7 @@ beforeEach(async () => {
   patchScript.delayMs = 0;
   faults.field = null;
   faults.deleteTable = null;
+  faults.reviewTimeouts = null;
   faults.formsOnFile = false;
   summaries.reply = null;
   faults.strayDraftField = null;
@@ -1293,6 +1325,9 @@ function context(): ReplayContext {
     },
     failDeletesOf: (table) => {
       faults.deleteTable = table;
+    },
+    reviewsReadTimesOut: (times) => {
+      faults.reviewTimeouts = times;
     },
     formsOnFileFail: (which = "all") => {
       faults.formsOnFile = which;
