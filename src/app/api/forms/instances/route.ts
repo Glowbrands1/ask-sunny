@@ -521,7 +521,7 @@ export async function POST(request: Request) {
            * for a payroll amount or its reason, so the card's account (the manager's words, the uniform cost and any amount
            * in it) is the form's Additional Details, as their statement (the draft never replaces it).
            */
-          exitStated.values[EXIT_ADDITIONAL_DETAILS_KEY] = account;
+          exitStated.values[EXIT_ADDITIONAL_DETAILS_KEY] = (await import("@/lib/forms/exit-facts")).withWaivedNotice(account, userTurns);
         }
         /*
          * A real manager's exit form (20 Nov 2026): "immideate volunatary termination" ticked no type. The loop card's

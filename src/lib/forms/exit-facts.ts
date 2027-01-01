@@ -608,22 +608,81 @@ function shorthandVoluntary(q: string): boolean {
 }
 
 
+/*
+ * NOTICE GIVEN, AND THE COMPANY ENDED IT AT ONCE (QA on production, 1 Jan 2027): "she put in a two week notice but we are
+ * accepting her resignation effective immediately" was ticked "Did not fulfill required … notice". The employee gave
+ * notice and the company waived the rest: that is Immediate Voluntary Resignation, with a line in Additional Details.
+ * Read only when the words say the resignation or notice is accepted immediately; a question, an "if", a "not", or an
+ * employee who refused, failed or stopped short of the notice by their own choice is not this.
+ */
+const IMMEDIATELY = String.raw`(?:immediately|effective\s+(?:today|now|right away)|as of (?:today|now))`;
+const RESIGNATION_OR_NOTICE = String.raw`(?:resignation|notice|(?:two|2)[- ]weeks?|it|that|this)`;
+const ACCEPTED_IMMEDIATELY = [
+  new RegExp(String.raw`\baccept(?:ed|ing|s)?\s+(?:[\w'-]+\s+){0,4}?${RESIGNATION_OR_NOTICE}\b[^.;!?\n]{0,30}?\b${IMMEDIATELY}\b`, "g"),
+  new RegExp(String.raw`\b(?:resignation|notice)\s+(?:(?:was|is|has|been|being)\s+){0,2}accepted\b[^.;!?\n]{0,15}?\b${IMMEDIATELY}\b`, "g"),
+];
+const NOT_DECIDED =
+  /\b(?:if|whether|unless|should|could|can|might|may|would|want(?:s|ed)? to|considering|thinking (?:about|of))\s+(?:(?!(?:but|and|so)\b)[\w']+\s+){0,5}$|\b(?:not|never|\w+n't)\s+(?:\w+\s+){0,2}$|\b(?:she|he)\s+(?:\w+\s+)?$/;
+const NOTICE_ENDED_BY_EMPLOYEE =
+  /\b(?:refus\w+|fail\w+)\s+to\s+(?:\w+\s+){0,2}?(?:fulfill|finish|complete|serve|work)\b|\bleft before\s+(?:her|his|their|the)\b|\bcut\s+(?:her|his|their)\s+notice\s+short\b/;
+const COUNT = String.raw`(one|two|three|four|a|\d{1,2})[- ]?(week|day|month)s?'?`;
+const NOTICE_GIVEN = String.raw`(?:gave|given?|giving|gives|put in|puts in|putting in|submitted|turned in|handed in|provided)`;
+const NOTICE_LENGTH = [
+  new RegExp(String.raw`\b${COUNT}\s+(?:of\s+)?notice\b`),
+  new RegExp(String.raw`\b(?:${NOTICE_GIVEN}\s+(?:\w+\s+){0,3}?|(?:her|his|their)\s+)${COUNT}`),
+];
+const NOTICE_SAID = new RegExp(String.raw`\b(?:${NOTICE_GIVEN}\b[^.;!?\n]{0,30}?|(?:her|his|their)\s+)notice\b`);
+const COUNT_WORD: Readonly<Record<string, string>> = { "1": "one", a: "one", "2": "two", "3": "three", "4": "four" };
+
+function resignationAcceptedImmediately(q: string): boolean {
+  if (NOTICE_ENDED_BY_EMPLOYEE.test(q)) return false;
+  return ACCEPTED_IMMEDIATELY.some((pattern) =>
+    [...q.matchAll(pattern)].some((match) => {
+      const start = match.index ?? 0;
+      const before = q.slice(0, start).split(/[.!?;\n]/).at(-1)!;
+      const after = /^[^.!?\n]*([.!?\n]?)/.exec(q.slice(start + match[0].length))?.[1];
+      return after !== "?" && !NOT_DECIDED.test(before);
+    }),
+  );
+}
+
+/** The Additional Details line for a notice the company ended at once ("Gave two-week notice; …"), or null when the words do not say so. */
+export function waivedNoticeLine(rawText: string): string | null {
+  const q = normalize(rawText).toLowerCase();
+  if (!resignationAcceptedImmediately(q) || NO_NOTICE.test(q)) return null;
+  const length = NOTICE_LENGTH.map((pattern) => pattern.exec(q)).find(Boolean);
+  if (!length && !NOTICE_SAID.test(q)) return null;
+  const count = length?.[1];
+  const unit = length?.[2];
+  const notice = count && unit ? `${unit === "day" ? count : (COUNT_WORD[count] ?? count)}-${unit} notice` : "notice";
+  return `Gave ${notice}; resignation accepted effective immediately.`;
+}
+
+/** Additional Details with that line at the end, once. */
+export function withWaivedNotice(details: string | null | undefined, rawText: string): string {
+  const held = (details ?? "").trim();
+  const line = waivedNoticeLine(rawText);
+  if (!line || held.toLowerCase().includes(line.toLowerCase().replace(/\.$/, ""))) return held;
+  return held === "" ? line : `${held}${/[.!?]$/.test(held) ? "" : "."} ${line}`;
+}
+
 function readSeparation(text: string): SeparationReading {
   const q = text.toLowerCase();
+  const acceptedNow = resignationAcceptedImmediately(q);
 
   const noCallNoShow =
     /\bno[\s-]*call[\s,/&-]*(?:and\s+)?no[\s-]*show(?:s|ed)?\b|\bncns\b/.test(q) ||
     (exitIntakeFixEnabled() && NO_CALL_FOR_SHIFT.test(q)) ||
     (exitShortcutWordsEnabled() && JOB_ABANDONED.test(q) && !NEGATED_BEFORE.test(q.slice(0, q.search(JOB_ABANDONED))));
 
-  const notFulfilled =
+  const notFulfilled = !acceptedNow && (
     new RegExp(
       String.raw`\b(?:did ?n[o']?t|didn't|never|failed to|refused to|wouldn't|would not|won't|will not)\s+(?:\w+\s+){0,2}?(?:fulfill|finish|complete|serve|work(?:\s+out)?)\b[^.;!?\n]{0,25}?\b${NOTICE_ONLY}`,
     ).test(q) ||
     new RegExp(String.raw`\bleft before\s+(?:her|his|their|the)\s+${NOTICE_ONLY}`).test(q) ||
     /\bcut\s+(?:her|his|their)\s+notice\s+short\b/.test(q) ||
     /\bnotice\s+(?:was\s+|is\s+)?(?:not|never)\s+(?:fulfilled|completed|served|finished)\b/.test(q) ||
-    /\bdid not fulfill required\b/.test(q);
+    /\bdid not fulfill required\b/.test(q));
 
   /*
    * PLAIN "WORKED" NEEDS AN OWNER. "Worked her two weeks" is a notice served;
@@ -658,6 +717,7 @@ function readSeparation(text: string): SeparationReading {
     affirmed(q, /\bnotice\s+(?:was\s+)?(?:fulfilled|completed|served)\b/g);
 
   const voluntary =
+    acceptedNow ||
     /\b(?:quit|quits|resigned|resigns|left)\b[^.;!?\n]{0,30}?\b(?:immediately|on the spot|effective immediately|without (?:any |giving |a |her |his |their )?(?:notice|two weeks)|with no notice|same day|mid[- ]shift)\b/.test(
       q,
     ) ||

@@ -6704,7 +6704,7 @@ export async function proposeForm(
     ...(incidentTime ? { incidentTime } : {}),
     /* U22 (port of Ask Bubbles #1034): the exit card's lines Create saves (dates the exit reader read; the account under its saved field). */
     ...(template.key === appConfig().formKeys.exit
-      ? { exitReadBack: (await import("./exit-read-back")).exitReadBack({ dateLines: await exitDateLines(requestWords, today, Boolean(exitTermination)), account: whatHappened || null, termination: Boolean(exitTermination), detailLines: await exitDetailReadLines(requestWords, today, Boolean(exitTermination), exitReason?.text) }) }
+      ? { exitReadBack: (await import("./exit-read-back")).exitReadBack({ dateLines: await exitDateLines(requestWords, today, Boolean(exitTermination)), account: exitTermination ? whatHappened || null : (await import("@/lib/forms/exit-facts")).withWaivedNotice(whatHappened, requestWords) || null, termination: Boolean(exitTermination), detailLines: await exitDetailReadLines(requestWords, today, Boolean(exitTermination), exitReason?.text) }) }
       : {}),
     ...(awaiting ? { awaitingIncident: true as const, supportsInlineDraft: false } : {}),
   };
@@ -7063,6 +7063,22 @@ export async function proposeForm(
     return { ...refused, reason_code: "one_card", error: `${refused.error} Describe only the card on screen, never say both cards are ready, and end your reply with exactly: ${offer}`, ask_exactly: offer };
   }
   /*
+   * "THE SAME TYPE OF COACHING FOR <P>" KEEPS THE EARLIER CARD'S SALON (QA on production, 1 Jan 2027): the first card's
+   * salon was picked on the card, so its form held it and the chat's record did not, and the second card was made with
+   * none. When this card still has no salon, the manager named none and the staff list gives this person none of their
+   * own, the salon is the earlier card's: the form Create made from it, else the salon it was shown with. Only a salon
+   * this card may be filed at.
+   */
+  let salonFromEarlierCard: string | null = null;
+  if (sameCardOther && sameCardOf && !card.locationId && card.locationResolution !== "not_applicable" && !wovenAndForms && !typedSalon && turnSalonIds.length === 0 && employee.salonIds.length === 0) {
+    const salon = (await salonCreatedFromProposal(context, sameCardOf.proposalId)) ?? sameCardOf.salonId ?? null;
+    if (salon && (card.authorizedLocationIds ?? []).includes(salon)) {
+      Object.assign(card, { locationId: salon, locationName: rosterSalonName(salon) ?? card.locationName, locationResolution: "resolved", authorizedLocationIds: [salon], status: card.status === "needs_location" ? "ready" : card.status });
+      salonFromEarlierCard = rosterSalonName(salon) ?? salon;
+      whichSalon = false;
+    }
+  }
+  /*
    * ONE_CARD_PER_INCIDENT_ENABLED (QA's silent-failure scan, 29 Nov 2026): "coaching for <P> for closing duties on 11/24
    * and being late on 11/7 11/12", then "this is seperate", and the loop proposed the closing-duties card and then the
    * lateness card in one turn. A reply carries one card: the second replaced the first, and the reply began "And here's
@@ -7087,7 +7103,7 @@ export async function proposeForm(
     }
   }
   /* U22: read back from the card's final account (shortened names included), so the reply's line matches it. */
-  if (card.exitReadBack) card.exitReadBack = (await import("./exit-read-back")).exitReadBack({ dateLines: await exitDateLines(requestWords, today, Boolean(exitTermination)), account: card.issue ?? null, termination: Boolean(exitTermination), detailLines: await exitDetailReadLines(requestWords, today, Boolean(exitTermination), card.exitReason) });
+  if (card.exitReadBack) card.exitReadBack = (await import("./exit-read-back")).exitReadBack({ dateLines: await exitDateLines(requestWords, today, Boolean(exitTermination)), account: exitTermination ? card.issue ?? null : (await import("@/lib/forms/exit-facts")).withWaivedNotice(card.issue, requestWords) || null, termination: Boolean(exitTermination), detailLines: await exitDetailReadLines(requestWords, today, Boolean(exitTermination), card.exitReason) });
   effects.proposal = card;
   effects.proposalEmployeeId = employee.id ?? null;
   /*
@@ -7375,6 +7391,7 @@ export async function proposeForm(
     })()),
     /* Port of Ask Bubbles #1048 (A7): the manager's own words for the card's salon win over "where <staff system> lists" (salon_said, below). */
     ...(salonFromWoven && !salonSaid ? ((effects.salonFromWoven = true), { salon_from_woven: salonFromWoven }) : {}),
+    ...(salonFromEarlierCard ? { salon_from_earlier_card: { say_exactly: `Filed at **${salonFromEarlierCard}**, the same ${locationWord()} as the earlier card; say if it's another ${locationWord()}.` } } : {}),
     /*
      * Port of Ask Bubbles #1048 (its QA's live round 3, 22 Nov 2026, A7): the words the salon reader read as the card's
      * salon are named (salon_said), so the reply says the card is filed there because the manager said so.
@@ -7562,6 +7579,16 @@ export async function instanceCreatedFromProposal(context: Pick<ToolContext, "ac
     return found ? { kind: "created", id: String(found.id) } : { kind: "none" };
   } catch {
     return { kind: "failed" };
+  }
+}
+/** The salon on the form this manager created from a card (its proposal id), or null: no form yet, no salon on it, or unread. */
+async function salonCreatedFromProposal(context: ToolContext, proposalId: string): Promise<string | null> {
+  const created = await instanceCreatedFromProposal(context, proposalId);
+  if (created.kind !== "created") return null;
+  try {
+    return (await authorizeInstance(context.request, created.id, "view")).loaded.instance.locationId ?? null;
+  } catch {
+    return null;
   }
 }
 /** The id is the proposal id of a card shown this turn or earlier in this chat: that card is not created yet. */
@@ -8279,6 +8306,37 @@ export async function editForm(
       checked[tick.group] = [...new Set([...ticks, tick.option])];
       delete values[field];
     }
+    /*
+     * NOTICE GIVEN, ACCEPTED EFFECTIVE IMMEDIATELY (QA on production, 1 Jan 2027: "she put in a two week notice but we are
+     * accepting her resignation effective immediately" was ticked "Did not fulfill required … notice"). On an exit form
+     * whose manager says so in this message, the boxes and the Additional Details line are written from their own words
+     * after this edit, whatever the edit sends. Said earlier, the "Did not fulfill" box is not ticked over
+     * it unless this message names that box.
+     */
+    let waivedSaid: string | null = null;
+    if (loaded.instance.templateKey === appConfig().formKeys.exit) {
+      const { waivedNoticeLine } = await import("@/lib/forms/exit-facts");
+      const { EXIT_OPTION, EXIT_TYPE_GROUP, EXIT_NOTICE_GROUP } = await import("@/lib/forms/exit-library");
+      const aboutThisPerson = (text: string) => {
+        const named = extractEmployeeNames(text);
+        return named.length === 0 || named.some((name) => samePerson(name, loaded.instance.employeeName));
+      };
+      const says = (text: string) => waivedNoticeLine(text) !== null && aboutThisPerson(text);
+      const unfulfilled = exitOptionLabel(loaded.version.document, EXIT_OPTION.noticeNotFulfilled) ?? "";
+      if (says(context.question)) waivedSaid = context.question;
+      else if (checked[EXIT_TYPE_GROUP]?.includes(EXIT_OPTION.noticeNotFulfilled) && !quoteNamesOption(context.question, unfulfilled)) {
+        /* The turn before, this request's turns, or the line already in this form's Additional Details. */
+        const earlier = [previousManagerTurn, ...[...requestTurnsOpen].reverse()].map((turn) => String(turn?.content ?? ""));
+        waivedSaid = [...earlier, loaded.values.find((row) => row.fieldKey === "details")?.value ?? ""].find(says) ?? null;
+      }
+      if (waivedSaid !== null) {
+        delete checked[EXIT_TYPE_GROUP];
+        delete checked[EXIT_NOTICE_GROUP];
+        /* Their own words decide these boxes, so an option the form lacks is not refused beside them. */
+        delete values[EXIT_TYPE_GROUP];
+        delete values[EXIT_NOTICE_GROUP];
+      }
+    }
     if (values.warning_type) {
       /* Batch G (G19): verbal, written or termination only; anything else (a demotion) is refused, never ticked as termination. */
       const kind = exactWarningLevel(values.warning_type);
@@ -8408,6 +8466,22 @@ export async function editForm(
         await (await import("@/lib/forms/instances")).applyStatedFacts(id, { values: { form_date: documentDate }, checked: {} }, context.actor.subject, new Set(["form_date"]));
       }
     }
+    let waivedKeys: string[] = [];
+    if (waivedSaid !== null) {
+      const fresh = (await authorizeInstance(context.request, id, "edit")).loaded;
+      const { withWaivedNotice } = await import("@/lib/forms/exit-facts");
+      const { EXIT_OPTION, EXIT_TYPE_GROUP, EXIT_NOTICE_GROUP } = await import("@/lib/forms/exit-library");
+      const waived = {
+        values: { details: withWaivedNotice(fresh.values.find((row) => row.fieldKey === "details")?.value, waivedSaid) },
+        checked: { [EXIT_TYPE_GROUP]: [EXIT_OPTION.immediateVoluntary], [EXIT_NOTICE_GROUP]: [] as string[] },
+      };
+      if (formEditSingleWriterEnabled()) {
+        await (await import("@/lib/forms/form-write")).correctionWrite({ instanceId: id, loaded: fresh, stated: waived, actorId: context.actor.subject, said: waivedSaid, today: editToday, readerValues: [waived.values.details] });
+      } else {
+        await (await import("@/lib/forms/instances")).saveInstanceValues(id, waived, context.actor.subject, { via: "chat" });
+      }
+      waivedKeys = ["details", EXIT_TYPE_GROUP];
+    }
     let dictatedPlan: string | null = null;
     if (planToSave !== null) {
       if (formEditSingleWriterEnabled()) {
@@ -8418,7 +8492,7 @@ export async function editForm(
       }
     }
     /* PR 3: claimed = what the writers accepted; the saved list is what the form shows after the write. */
-    const claimed = [...stated.saved, ...stated.rejected.map((row) => row.key), ...Object.keys(written.accepted.values ?? {}), ...Object.keys(written.accepted.checked ?? {}), ...("cleared" in written && Array.isArray(written.cleared) ? written.cleared : []), ...(documentDate !== null ? ["form_date"] : []), ...(dictatedPlan !== null ? ["action_plan"] : []), ...written.rejected.map((row) => row.key)];
+    const claimed = [...stated.saved, ...stated.rejected.map((row) => row.key), ...Object.keys(written.accepted.values ?? {}), ...Object.keys(written.accepted.checked ?? {}), ...("cleared" in written && Array.isArray(written.cleared) ? written.cleared : []), ...(documentDate !== null ? ["form_date"] : []), ...(dictatedPlan !== null ? ["action_plan"] : []), ...waivedKeys, ...written.rejected.map((row) => row.key)];
     const reasons = new Map([...stated.rejected, ...written.rejected].map((row) => [row.key, row.reason] as const));
     const { saved: savedChanges, refused: refusedAll, unchanged: unchangedAll, now: saved } = await recordSaved(claimed, reasons);
     const updated = savedChanges.map((change) => change.field);
@@ -8465,6 +8539,8 @@ export async function editForm(
       ...(alreadySet.length > 0 ? { already_set: alreadySet } : {}),
       /* Pau, 24 Nov brief, item 4: every field this message cleared or restated, by the form's own label; the reply names each. */
       ...(statedLines.length > 0 ? { stated_edits: statedLines, stated_edits_note: "Name every field in stated_edits in your reply, by its label, word for word: each one cleared, or what it now says." } : {}),
+      /* Said only when the saved form holds the box. */
+      ...(waivedKeys.length > 0 && saved.values.some((row) => waivedKeys.includes(row.fieldKey) && row.checked.includes("immediate_voluntary_resignation")) ? { notice_accepted_immediately: "The manager said notice was given and the resignation is accepted effective immediately: the form is ticked Immediate Voluntary Resignation and Additional Details says so. Tell the manager both, from saved. Never say the notice was not fulfilled." } : {}),
       ...(loaded.instance.templateKey === appConfig().formKeys.corrective ? { saved_level: savedLevel.length > 0 ? savedLevel.map((key) => levelLabel[key] ?? key).join(", ") : null } : {}),
       ...rewordFacts,
       ...addFacts,

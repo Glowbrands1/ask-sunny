@@ -89,6 +89,12 @@ function wordsFirst(account: string, back: number, words: (view: LoopView) => st
 
 const EXIT_REPLY = "Brisa's last day worked is now saved as 12/27/2026. Just confirming: Brisa Calloway Roe gave a two-week notice but the company is accepting it effective immediately, so Brisa Calloway Roe won't work the notice out.";
 const LAST_DAY = "last day work was 12/27/2026 she put in a two week notice but we are accepting her resignation effective immediately";
+/*
+ * Changed on purpose (QA on Ask Bubbles production, 1 Jan 2027): LAST_DAY and AGAIN say the company accepted the notice
+ * effective immediately, which now decides the boxes itself (`jan1-accepted-notice-and-carried-salon-cases.ts`). The cases
+ * about how a tick is SENT use words that leave the box to the model.
+ */
+const TICK_IT = "update how brisa left on the form";
 const AGAIN = "brisa is not finishing her two weeks because we are accepting it effective immediately";
 
 /** The exit draft, open, with nothing but the person on it. */
@@ -244,7 +250,7 @@ export const DEC31_PLANNED_COACHING_AND_EXIT_SAVED_CASES: ReplayCase[] = [
       const { thread, id } = await exitDraft(t);
       const wrong = editing(id, { resignation_type: "Accepted early" });
       t.loopModel!(wrong.model);
-      await thread.say(LAST_DAY);
+      await thread.say(TICK_IT);
       expect(ticked(t, id)).toEqual([]);
       expect(JSON.stringify(wrong.seen.result)).toContain("Immediate Voluntary Resignation");
       const label = editing(id, { resignation_type: "Immediate Voluntary Resignation" });
@@ -253,12 +259,12 @@ export const DEC31_PLANNED_COACHING_AND_EXIT_SAVED_CASES: ReplayCase[] = [
       expect(ticked(t, id), JSON.stringify(label.seen.result)).toEqual(["immediate_voluntary_resignation"]);
       const option = editing(id, { notice_not_fulfilled: "yes" });
       t.loopModel!(option.model);
-      await thread.say(AGAIN);
+      await thread.say(TICK_IT);
       expect(ticked(t, id), JSON.stringify(option.seen.result)).toEqual(["notice_not_fulfilled"]);
       /* Two boxes in one call are both kept (review of the pull request, 31 Dec 2026). */
       const both = editing(id, { immediate_voluntary_resignation: "yes", notice_not_fulfilled: "yes" });
       t.loopModel!(both.model);
-      await thread.say(AGAIN);
+      await thread.say(TICK_IT);
       expect([...ticked(t, id)].sort(), JSON.stringify(both.seen.result)).toEqual(["immediate_voluntary_resignation", "notice_not_fulfilled"]);
     },
   }),
@@ -273,14 +279,14 @@ export const DEC31_PLANNED_COACHING_AND_EXIT_SAVED_CASES: ReplayCase[] = [
       for (const values of asked) {
         const edit = editing(id, values);
         t.loopModel!(edit.model);
-        await thread.say(AGAIN);
+        await thread.say(TICK_IT);
         expect(ticked(t, id), JSON.stringify(values)).toEqual([]);
         expect(edit.seen.result?.reason_code).toBe("final_action_by_hand");
         expect(edit.seen.result?.say_exactly).toMatch(/tick it on the form yourself/);
       }
       /* The other boxes still save. */
       t.loopModel!(editing(id, { immediate_voluntary_resignation: "yes" }).model);
-      await thread.say(AGAIN);
+      await thread.say(TICK_IT);
       expect(ticked(t, id)).toEqual(["immediate_voluntary_resignation"]);
     },
   }),
