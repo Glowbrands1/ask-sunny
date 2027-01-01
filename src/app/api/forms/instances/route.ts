@@ -201,6 +201,8 @@ export async function POST(request: Request) {
       fromAgentLoop?: unknown;
       /** QA item 17: the loop termination's account (the exit form's reason line). */
       loopAccount?: unknown;
+      /** The manager's messages the loop's card was made from (their ids in `conversation`). */
+      sourceMessageIds?: unknown;
       /** The loop's exit card: how the person left (a resignation_type option) and the manager's words for it. */
       exitHow?: unknown;
       exitHowQuote?: unknown;
@@ -521,7 +523,10 @@ export async function POST(request: Request) {
            * for a payroll amount or its reason, so the card's account (the manager's words, the uniform cost and any amount
            * in it) is the form's Additional Details, as their statement (the draft never replaces it).
            */
-          exitStated.values[EXIT_ADDITIONAL_DETAILS_KEY] = (await import("@/lib/forms/exit-facts")).withWaivedNotice(account, userTurns);
+          /* Notice accepted effective immediately (QA, 1 Jan 2027): read from this card's own messages, never another person's in the same chat. */
+          const sourceIds = new Set(Array.isArray(card.sourceMessageIds) ? card.sourceMessageIds : []);
+          const own = (await readingTurns(parseHistory(card.conversation))).filter((turn) => turn.role === "user" && turn.id && sourceIds.has(turn.id)).map((turn) => String(turn.content)).join("\n");
+          exitStated.values[EXIT_ADDITIONAL_DETAILS_KEY] = (await import("@/lib/forms/exit-facts")).withWaivedNotice(account, own || account);
         }
         /*
          * A real manager's exit form (20 Nov 2026): "immideate volunatary termination" ticked no type. The loop card's

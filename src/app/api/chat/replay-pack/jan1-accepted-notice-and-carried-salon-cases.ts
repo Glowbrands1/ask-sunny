@@ -23,6 +23,7 @@ const TWO = "QA Test LM Two";
 const COACH = `I need to do a coaching form for ${ONE} for being late 3 times this week`;
 const SAME = `I need to do the same type of coaching for ${TWO}`;
 const LEAVER: DirectoryRow = { id: "e-jan1-brisa-calloway-roe", firstName: "Brisa", lastName: "Calloway Roe", preferredFirstName: null, employmentStatus: "active", salonIds: ["loc-0309"], positionName: "Tanning Consultant" };
+const OTHER: DirectoryRow = { id: "e-jan1-odalys-verrick", firstName: "Odalys", lastName: "Verrick", preferredFirstName: null, employmentStatus: "active", salonIds: ["loc-0309"], positionName: "Tanning Consultant" };
 const KNOWN: DirectoryRow = { id: "e-jan1-merrin-tolliver", firstName: "Merrin", lastName: "Tolliver", preferredFirstName: null, employmentStatus: "active", salonIds: ["loc-0307"], positionName: "Assistant Salon Director" };
 
 const loopOnly = (replay: Omit<ReplayCase, "run"> & { run: (t: ReplayContext) => Promise<void> }): ReplayCase => ({
@@ -44,7 +45,7 @@ const exitCard = (view: LoopView, extra: Record<string, unknown> = {}): LoopDeci
 });
 function start(t: ReplayContext) {
   vi.setSystemTime(new Date("2026-12-30T21:13:00Z"));
-  t.directory([...STAFF, LEAVER]);
+  t.directory([...STAFF, LEAVER, OTHER]);
   t.as("salon_director", KEARNEY);
   return t.thread();
 }
@@ -161,6 +162,26 @@ export const JAN1_ACCEPTED_NOTICE_AND_CARRIED_SALON_CASES: ReplayCase[] = [
       const id = await thread.create();
       expect(ticked(t, id)).toEqual(["immediate_voluntary_resignation"]);
       expect(details(t, id)).toContain(LINE);
+    },
+  }),
+  loopOnly({
+    id: "jan1-accepted-notice-stays-on-its-own-person",
+    title: "The next person's exit form in the same chat never takes the first person's accepted notice",
+    report: REPORT,
+    status: "fixed",
+    async run(t) {
+      const thread = start(t);
+      const make = (person: DirectoryRow, name: string, account: string) => loopStandIn((view) => (lastResult(view, "propose_form")
+        ? { text: `Here's the form for **${name}**.` }
+        : { tool: "propose_form", input: { template_key: "stc-exit", employee_id: person.id, person_evidence: evidenceFrom(view, name), exit_type: "resignation", exit_evidence: { ...evidenceFrom(view, `exit form for ${name}`), kind: "asks_for_exit_form" }, new_form_evidence: evidenceFrom(view, `exit form for ${name}`), what_happened: account } }));
+      t.loopModel!(make(LEAVER, "Brisa Calloway Roe", "Brisa is moving out of state."));
+      await thread.say(`exit form for Brisa Calloway Roe, ${LAST_DAY}. she is moving out of state`);
+      expect(details(t, await thread.create())).toBe(`Brisa is moving out of state. ${LINE}`);
+      t.loopModel!(make(OTHER, "Odalys Verrick", "Odalys is going back to school."));
+      await thread.say("now an exit form for Odalys Verrick, she is going back to school, last day worked was 12/28/2026");
+      const second = await thread.create();
+      expect(details(t, second)).toBe("Odalys is going back to school.");
+      expect(ticked(t, second)).toEqual([]);
     },
   }),
   loopOnly({
