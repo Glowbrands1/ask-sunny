@@ -82,6 +82,9 @@ export interface LocationDirectoryRow {
   held_reviews: number;
 }
 
+/** The directory row the page and the chat read: without the two counts that cost the most (the backlog gives the historical one). */
+export type SnapshotDirectoryRow = Omit<LocationDirectoryRow, "historical_reviews" | "held_reviews">;
+
 /**
  * The name to print for a listing.
  *
@@ -90,7 +93,7 @@ export interface LocationDirectoryRow {
  * than a placeholder, because "Sun Tan City - KS Manhattan" is a true thing
  * Google says about the listing and "Unknown salon" is not information.
  */
-export function displayName(entry: LocationDirectoryRow): string {
+export function displayName(entry: SnapshotDirectoryRow): string {
   return entry.location_name ?? entry.google_location_label;
 }
 
@@ -119,7 +122,7 @@ function averageOf(count: number, ratingSum: number): number | null {
 export function summariseReviews(
   periodRows: LocationPeriodRow[],
   backlog: LocationBacklogRow[],
-  directory: LocationDirectoryRow[],
+  directory: SnapshotDirectoryRow[],
   options: {
     currentPeriodId: string | null;
     currentPeriodStart: string;
@@ -235,7 +238,7 @@ export function weeklyTrend(
  * that is silently uncounted is visible as such rather than looking quiet.
  */
 export function locationRollups(
-  directory: LocationDirectoryRow[],
+  directory: SnapshotDirectoryRow[],
   periodRows: LocationPeriodRow[],
   backlog: LocationBacklogRow[],
   options: {

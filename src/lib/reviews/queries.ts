@@ -1,6 +1,7 @@
 import "server-only";
 
 import { shiftDays } from "@/lib/business-date";
+import { askAgainAfterTimeout } from "@/lib/supabase/ask-again-after-timeout";
 import { getSupabaseAdmin } from "@/lib/supabase/server";
 import {
   districtRollups,
@@ -8,8 +9,8 @@ import {
   summariseReviews,
   weeklyTrend,
   type LocationBacklogRow,
-  type LocationDirectoryRow,
   type LocationPeriodRow,
+  type SnapshotDirectoryRow,
 } from "./aggregate";
 import {
   goalContext,
@@ -389,7 +390,7 @@ async function readAllPages<T>(
 ): Promise<T[]> {
   const rows: T[] = [];
   for (let offset = 0; offset < MONTHLY_PROGRESS_LIMIT; offset += MONTHLY_PAGE) {
-    const { data, error } = await page(offset, MONTHLY_PAGE);
+    const { data, error } = await askAgainAfterTimeout(() => page(offset, MONTHLY_PAGE));
     if (error) throw error;
     const batch = (data ?? []) as T[];
     rows.push(...batch);
@@ -424,27 +425,31 @@ export async function loadReviewsSnapshot(
      * first sync of the week. A week with no row is drawn as a zero column
      * rather than left out, so a quiet fortnight does not compress the axis.
      */
-    supabase
+    askAgainAfterTimeout(() => supabase
       .from("google_review_periods")
       .select("id,period_start,period_end,status")
       .gte("period_start", earliest)
-      .order("period_start"),
+      .order("period_start")),
 
-    supabase
+    /*
+     * WITHOUT `historical_reviews` AND `held_reviews` (30 Dec 2026). The backlog read gives the historical count and
+     * nothing below uses the other, yet the view counts every review of every listing twice to give them: about four
+     * fifths of the work of the read that timed out.
+     */
+    askAgainAfterTimeout(() => supabase
       .from("google_review_location_directory")
       .select(
         "location_id,store_code,salon_number,location_name,district,region," +
           "google_location_label,website_url,listing_state,is_active," +
-          "counted_through_external_review_id,counted_through_reviewer," +
-          "historical_reviews,held_reviews",
+          "counted_through_external_review_id,counted_through_reviewer",
       )
-      .order("store_code"),
+      .order("store_code")),
 
-    supabase
+    askAgainAfterTimeout(() => supabase
       .from("google_review_sync_runs")
       .select("started_at")
       .order("started_at", { ascending: false })
-      .limit(1),
+      .limit(1)),
   ]);
 
   if (periodResult.error) throw periodResult.error;
@@ -458,7 +463,7 @@ export async function loadReviewsSnapshot(
   const [countResult, backlogResult, monthResult] = await Promise.all([
     periods.length === 0
       ? Promise.resolve({ data: [], error: null })
-      : supabase
+      : askAgainAfterTimeout(() => supabase
           .from("google_review_location_periods")
           .select(
             "location_id,store_code,reporting_period_id,period_start,all_reviews," +
@@ -468,14 +473,14 @@ export async function loadReviewsSnapshot(
           .in(
             "reporting_period_id",
             periods.map((period) => period.id),
-          ),
+          )),
 
-    supabase
+    askAgainAfterTimeout(() => supabase
       .from("google_review_location_backlog")
       .select(
         "location_id,store_code,historical_reviews,historical_qualifying," +
           "historical_unanswered,historical_critical_unanswered,rating_sum",
-      ),
+      )),
 
     /*
      * THIS MONTH'S QUALIFYING REVIEWS, DATED REVIEW BY REVIEW — by the instant
@@ -484,12 +489,12 @@ export async function loadReviewsSnapshot(
      * today. See `monthToDateByStore` in `goal.ts`. The same predicate as the
      * feed's `week=month`, so the figure and the list it opens agree.
      */
-    monthToDateQuery(
+    askAgainAfterTimeout(() => monthToDateQuery(
       supabase.from("google_reviews_enriched").select("id,store_code", { count: "exact" }),
       today,
     )
       .eq("eligible_for_weekly_count", true)
-      .limit(MONTH_TO_DATE_LIMIT),
+      .limit(MONTH_TO_DATE_LIMIT)),
   ]);
 
   if (countResult.error) throw countResult.error;
@@ -509,7 +514,7 @@ export async function loadReviewsSnapshot(
     throw new Error(`Month-to-date read exceeded ${MONTH_TO_DATE_LIMIT} reviews.`);
   }
 
-  const directoryAll = (directoryResult.data ?? []) as unknown as LocationDirectoryRow[];
+  const directoryAll = (directoryResult.data ?? []) as unknown as SnapshotDirectoryRow[];
   const periodRowsAll = (countResult.data ?? []) as unknown as LocationPeriodRow[];
   const backlogAll = (backlogResult.data ?? []) as unknown as LocationBacklogRow[];
 
@@ -591,7 +596,8 @@ export async function loadReviewsSnapshot(
       .map((entry) => ({
         storeCode: entry.store_code,
         label: entry.location_name ?? entry.google_location_label,
-        historical: entry.historical_reviews ?? 0,
+        /* The backlog counts the same reviews the directory would: no period, still on Google. */
+        historical: backlogAll.find((row) => row.location_id === entry.location_id)?.historical_reviews ?? 0,
       })),
     weekStarts,
     currentWeek: currentStart,
