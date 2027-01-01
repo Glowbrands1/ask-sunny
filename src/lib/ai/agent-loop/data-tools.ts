@@ -184,7 +184,7 @@ export interface DataToolDeps {
    */
   readonly loadFollowUpQueue: (input: { subject: string; verified: boolean; role: Role; scope: AccessScope | null; today: string }) => Promise<FollowUpQueueRead | null>;
   /** HR approval (`readHrApprovalsFor`): HR's queue, or the asker's own forms with HR. */
-  readonly loadHrApprovals: (input: { subject: string; verified: boolean; now: Date; email?: string }) => Promise<HrApprovalsRead>;
+  readonly loadHrApprovals: (input: { subject: string; verified: boolean; now: Date; email?: string; role?: Role | null; scope?: AccessScope | null }) => Promise<HrApprovalsRead>;
   /**
    * The Calendar page's own read (`loadCalendarFor`): this person's follow-ups, HR approvals, Google Reviews checks,
    * reminders and L10 meetings from the Leadership Hub. Null when the asker is not a verified account.
@@ -253,6 +253,8 @@ export type HrApprovalsRead =
   | {
       readonly kind: "manager";
       readonly forms: readonly { line: string; label: string; state: string; requestedAt: string | null; latestNote: string | null }[];
+      /** A District Manager's: other managers' Corrective Actions with HR at their salons (`listDistrictFormsWithHr`). */
+      readonly district?: { readonly forms: readonly { line: string; label: string; requestedAt: string | null }[]; readonly incomplete: boolean };
     };
 
 /** What read_follow_ups reads: the follow-up queue's counts and forms (`follow-up-queue.ts`). */
@@ -339,8 +341,14 @@ export const DEFAULT_DATA_TOOL_DEPS: DataToolDeps = {
       })),
     };
   },
-  loadHrApprovals: async ({ subject, verified, now, email }) =>
-    (await import("@/lib/forms/hr-approval")).readHrApprovalsFor(subject, verified, now, email),
+  loadHrApprovals: async ({ subject, verified, now, email, role, scope }) => {
+    // A District Manager also reads the Corrective Actions with HR at the salons the Forms page shows them.
+    const reader =
+      role === "district_manager" && scope
+        ? await (await import("@/lib/forms/chat-form-records")).chatFormsActor({ subject, verified, role, scope })
+        : null;
+    return (await import("@/lib/forms/hr-approval")).readHrApprovalsFor(subject, verified, now, email, reader);
+  },
   loadCalendar: async ({ subject, email, displayName, verified, role, scope, from, to }) => {
     if (!verified || !subject || !scope) return null;
     const { loadCalendarFor } = await import("@/lib/calendar/load.server");
@@ -1562,7 +1570,7 @@ function siblingHrSection(sibling: NonNullable<Extract<HrApprovalsRead, { kind: 
 
 export async function readHrApprovals(context: DataToolContext, deps: DataToolDeps = DEFAULT_DATA_TOOL_DEPS): Promise<ToolResult> {
   const subject = context.actor.subject ?? "";
-  const read = await deps.loadHrApprovals({ subject, verified: context.actor.verified === true, now: context.now ?? new Date(), ...(context.actor.email ? { email: context.actor.email } : {}) });
+  const read = await deps.loadHrApprovals({ subject, verified: context.actor.verified === true, now: context.now ?? new Date(), role: context.actor.role, scope: context.actor.scope, ...(context.actor.email ? { email: context.actor.email } : {}) });
   if (read.kind === "off") {
     return { source: hrApprovalsSource(), note: "HR approval of forms is not turned on. Say that forms are finalized directly, and nothing else about HR approval." };
   }
@@ -1612,6 +1620,18 @@ export async function readHrApprovals(context: DataToolContext, deps: DataToolDe
       sent: formatBusinessTime(row.requestedAt) ?? row.requestedAt,
       ...(row.latestNote ? { hr_note: untrusted(row.latestNote, hrApprovalsSource()) } : {}),
     })),
+    ...(read.district
+      ? {
+          corrective_actions_with_hr_at_your_salons: read.district.forms.map((row) => ({
+            form: untrusted(row.line, hrApprovalsSource()),
+            state: row.label,
+            sent: formatBusinessTime(row.requestedAt) ?? row.requestedAt,
+          })),
+          district_note:
+            "corrective_actions_with_hr_at_your_salons are Corrective Actions other managers made at this District Manager's salons that HR has not approved yet. They can open and edit each one from " + appConfig().formsPageName + ". HR's notes on them go only to the manager who sent the form: say so if asked, never guess them." +
+            (read.district.incomplete ? " Some of their salons couldn't be checked just now, so this list may be missing some: say so." : ""),
+        }
+      : {}),
     note:
       read.forms.length === 0
         ? "This manager has no form with HR right now (none waiting, sent back, rejected, or approved in the last 30 days)."
@@ -1679,7 +1699,7 @@ export function dataToolSpecs(config: AppConfig) {
   {
     name: "read_hr_approvals",
     description:
-      "HR approval of forms: for HR, every form waiting for their approval (oldest first, overdue after one business day) and the ones they sent back or rejected, plus (approved_recently) the forms HR already approved, and (other_app) the forms waiting for them and already approved in the sibling app; for any other manager, only the forms THEY created that went to HR (waiting, sent back, rejected, or approved in the last 30 days) with HR's latest note to them. Use it for \"has HR approved it?\", \"what's waiting on me?\", \"what have I approved?\", \"did HR send my form back?\". A form waiting for HR is not on file.",
+      "HR approval of forms: for HR, every form waiting for their approval (oldest first, overdue after one business day) and the ones they sent back or rejected, plus (approved_recently) the forms HR already approved, and (other_app) the forms waiting for them and already approved in the sibling app; for any other manager, only the forms THEY created that went to HR (waiting, sent back, rejected, or approved in the last 30 days) with HR's latest note to them; for a District Manager, also the Corrective Actions other managers made that are with HR at their " + places + " (no HR notes). Use it for \"has HR approved it?\", \"what's waiting on me?\", \"what have I approved?\", \"did HR send my form back?\", \"which CAs are with HR?\". A form waiting for HR is not on file.",
     input_schema: { type: "object", properties: {}, required: [] },
   },
   {

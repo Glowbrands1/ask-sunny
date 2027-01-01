@@ -40,6 +40,8 @@ export interface HrApprovalPanelView {
   canApproveSentBack?: boolean;
   /** Pending, but HR approval is off or nobody can approve: the creator may finalize it themselves. */
   released?: boolean;
+  /** A District Manager reading another manager's Corrective Action: no history, no notes, nothing to write. */
+  notesPrivate?: boolean;
   history: { action: string; by: string; note: string | null; at: string }[];
   /**
    * CA_LEVEL_CHECK_ENABLED (HR meeting, 9 Dec 2026): on a Corrective Action, the person's earlier steps on HR's tracking
@@ -188,7 +190,9 @@ export function HrApprovalPanel({
       ) : view.state === "pending" && !view.canDecide ? (
         <div className="mt-2" data-testid="hr-sent-note">
           <Notice tone="accent" title="Sent to HR for approval">
-            This form will be approved by HR before it is final, and you will get a notification when HR decides.
+            {view.notesPrivate
+              ? "HR has this form and has not approved it yet."
+              : "This form will be approved by HR before it is final, and you will get a notification when HR decides."}
             {view.canEdit ? " You can still edit it: save your changes and HR sees the updated version." : ""}
           </Notice>
         </div>
@@ -201,6 +205,9 @@ export function HrApprovalPanel({
         ) : null
       ) : null}
 
+      {view.notesPrivate ? (
+        <p className="mt-2 text-xs text-subtle-foreground">HR&apos;s notes go to the manager who sent the form.</p>
+      ) : (
       <div className="mt-3 space-y-2">
         <Label htmlFor={`hr-note-${instanceId}`} className="text-xs">
           {view.canDecide || view.canApproveSentBack ? "Note to the manager" : "Note"}
@@ -263,6 +270,7 @@ export function HrApprovalPanel({
           </p>
         ) : null}
       </div>
+      )}
 
       {error ? (
         <Notice tone="attention" className="mt-2">

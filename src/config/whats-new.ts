@@ -86,6 +86,23 @@ export interface WhatsNewRelease {
 
 export const WHATS_NEW: readonly WhatsNewRelease[] = [
   {
+    // A District Manager's request, 31 Dec 2026; Pau, 1 Jan 2027: "ALL district manager should see".
+    date: "2027-01-01",
+    summary: "District Managers can open and edit Corrective Actions while HR has them.",
+    entries: [
+      {
+        tag: "Improved",
+        title: "District Managers see CAs before HR approves them",
+        before: "Once a Corrective Action was sent to HR, its District Manager could not see it until HR approved it.",
+        now: "You can open, download and edit the Corrective Actions at your salons while they are waiting for HR, sent back or rejected. HR sees your changes. HR's notes still go only to the manager who sent the form.",
+        howToUse: "On Form Monitoring, look under \"Corrective Actions with HR at your salons\", or ask Sunny: \"which CAs are with HR?\"",
+        showMe: { href: "/forms/monitoring", label: "Form Monitoring" },
+        permission: "view_form_monitoring",
+        roles: ["district_manager"],
+      },
+    ],
+  },
+  {
     // The nightly 90-day archive (Pau, 22 Dec 2026).
     date: "2026-12-22",
     summary: "Chats you have not used for 90 days move to Archived chats, and you can reopen them.",

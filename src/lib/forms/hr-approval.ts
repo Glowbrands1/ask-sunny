@@ -19,7 +19,9 @@ import {
 } from "./hr-approval-bells";
 import { accountEmail, listHrApprovers, readHrApprovers, resolveHrApprover } from "./hr-approval-approvers";
 import {
+  CORRECTIVE_ACTION_KEY,
   HR_STATE_LABEL,
+  districtManagerReadsWithHr,
   approvableFromSentBack,
   awaitingHr,
   heldForHr,
@@ -32,6 +34,9 @@ import {
   type HrApprovalState,
   type HrDecision,
 } from "./hr-approval-rules";
+import { actorMaySeeInstance } from "./instance-scope";
+import { authorizedSalonIds } from "./location-scope";
+import { hiddenAsPrivate } from "./private-creators";
 import { mayUseHrTrackingSheet } from "./hr-tracking-viewers";
 import {
   fillNoPriorActionsFound,
@@ -423,10 +428,15 @@ export async function commentOnHrApproval(instanceId: string, actor: FormsActor,
   );
 }
 
-/** Who may change a form while it waits for HR: HR, its creator and anyone who sent it (owner, 24 Nov 2026). */
+/**
+ * Who may change a form while it waits for HR: HR, its creator and anyone who sent it (owner, 24 Nov 2026); and a
+ * Corrective Action's District Managers ("viewing them prior to HR if any edits need done", 1 Jan 2027), at the
+ * salons they cover: checked here, because the chat asks this before the form's own guard.
+ */
 export function mayEditWhileWithHr(actor: FormsActor, instance: InstanceRow): boolean {
   if (!heldForHr(instance.hrApprovalState)) return false;
-  return actor.hrApprover === true || (actor.verified && isCreatorOrSender(actor, instance));
+  if (actor.hrApprover === true || (actor.verified && isCreatorOrSender(actor, instance))) return true;
+  return districtManagerReadsWithHr(actor, instance) && actorMaySeeInstance(actor, instance);
 }
 
 /** Saves by the same person this close together are one edit in the approval history: the card saves as they type. */
@@ -470,10 +480,22 @@ export async function recordHrEdit(instanceId: string, actor: FormsActor, now: D
  */
 export async function recordSentBackEdit(instance: InstanceRow, actorId: string): Promise<void> {
   if (instance.status !== "draft" || instance.hrApprovalState !== "changes_requested") return;
-  if (!isCreatorOrSender({ id: actorId }, instance)) return;
+  // A District Manager's edit of a Corrective Action HR sent back reaches HR too; it is not the manager's reply.
+  if (!isCreatorOrSender({ id: actorId }, instance) && !(instance.templateKey === CORRECTIVE_ACTION_KEY && (await isDistrictManager(actorId)))) return;
   // HR's own edit of a form they sent back is recorded by the route, and is never the manager's reply.
   if (await resolveHrApprover(actorId)) return;
   await recordHrEdit(instance.id, { id: actorId, role: null, verified: true, scope: null, visibility: null, hrApprover: false } as unknown as FormsActor);
+}
+
+/** Whether this account is an active District Manager; a failed read is no. The save itself was authorized by its route. */
+async function isDistrictManager(accountId: string): Promise<boolean> {
+  try {
+    const { data } = await getSupabaseAdmin().from("app_users").select("role, status").eq("id", accountId).maybeSingle();
+    const row = data as { role?: unknown; status?: unknown } | null;
+    return row?.role === "district_manager" && row.status === "active";
+  } catch {
+    return false;
+  }
 }
 
 /** A waiting form was deleted: HR's bell stops pointing at it. */
@@ -510,6 +532,8 @@ export interface HrApprovalView {
    * it as an ordinary draft (`releaseStaleHold`).
    */
   released: boolean;
+  /** A District Manager reading another manager's Corrective Action: where it stands, without the history and HR's notes. */
+  notesPrivate?: boolean;
   history: HrApprovalEntry[];
   /**
    * CA_LEVEL_CHECK_ENABLED (HR meeting, 9 Dec 2026; Pau, 11 Dec 2026): on a Corrective Action that needs HR's decision,
@@ -519,14 +543,37 @@ export interface HrApprovalView {
   levelCheck?: CaLevelCheck;
 }
 
+/** Where a Corrective Action stands with HR, for its District Managers: no history, no notes, no decision. */
+async function districtManagerView(actor: FormsActor, instance: InstanceRow, state: HrApprovalState, now: Date): Promise<HrApprovalView> {
+  const { hrHoldLive } = await import("./hr-approval-approvers");
+  const released = state === "pending" && !(await hrHoldLive());
+  return {
+    notesPrivate: true,
+    released,
+    state,
+    label: HR_STATE_LABEL[state],
+    requestedAt: instance.hrApprovalRequestedAt,
+    waiting: state === "pending" ? waitingLabel(instance.hrApprovalRequestedAt, now) : null,
+    overdue: state === "pending" && isOverdue(instance.hrApprovalRequestedAt, now),
+    canDecide: false,
+    canEdit: !released && mayEditWhileWithHr(actor, instance),
+    canApproveSentBack: false,
+    history: [],
+  };
+}
+
 /**
+ * (A Corrective Action's District Managers get `districtManagerView` while HR has it, 1 Jan 2027.)
  * The approval panel for this reader, or null — for everybody but the form's
  * creator, its sender and HR, whatever the form's state, so nobody else learns there was
  * an approval at all.
  */
 export async function hrApprovalViewFor(actor: FormsActor, instance: InstanceRow, now: Date = new Date()): Promise<HrApprovalView | null> {
   const state = instance.hrApprovalState;
-  if (!state || !mayReadHrDecision(actor, instance)) return null;
+  if (!state) return null;
+  if (!mayReadHrDecision(actor, instance)) {
+    return districtManagerReadsWithHr(actor, instance) ? districtManagerView(actor, instance, state, now) : null;
+  }
   const { data, error } = await getSupabaseAdmin()
     .from("form_hr_approval_events")
     .select("action, actor, note, created_at")
@@ -805,6 +852,46 @@ export async function listMyFormsWithHr(actor: FormsActor): Promise<MyHrFormRow[
   }));
 }
 
+/**
+ * THE CORRECTIVE ACTIONS HR HAS AT A DISTRICT MANAGER'S SALONS (Pau, 1 Jan 2027), newest first: waiting, sent back or
+ * rejected, made by somebody else (their own are `listMyFormsWithHr`). Empty for every other reader. The state only:
+ * never HR's note, nor that the manager replied to one.
+ */
+export async function listDistrictFormsWithHr(actor: FormsActor): Promise<MyHrFormRow[]> {
+  if (!hrApprovalEnabled() || !actor.verified || actor.role !== "district_manager" || actor.hrApprover === true || !actor.visibility) return [];
+  const everywhere = actor.visibility.level === "global";
+  const locationIds = everywhere ? [] : authorizedSalonIds(actor.visibility);
+  if (!everywhere && locationIds.length === 0) return [];
+  let query = getSupabaseAdmin()
+    .from("form_instance_overview")
+    .select("id, template_name, employee_name, location_name, created_by, hr_approval_state, hr_approval_requested_at, hr_approval_senders")
+    .eq("template_key", CORRECTIVE_ACTION_KEY)
+    .in("hr_approval_state", ["pending", "changes_requested", "rejected"])
+    .eq("status", "draft");
+  if (!everywhere) query = query.in("location_id", locationIds);
+  const { data, error } = await query.order("hr_approval_requested_at", { ascending: false }).limit(100);
+  if (error) throw new Error(`Could not read the Corrective Actions with HR: ${error.message}`);
+  return ((data ?? []) as {
+    id: string;
+    template_name: string | null;
+    employee_name: string;
+    location_name: string | null;
+    created_by: string;
+    hr_approval_state: HrApprovalState;
+    hr_approval_requested_at: string | null;
+    hr_approval_senders?: string[] | null;
+  }[])
+    .filter((row) => !isCreatorOrSender(actor, { createdBy: row.created_by, hrApprovalSenders: row.hr_approval_senders ?? [] }))
+    .filter((row) => !hiddenAsPrivate(actor, { createdBy: row.created_by }))
+    .map((row) => ({
+      id: row.id,
+      line: formLine({ templateName: row.template_name ?? "", employeeName: row.employee_name, locationName: row.location_name }),
+      state: row.hr_approval_state,
+      label: HR_STATE_LABEL[row.hr_approval_state],
+      requestedAt: row.hr_approval_requested_at,
+    }));
+}
+
 export interface HrDecidedRow extends MyHrFormRow {
   /** HR's latest note to this manager on the form, if any. */
   latestNote: string | null;
@@ -875,10 +962,10 @@ async function levelChecksForQueue(actor: FormsActor, queue: readonly HrQueueRow
   return checks;
 }
 
-export async function readHrApprovalsFor(subject: string, verified: boolean, now: Date = new Date(), email?: string): Promise<
+export async function readHrApprovalsFor(subject: string, verified: boolean, now: Date = new Date(), email?: string, /** The same person as the forms are read under them: a District Manager's salons. */ reader?: FormsActor | null): Promise<
   | { kind: "off" }
   | { kind: "hr"; queue: HrQueueRow[]; sibling: SiblingHrRead; approved: HrApprovedRow[]; levelChecks?: Record<string, CaLevelCheck> }
-  | { kind: "manager"; forms: HrDecidedRow[] }
+  | { kind: "manager"; forms: HrDecidedRow[]; district?: { forms: MyHrFormRow[]; incomplete: boolean } }
 > {
   if (!hrApprovalEnabled() || !verified || !subject || !SAFE_ID.test(subject)) return { kind: "off" };
   const { resolveHrApprover } = await import("./hr-approval-approvers");
@@ -930,5 +1017,9 @@ export async function readHrApprovalsFor(subject: string, verified: boolean, now
       if (event.note) notes.set(event.instance_id, event.note);
     }
   }
-  return { kind: "manager", forms: rows.map((row) => ({ ...row, latestNote: notes.get(row.id) ?? null })) };
+  const district =
+    reader?.id === subject && reader.role === "district_manager"
+      ? { district: { forms: await listDistrictFormsWithHr(reader), incomplete: reader.visibilityIncomplete === true } }
+      : {};
+  return { kind: "manager", forms: rows.map((row) => ({ ...row, latestNote: notes.get(row.id) ?? null })), ...district };
 }

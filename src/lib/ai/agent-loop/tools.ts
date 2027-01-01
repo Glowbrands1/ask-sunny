@@ -2,7 +2,7 @@ import { editDistance as closeEditDistance } from "@/lib/forms/close-spelling";
 import { whichFormChoice, whichFormEntry, type WhichFormEntry, type WhichFormRecord } from "./which-form";
 import "server-only";
 import type { FormsActor } from "@/lib/forms/access";
-import { heldForHr, hrApprovedShownToAllEnabled, mayReadHrApproved, WAITING_FOR_HR_CHAT_REPLY } from "@/lib/forms/hr-approval-rules";
+import { awaitingHr, heldForHr, HR_STATE_LABEL, hrApprovedShownToAllEnabled, mayReadHrApproved, WAITING_FOR_HR_CHAT_REPLY } from "@/lib/forms/hr-approval-rules";
 import { inHrEditScope } from "@/lib/forms/hr-edit-scope";
 
 import { keptPlanSteps } from "@/lib/forms/stated-plan-steps";
@@ -2237,6 +2237,8 @@ async function findFormsInPeriod(context: ToolContext, input: { form?: unknown; 
         salon: salonLabel(row.locationId, row.locationName) ?? `no ${locationWord()}`,
         // FORMS_HR_APPROVED_SHOWN_TO_ALL_ENABLED: the AI says "approved by HR" where Form Monitoring shows it.
         ...(hrApprovedShownToAllEnabled() && mayReadHrApproved(actor, row) ? { approved_by_hr: true } : {}),
+        // Not approved yet: where it stands, for whoever may see the row (its creator and senders, HR, a CA's District Managers).
+        ...(awaitingHr(row.hrApprovalState) ? { hr_status: HR_STATE_LABEL[row.hrApprovalState!] } : {}),
       })),
       complete,
       counts,
@@ -2588,6 +2590,8 @@ async function findPastFormsRead(context: ToolContext, input: { employee_name?: 
         ...(levelText(row.id) ? { level: levelText(row.id) } : {}),
         // FORMS_HR_APPROVED_SHOWN_TO_ALL_ENABLED: the AI says "approved by HR" where Form Monitoring shows it.
         ...(hrApprovedShownToAllEnabled() && mayReadHrApproved(actor, row) ? { approved_by_hr: true } : {}),
+        // Not approved yet: where it stands, for whoever may see the row (its creator and senders, HR, a CA's District Managers).
+        ...(awaitingHr(row.hrApprovalState) ? { hr_status: HR_STATE_LABEL[row.hrApprovalState!] } : {}),
         choice: choices.get(row)!,
       }));
     /* "Draw me up a coaching document … she already has one" (the live re-run's sun-late-date): none on file is no reason to stop. */
@@ -7727,7 +7731,9 @@ export async function editForm(
     ) {
       const approvals = await import("@/lib/forms/hr-approval");
       const hrApprover = await (await import("@/lib/forms/hr-approval-approvers")).resolveHrApprover(context.actor.subject);
-      const formsActor = { id: context.actor.subject, role: context.actor.role, verified: context.actor.verified, scope: context.actor.scope, visibility: context.actor.scope, hrApprover } as unknown as FormsActor;
+      // The salons the forms are read under, never the stored scope (often every salon); unread, none.
+      const visibility = (await turnFormsActor(context).catch(() => null))?.visibility ?? { level: "location" as const, primaryAreaId: null, alsoCoversAreaIds: [] };
+      const formsActor = { id: context.actor.subject, role: context.actor.role, verified: context.actor.verified, scope: context.actor.scope, visibility, hrApprover } as unknown as FormsActor;
       if (!approvals.mayEditWhileWithHr(formsActor, held.instance)) {
         const heldReason = "This form is waiting for HR approval, so only the manager who made it, whoever sent it, and HR can change it until HR decides. Nothing was written. Tell the manager it is with HR.";
         return { reason_code: "held_for_hr", error: heldReason };

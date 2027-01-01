@@ -5,6 +5,7 @@ import { activePermissionMatrix, asdNoFormMonitoringEnabled, canAccessAdminConso
 
 import { authorizeForms, type FormsActor } from "./access";
 import {
+  InstanceProtectedError,
   loadInstance,
   type InstanceListFilter,
   type InstanceRow,
@@ -13,7 +14,7 @@ import {
 import { authorizeLocation, authorizedSalonIds } from "./location-scope";
 import { hiddenUnsubmittedOfferLetter } from "./offer-letter-library";
 import { hiddenAsPrivate } from "./private-creators";
-import { awaitingHr, hiddenWhileAwaitingHr, hrApprovalEnabled } from "./hr-approval-rules";
+import { awaitingHr, CORRECTIVE_ACTION_KEY, districtManagerReadsWithHr, hiddenWhileAwaitingHr, hrApprovalEnabled, isCreatorOrSender } from "./hr-approval-rules";
 import { coachingListFilterFor } from "./hr-coaching-hidden";
 import { getTemplateByKey } from "./repository";
 import type { Permission } from "@/types";
@@ -187,7 +188,14 @@ export function instanceListFilterFor(actor: FormsActor): InstanceListFilter | u
    * for every reader but HR — global and preview included. Only while the flag is on, which is also what says the
    * migration that adds the column has been applied; `actorMaySeeInstance` re-checks every row either way.
    */
-  const hideAwaitingHr = hrApprovalEnabled() && actor.hrApprover !== true ? { hideAwaitingHrExceptCreatedBy: actor.id } : {};
+  const hideAwaitingHr =
+    hrApprovalEnabled() && actor.hrApprover !== true
+      ? {
+          hideAwaitingHrExceptCreatedBy: actor.id,
+          // A District Manager reads the Corrective Actions HR has, at their own salons (Pau, 1 Jan 2027).
+          ...(actor.verified && actor.role === "district_manager" ? { hideAwaitingHrExceptTemplate: CORRECTIVE_ACTION_KEY } : {}),
+        }
+      : {};
   // Preview and global: unrestricted, one ordered bounded read.
   const visibility = actor.visibility;
   if (!visibility) return Object.keys(hideAwaitingHr).length > 0 ? hideAwaitingHr : undefined;
@@ -344,6 +352,16 @@ export async function authorizeInstance(
   }
 
   if (!actorMaySeeInstance(actor, loaded.instance)) throw new InstanceNotVisibleError();
+
+  // Seeing and editing another manager's Corrective Action while HR has it (1 Jan 2027) is not deleting it.
+  if (
+    action === "manage" &&
+    actor.hrApprover !== true &&
+    districtManagerReadsWithHr(actor, loaded.instance) &&
+    !isCreatorOrSender(actor, loaded.instance)
+  ) {
+    throw new InstanceProtectedError("This Corrective Action is with HR, so it can't be deleted here. You can open it and edit it.");
+  }
 
   return { actor, loaded };
 }

@@ -5,7 +5,7 @@ import { notFound } from "next/navigation";
 import { requirePagePermission } from "@/lib/auth/page";
 import { HrApprovalScreen } from "@/features/forms/hr-approval-screen";
 import { HR_PENDING_TAB_HREF } from "@/lib/forms/hr-approval-bells";
-import { awaitingHr, hrApprovalEnabled, mayReadHrDecision } from "@/lib/forms/hr-approval-rules";
+import { awaitingHr, districtManagerReadsWithHr, hrApprovalEnabled, mayReadHrDecision } from "@/lib/forms/hr-approval-rules";
 import { actorMaySeeInstance, opensAsAdmin } from "@/lib/forms/instance-scope";
 import { loadInstance } from "@/lib/forms/instances";
 import { pageFormsAccess } from "@/lib/forms/page-scope";
@@ -33,7 +33,8 @@ export default async function HrApprovalFormPage({ params }: { params: Promise<{
   const loaded = await loadInstance(id);
   if (!loaded || !actorMaySeeInstance(access.actor, loaded.instance)) notFound();
   // Administrators open it too (owner, 27 Nov 2026: "yes admin"); the card shows them the form, not HR's notes.
-  if (!mayReadHrDecision(access.actor, loaded.instance) && !(opensAsAdmin(access.actor) && awaitingHr(loaded.instance.hrApprovalState))) notFound();
+  // So do a Corrective Action's District Managers (Pau, 1 Jan 2027: "ALL district manager should see").
+  if (!mayReadHrDecision(access.actor, loaded.instance) && !districtManagerReadsWithHr(access.actor, loaded.instance) && !(opensAsAdmin(access.actor) && awaitingHr(loaded.instance.hrApprovalState))) notFound();
 
   const hr = access.actor.hrApprover === true;
   return createElement(HrApprovalScreen, {
