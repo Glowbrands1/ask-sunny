@@ -7,7 +7,8 @@ import { accountNames } from "./follow-up-owner";
 import { formLabels } from "./form-snapshot";
 import { CORRECTIVE_ACTION_KEY, UNSENT_CA_LABEL, awaitingHr, hrApprovalEnabled, isCreatorOrSender, isUnsentCorrectiveAction } from "./hr-approval-rules";
 import { opensAsAdmin, instanceListFilterFor, visibleInstances } from "./instance-scope";
-import { listInstances, loadInstance, recordFormEdits, type InstanceRow, type LoadedInstance } from "./instances";
+import { listInstances, recordFormEdits, type InstanceRow, type LoadedInstance } from "./instances";
+import type { WrittenFields } from "./recorded-writes";
 
 /**
  * ============================================================================
@@ -104,14 +105,13 @@ export interface FormEditEntry {
 
 const text = (row: { value: string | null; checked: string[] } | undefined) => (row ? (row.checked?.length ? row.checked.join(", ") : (row.value ?? "")) : "").trim();
 
-/** What differs between two reads of one form, by the labels the form prints. */
-export function changesBetween(before: LoadedInstance, after: LoadedInstance): FormEditChange[] {
-  const labels = formLabels(after);
+/** What one save changed, by the labels the form prints: the fields it wrote, against the form as it read before. */
+export function changesMade(before: LoadedInstance, written: WrittenFields): FormEditChange[] {
+  const labels = formLabels(before);
   const was = new Map(before.values.map((row) => [row.fieldKey, row]));
-  const now = new Map(after.values.map((row) => [row.fieldKey, row]));
-  return [...new Set([...was.keys(), ...now.keys()])].flatMap((field) => {
+  return [...written].flatMap(([field, row]) => {
     const from = text(was.get(field));
-    const to = text(now.get(field));
+    const to = text(row);
     return from === to ? [] : [{ field, label: labels[field] ?? field, from, to }];
   });
 }
@@ -125,13 +125,11 @@ function keepsChanges(before: LoadedInstance, actor: { id: string; hrApprover?: 
   return !(actor.hrApprover === true && awaitingHr(instance.hrApprovalState) && !isCreatorOrSender(actor, instance));
 }
 
-/** Records what this save changed. `before` is the form as it was read before it. A failure never fails the save. */
-export async function recordReviewEdit(before: LoadedInstance, actor: { id: string; hrApprover?: boolean }): Promise<void> {
+/** Records what this save changed (`recordingWrites`). `before` is the form as read before it. A failure never fails the save. */
+export async function recordReviewEdit(before: LoadedInstance, actor: { id: string; hrApprover?: boolean }, written: WrittenFields): Promise<void> {
   if (!keepsChanges(before, actor)) return;
   try {
-    const after = await loadInstance(before.instance.id);
-    if (!after) return;
-    await recordFormEdits(before.instance.id, actor.id, changesBetween(before, after));
+    await recordFormEdits(before.instance.id, actor.id, changesMade(before, written));
   } catch {
     console.warn(`ca-draft-review: an edit of form ${before.instance.id} was saved, but what changed could not be recorded.`);
   }

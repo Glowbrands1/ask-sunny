@@ -156,6 +156,32 @@ export const JAN1_DM_CA_WITH_HR_CASES: ReplayCase[] = [
     },
   },
   {
+    id: "jan1-dm-ca-drafts-edited-in-chat-keeps-a-history",
+    title: `a District Manager changes the date on ${NAME}'s draft CA in chat: it saves, stays an unsent draft, tells HR nothing, and the form's edit history says what changed`,
+    report: DRAFT_REPORT,
+    status: "fixed",
+    fixFlags: FLAGS,
+    async run(t) {
+      if (!ready(t)) return;
+      const id = await withHr(t, null);
+      const bells = (t.rows?.("app_notifications") ?? []).length;
+      t.as("district_manager", KEARNEY, "dm-bramble-sexton");
+      t.loopModel!(loopStandIn((view: LoopView): LoopDecision =>
+        lastResult(view, "edit_form")
+          ? { text: "Changed the date." }
+          : { tool: "edit_form", input: { instance_id: id, values: { form_date: "2026-12-29" }, forms_on_file_evidence: evidenceFrom(view, NAME) } },
+      ));
+      await t.thread().say(`change the date on ${NAME}'s CA to 12/29`);
+      const row = (t.rows?.("form_instances") ?? []).find((candidate) => candidate.id === id);
+      expect(row).toMatchObject({ form_date: "2026-12-29", status: "draft", hr_approval_state: null });
+      expect((t.rows?.("app_notifications") ?? []).length, "somebody was notified").toBe(bells);
+      const kept = (t.rows?.("form_instance_events") ?? []).filter((event) => event.instance_id === id && (event.detail as { via?: string } | null)?.via === "review_edit");
+      expect(kept, "the District Manager's change is not in the edit history").toHaveLength(1);
+      expect(kept[0]!.actor).toBe("dm-bramble-sexton");
+      expect(JSON.stringify(kept[0]!.detail)).toContain("12");
+    },
+  },
+  {
     id: "jan1-dm-ca-drafts-does-this-person-have-one",
     title: `a District Manager asks "does ${NAME} have a draft CA?": find_past_forms gives it as "Draft (not sent to HR)"; a Regional Manager and another district's get none`,
     report: DRAFT_REPORT,

@@ -4,6 +4,7 @@ import type { FormsActor } from "@/lib/forms/access";
 import { PRODUCTION_SALONS } from "@/data/salons";
 import { fakeSupabase, type FakeStore } from "@/test/fake-supabase";
 import type { AccessScope } from "@/types";
+import type { WrittenFields } from "@/lib/forms/recorded-writes";
 
 /**
  * ============================================================================
@@ -60,9 +61,10 @@ vi.mock("@/lib/forms/forms-visibility", () => ({
 }));
 
 const { ensureTemplateLibrary } = await import("@/lib/forms/repository");
-const { createInstance, loadInstance } = await import("@/lib/forms/instances");
+const { createInstance, loadInstance, saveInstanceValues } = await import("@/lib/forms/instances");
 const { readHrApprovalsFor } = await import("@/lib/forms/hr-approval");
-const { listDistrictCaDrafts } = await import("@/lib/forms/ca-draft-review");
+const { recordingWrites } = await import("@/lib/forms/recorded-writes");
+const { listDistrictCaDrafts, recordReviewEdit } = await import("@/lib/forms/ca-draft-review");
 const { chatFormsActor } = await import("@/lib/forms/chat-form-records");
 const detail = await import("./instances/[id]/route");
 const list = await import("./instances/route");
@@ -189,6 +191,25 @@ describe('"if any edits need done"', () => {
     const later = await opened("colleague", id);
     expect(later.status).toBe(200);
     expect(JSON.stringify(later.body)).not.toContain("20 minutes late");
+  });
+
+  it("the save's own answer carries the history, so it stays on screen", async () => {
+    const id = await draft();
+    who = "dm";
+    const saved = (await (await detail.PATCH(req("PATCH", { values: { observation: WORDS } }), params(id))).json()) as { editHistory?: unknown[] };
+    expect(saved.editHistory).toHaveLength(1);
+  });
+
+  it("what the creator saves at the same moment is never recorded under the District Manager", async () => {
+    const id = await draft();
+    const before = (await loadInstance(id))!;
+    const written: WrittenFields = new Map();
+    await saveInstanceValues(id, { values: { observation: WORDS }, checked: {} }, CREATOR);
+    await recordingWrites(id, written, () => saveInstanceValues(id, { values: { form_date: "2026-12-31" }, checked: {} }, "dm-bramble"));
+    await recordReviewEdit(before, { id: "dm-bramble" }, written);
+    const history = JSON.stringify((await opened("creator", id)).body.editHistory);
+    expect(history).toContain("dm-bramble");
+    expect(history).not.toContain(WORDS);
   });
 
   it("a save that changes nothing adds nothing to the history", async () => {
